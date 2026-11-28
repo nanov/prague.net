@@ -44,9 +44,15 @@ Which method lands on which cache, by declared cardinality and FK shape. "Forwar
 | selector `ManyToOne` | forward | `CacheSymmetricKeyValueListIndex` (raw FK type) | `JoinOneLeftSymResolver` + `KeySelector` | no |
 
 Notes:
+- **Several FKs from one entity to one target** name every join `JoinWith{T}By{Prop}` (and the `Inner`/`CountJoin` forms), forward and reverse alike: `ForeignKeyJoinSuffix` counts the declaring entity's direct-form FKs to that target, and a single FK keeps the plain name. Dual-form declarations are not counted, so a direct FK plus a dual-form one to the same target still collide.
+- **A self-referencing FK** gets the forward join only (reverse discovery skips the entity itself), and `Register` skips it as a dependency: registering itself before `AddCache` re-entered `Register` forever.
 - **`OneToMany` has no forward method.** A scalar FK holds one right key, so the forward direction would be the same one-row lookup — but driving it needs the auto index upgraded to the symmetric variant, i.e. a reverse map on every `OneToMany` FK for a join the declared cardinality points away from. Declare `ManyToOne` (or the dual form, which `InvertJoinType` flips into it) to get the forward join.
 - The non-PK `OneToOne` auto index **is** the symmetric variant since #92 — the forward join reads its `.Reverse`. `CacheSymmetricUniqueIndex` derives from `CacheUniqueIndex`, so `With{FkProperty}` and the reverse join are unchanged. A `OneToOne` FK on the PK keeps the plain index (PK-to-PK needs no reverse map).
 - A forward `OneToOne` is skipped silently when its types cannot bind the identity overload: FK-on-PK with a different right PK type, or a non-PK FK whose property type is not the right PK type.
+
+Enum FK (an enum whose underlying type is the target's key type; `GetEnumForeignKeyKeyType`): the auto index is keyed by the **key type** and filled with a cast (`(ushort)doc.Quote`), so every family above, reverse and sorted included, sees a plain key-typed FK. `ForeignKeyIndexKeyTypeName` / `ForeignKeyValue` are the only places the cast is spelled. An explicit `[DataCacheIndex]` on one is CACHE052; an enum collection stays CACHE049 (a `List<E>` cannot be read as a list of the key type without a copy).
+
+A mismatched FK (CACHE009 / CACHE049 / CACHE052; `IsMismatchedForeignKey`) is dropped from every direct-form FK list after its diagnostic — the declaring cache's pipeline and the target side's reverse discovery alike — so it emits no index or join and the diagnostic is the only error. An explicit index on an enum FK (CACHE052) is not emitted either. Dual-form declarations are not filtered: a mismatched one (CACHE009 / CACHE044) still cascades on the anchor side, as before. Enum FKs are direct-form only.
 
 Selector-form FK (`DataCacheForeignKey<T, TSelector>`): the auto-index is keyed by the FK property's **raw type** (selector applied at *join* time, not index-build), so `With{FkProperty}(rawType)` is usable as a plain standalone filter.
 
