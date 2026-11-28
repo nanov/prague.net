@@ -1654,7 +1654,7 @@ public class CacheGenerator : IIncrementalGenerator {
 						if (otherKeyTypeName != null) {
 							var otherTypeFullName = otherClassSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 							var otherFieldName = $"_{otherClassSymbol.Name.ToLower()}Cache";
-							var methodName = $"JoinWith{otherClassSymbol.Name}";
+							var methodName = $"JoinWith{otherClassSymbol.Name}{ForeignKeyJoinSuffix(otherClassSymbol, fk.Property, classSymbol)}";
 							var foreignKeyPropertyName = fk.Property.Name;
 							var foreignKeyIndexName = $"{foreignKeyPropertyName}Index";
 
@@ -1766,10 +1766,13 @@ public class CacheGenerator : IIncrementalGenerator {
 		sb.AppendLine($"            if (context.IsRegistered<{cacheClassName}>()) return;");
 		sb.AppendLine();
 
-		// Register all forward dependency caches (caches this one references via foreign keys)
+		// Register all forward dependency caches (caches this one references via foreign keys). A
+		// self-referencing FK is not a dependency: registering it would re-enter this Register before
+		// AddCache below, forever. The wiring after AddCache finds this cache like any other.
 		foreach (var fkRaw in foreignKeyPropertiesRaw) {
 			var referencedType = fkRaw.ReferencedType;
 			if (referencedType == null) continue;
+			if (SymbolEqualityComparer.Default.Equals(referencedType, classSymbol)) continue;
 
 			var cacheInfo = GetReferencedCacheInfo(referencedType);
 			if (cacheInfo != null) {
@@ -7268,7 +7271,7 @@ public class CacheGenerator : IIncrementalGenerator {
 					var (_, fwdReferencedKeyTypeName, _) = ExtractKeyInfo(fwdReferencedType);
 					if (fwdReferencedKeyTypeName == null) continue;
 					var fwdReferencedCacheClassFqn = fwdReferencedCacheInfo.Value.FullCacheClassName ?? $"global::{fwdReferencedCacheInfo.Value.Namespace}.{fwdReferencedCacheInfo.Value.CacheClassName}";
-					var fwdMethodName = $"JoinWith{fwdReferencedClassName}";
+					var fwdMethodName = $"JoinWith{fwdReferencedClassName}{ForeignKeyJoinSuffix(fkRaw.Property.ContainingType, fkRaw.Property, fwdReferencedType)}";
 					var fwdIndexFieldName = $"{fwdForeignKeyPropertyName}Index";
 
 					var nonExecBuilderFwdColl = $"CacheQueryBuilderCombined<Prague.Core.TypeSystem.NonExecutableQuery<{fwdReferencedCacheClassFqn}>, " +
@@ -7345,7 +7348,7 @@ public class CacheGenerator : IIncrementalGenerator {
 
 				var referencedCacheClassFqn = referencedCacheInfo.Value.FullCacheClassName ?? $"global::{referencedCacheInfo.Value.Namespace}.{referencedCacheInfo.Value.CacheClassName}";
 
-				var methodName = $"JoinWith{referencedClassName}";
+				var methodName = $"JoinWith{referencedClassName}{ForeignKeyJoinSuffix(fkRaw.Property.ContainingType, fkRaw.Property, referencedType)}";
 				var indexFieldName = $"{foreignKeyPropertyName}Index";
 
 				var fkPropertyTypeFwd = ForeignKeyIndexKeyTypeName(fkRaw.Property);
@@ -7450,7 +7453,7 @@ public class CacheGenerator : IIncrementalGenerator {
 				if (referencedKeyTypeName == null) continue;
 
 				var referencedCacheClassFqn = referencedCacheInfo.Value.FullCacheClassName ?? $"global::{referencedCacheInfo.Value.Namespace}.{referencedCacheInfo.Value.CacheClassName}";
-				var methodName = $"JoinWith{referencedClassName}";
+				var methodName = $"JoinWith{referencedClassName}{ForeignKeyJoinSuffix(fkRaw.Property.ContainingType, fkRaw.Property, referencedType)}";
 				var indexFieldName = $"{foreignKeyPropertyName}Index";
 
 				// FK property's RAW type — the selector FK index is keyed by this (selector applied
@@ -8663,6 +8666,22 @@ public class CacheGenerator : IIncrementalGenerator {
 		if (SymbolEqualityComparer.Default.Equals(prop.Type, keyType)) return false;
 		// An enum FK owns its index; an explicit [DataCacheIndex] on it would be keyed by the enum instead.
 		return GetEnumForeignKeyKeyType(prop) is null || IsIndexedEnumForeignKey(prop);
+	}
+
+	/// <summary>
+	/// Tells apart the join methods of several FKs from one entity to the same target: "" when
+	/// <paramref name="declaring"/> has a single direct-form FK to <paramref name="target"/>, else
+	/// <c>By{Property}</c>. Both directions use it, so <c>Rate.Base</c> and <c>Rate.Quote</c> to
+	/// <c>Currency</c> give <c>JoinWithCurrencyByBase()</c> / <c>JoinWithCurrencyByQuote()</c> on the rate
+	/// and <c>JoinWithRateByBase()</c> / <c>JoinWithRateByQuote()</c> on the currency. A single FK keeps
+	/// the plain name.
+	/// </summary>
+	private static string ForeignKeyJoinSuffix(INamedTypeSymbol declaring, IPropertySymbol fkProperty, ITypeSymbol target) {
+		var count = 0;
+		foreach (var fk in ExtractForeignKeyProperties(declaring))
+			if (SymbolEqualityComparer.Default.Equals(fk.ReferencedType, target))
+				count++;
+		return count > 1 ? $"By{fkProperty.Name}" : "";
 	}
 
 	/// <summary>An enum FK that also carries <c>[DataCacheIndex]</c> (CACHE052).</summary>

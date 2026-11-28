@@ -237,6 +237,9 @@ Declare on the FK-holding property. Which cache gets which method:
   OneToMany on scalar FK   → target cache only: TargetCache.JoinWith{Holder}(); slot QueryResults<THolder>
   ManyToOne on scalar FK   → holder: JoinWith{Target}() slot TRight?; target: JoinWith{Holder}() slot QueryResults
   ManyToOne on List<TKey>  → both directions, slot QueryResults<TRight>
+Several FKs from one entity to the same target: every join name gains By{Prop} in both directions
+(Rate.Base/Quote → Currency: JoinWithCurrencyByBase(), JoinWithRateByQuote(), ...); one FK keeps the
+plain name. An FK to its own type gets the forward join only.
 OneToOne means each target row has at most one holder. Several holders on one target key (games of
 one sport type) is ManyToOne; a OneToOne index keeps one holder per key, so its joins drop the rest.
 Result rows: JoinResult<TLeft, T1 [, T2, ...]> with fields `Left`, `Right` (FIRST joined slot — not

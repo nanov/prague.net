@@ -110,6 +110,8 @@ The property's type is the target's key type, or an enum whose underlying type i
 
 `OneToOne` is a promise about the data: each target row has at most one holder. If several holders can carry the same target key (games of one sport type, orders of one customer), the FK is `ManyToOne`. A `OneToOne` over many-to-one data builds and writes without error but keeps one holder per target key in its index: `JoinWith{Holder}()` returns one holder, and `With{Fk}(x)` and an inner `JoinWith{Target}()` return only the last holder written for that key.
 
+Two or more FKs from one entity to the same target name their joins by property, in both directions: `Rate.Base` and `Rate.Quote` to `Currency` give `JoinWithCurrencyByBase()` / `JoinWithCurrencyByQuote()` on the rate and `JoinWithRateByBase()` / `JoinWithRateByQuote()` on the currency (and the `Inner…` / `CountJoin…` forms). A single FK keeps the plain name. An FK to the entity's own type (`ParentId` → the same cache) gets the forward join only.
+
 Using joins: see `prague-queries`.
 
 ## Changing a cached row
