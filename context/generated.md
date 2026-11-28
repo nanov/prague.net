@@ -50,7 +50,7 @@ Notes:
 
 Enum FK (an enum whose underlying type is the target's key type; `GetEnumForeignKeyKeyType`): the auto index is keyed by the **key type** and filled with a cast (`(ushort)doc.Quote`), so every family above, reverse and sorted included, sees a plain key-typed FK. `ForeignKeyIndexKeyTypeName` / `ForeignKeyValue` are the only places the cast is spelled. An explicit `[DataCacheIndex]` on one is CACHE052; an enum collection stays CACHE049 (a `List<E>` cannot be read as a list of the key type without a copy).
 
-A mismatched FK (CACHE009 / CACHE049 / CACHE052; `IsMismatchedForeignKey`) is dropped from every FK list after its diagnostic — the declaring cache's pipeline and the target side's reverse discovery alike — so it emits no index or join and the diagnostic is the only error.
+A mismatched FK (CACHE009 / CACHE049 / CACHE052; `IsMismatchedForeignKey`) is dropped from every direct-form FK list after its diagnostic — the declaring cache's pipeline and the target side's reverse discovery alike — so it emits no index or join and the diagnostic is the only error. An explicit index on an enum FK (CACHE052) is not emitted either. Dual-form declarations are not filtered: a mismatched one (CACHE009 / CACHE044) still cascades on the anchor side, as before. Enum FKs are direct-form only.
 
 Selector-form FK (`DataCacheForeignKey<T, TSelector>`): the auto-index is keyed by the FK property's **raw type** (selector applied at *join* time, not index-build), so `With{FkProperty}(rawType)` is usable as a plain standalone filter.
 

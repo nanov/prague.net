@@ -30,7 +30,19 @@ public class ForeignKeyTypeDiagnosticsTests {
 	[TestCase("public int Quote { get; set; }", "CACHE009")]
 	[TestCase("public System.Collections.Generic.List<CurrencyCode> Quote { get; set; } = new();", "CACHE049")]
 	[TestCase("[DataCacheIndex(DataCacheIndexType.Many)] public CurrencyCode Quote { get; set; }", "CACHE052")]
-	public void ForeignKeyProperty_ReportsOnlyItsOwnDiagnostic(string quoteProperty, string? expected) {
+	[TestCase("[DataCacheIndex(DataCacheIndexType.Range)] public CurrencyCode Quote { get; set; }", "CACHE052")]
+	public void ForeignKeyProperty_ReportsOnlyItsOwnDiagnostic(string quoteProperty, string? expected) =>
+		AssertOnly("ManyToOne", quoteProperty, expected);
+
+	[TestCase("public CurrencyCode Quote { get; set; }", null)]
+	[TestCase("[DataCacheIndex(DataCacheIndexType.Unique)] public CurrencyCode Quote { get; set; }", "CACHE052")]
+	[TestCase("public WideCode Quote { get; set; }", "CACHE009")]
+	public void OneToOneForeignKeyProperty_ReportsOnlyItsOwnDiagnostic(string quoteProperty, string? expected) =>
+		AssertOnly("OneToOne", quoteProperty, expected);
+
+	// Warnings count too: an enum FK with an explicit Many index must not also get CACHE042's
+	// "will upgrade the index", which contradicts CACHE052's "remove it".
+	private static void AssertOnly(string joinType, string quoteProperty, string? expected) {
 		var source = $$"""
 			namespace Sample;
 			using Prague.Core;
@@ -39,14 +51,14 @@ public class ForeignKeyTypeDiagnosticsTests {
 			public partial class Rate {
 				[DataCacheKey] public int Id { get; set; }
 
-				[DataCacheForeignKey<Currency>(DataCacheJoinType.ManyToOne)]
+				[DataCacheForeignKey<Currency>(DataCacheJoinType.{{joinType}})]
 				{{quoteProperty}}
 			}
 			""";
 
 		var (generatorDiagnostics, compileErrors) = Run(Target, source);
 
-		var ids = generatorDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).ToArray();
+		var ids = generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.Id).ToArray();
 		Assert.That(ids, expected is null ? Is.Empty : Is.EqualTo(new[] { expected }), "generator diagnostics");
 		Assert.That(compileErrors, Is.Empty, "compile errors in generated code");
 	}

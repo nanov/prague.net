@@ -434,7 +434,11 @@ public class CacheGenerator : IIncrementalGenerator {
 		var topicName = ExtractTopicName(classSymbol, $"Cache.{documentClassName}");
 
 		// Find properties with [DataCacheIndex] attribute using helper
-		var indexedPropertiesRaw = ExtractIndexedProperties(classSymbol);
+		// An explicit index on an enum FK is CACHE052 and is not emitted: keyed by the enum, which is not
+		// IEquatable<T>, a Unique or Range index would not compile and bury the diagnostic.
+		var indexedPropertiesRaw = ExtractIndexedProperties(classSymbol)
+			.Where(x => !IsIndexedEnumForeignKey(x.Property))
+			.ToList();
 		// Convert to anonymous type for compatibility with existing code
 		var indexedProperties = indexedPropertiesRaw
 			.Select(x => new {
@@ -631,6 +635,7 @@ public class CacheGenerator : IIncrementalGenerator {
 		foreach (var fkRaw in foreignKeyPropertiesRaw) {
 			var joinTypeForVal = fkRaw.JoinType;
 			if (joinTypeForVal != "ManyToOne") continue;
+			if (IsIndexedEnumForeignKey(fkRaw.Property)) continue; // CACHE052 replaces CACHE041 / CACHE042
 
 			if (keyPropertyName != null && fkRaw.Property.Name == keyPropertyName) {
 				context.ReportDiagnostic(Diagnostic.Create(
@@ -764,7 +769,7 @@ public class CacheGenerator : IIncrementalGenerator {
 				else if (GetEnumForeignKeyKeyType(fkRaw.Property) != null) {
 					// An enum over the key type: accepted, indexed by the key type. An explicit index on the
 					// same property would replace the FK's auto index with one keyed by the enum.
-					if (FindAttribute(fkRaw.Property, AttributeNames.DataCacheIndex) != null)
+					if (IsIndexedEnumForeignKey(fkRaw.Property))
 						context.ReportDiagnostic(Diagnostic.Create(
 							new DiagnosticDescriptor(
 								"CACHE052",
@@ -5927,7 +5932,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		var indexedProps = classSymbol.GetMembers()
 			.OfType<IPropertySymbol>()
 			.Where(p => p.GetAttributes().Any(a => a.AttributeClass?.Name == "DataCacheIndexAttribute")
-			            && !IsCollectionType(p.Type, out _))
+			            && !IsCollectionType(p.Type, out _)
+			            && !IsIndexedEnumForeignKey(p)) // CACHE052: the index is not emitted
 			.ToList();
 
 		sb.AppendLine();
@@ -8656,8 +8662,12 @@ public class CacheGenerator : IIncrementalGenerator {
 			return !SymbolEqualityComparer.Default.Equals(elementType, keyType);
 		if (SymbolEqualityComparer.Default.Equals(prop.Type, keyType)) return false;
 		// An enum FK owns its index; an explicit [DataCacheIndex] on it would be keyed by the enum instead.
-		return GetEnumForeignKeyKeyType(prop) is null || FindAttribute(prop, AttributeNames.DataCacheIndex) != null;
+		return GetEnumForeignKeyKeyType(prop) is null || IsIndexedEnumForeignKey(prop);
 	}
+
+	/// <summary>An enum FK that also carries <c>[DataCacheIndex]</c> (CACHE052).</summary>
+	private static bool IsIndexedEnumForeignKey(IPropertySymbol prop) =>
+		FindAttribute(prop, AttributeNames.DataCacheIndex) != null && GetEnumForeignKeyKeyType(prop) != null;
 
 	/// <summary>
 	/// Inverts a cardinality string for the dual-form transform.
