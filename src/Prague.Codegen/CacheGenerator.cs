@@ -904,6 +904,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		sb.AppendLine("#pragma warning disable CS1591, CS8601, CS8604, CS8625, CS8619");
 		sb.AppendLine();
 		sb.AppendLine($"namespace {namespaceName} {{");
+		// Explicit, so the file does not depend on the consumer's ImplicitUsings (DateTimeOffset, MemoryExtensions).
+		sb.AppendLine("    using global::System;");
 		sb.AppendLine("    using Prague.Core;");
 		sb.AppendLine("    using Prague.Core.TypeSystem;");
 		sb.AppendLine("    using Prague.Core.Utils;");
