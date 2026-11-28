@@ -97,15 +97,19 @@ public class StringInterningTests {
 	[Test]
 	public void Pool_DeadEntries_AreSwept() {
 		using var pool = new Utf8WeakInternPool();
-		AddUnrooted(pool, 0, 2000);
+		// A rebuild sizes the new table from the entries still alive, so a gen0 collection partway through
+		// a batch would move the next threshold out of reach. Each batch stays rooted while it is added;
+		// the first is released only here, for the explicit collection.
+		InternRooted(pool, 0, 2000);
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
 
-		// The threshold doubles after each sweep, so grow past it again to trigger the next one.
-		AddUnrooted(pool, 2000, 4200);
+		// 2000 entries sit in a 4096-slot table; growing past half of it triggers the sweep.
+		var second = InternRooted(pool, 2000, 4200);
 
 		Assert.That(pool.Count, Is.LessThan(3000), "Growing past the threshold must sweep the collected first batch.");
+		GC.KeepAlive(second);
 	}
 
 	[Test]
@@ -159,9 +163,11 @@ public class StringInterningTests {
 	private static WeakReference<string> InternAndForget(Utf8WeakInternPool pool, byte[] utf8) => new(pool.GetOrAdd(utf8));
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static void AddUnrooted(Utf8WeakInternPool pool, int from, int to) {
+	private static List<string> InternRooted(Utf8WeakInternPool pool, int from, int to) {
+		var held = new List<string>(to - from);
 		for (var i = from; i < to; i++)
-			pool.GetOrAdd(Encoding.UTF8.GetBytes("unrooted-" + i));
+			held.Add(pool.GetOrAdd(Encoding.UTF8.GetBytes("unrooted-" + i)));
+		return held;
 	}
 
 	private sealed class Segment : ReadOnlySequenceSegment<byte> {
