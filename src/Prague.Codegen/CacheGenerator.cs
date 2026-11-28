@@ -507,13 +507,14 @@ public class CacheGenerator : IIncrementalGenerator {
 		// (e.g., [DataCacheForeignKey<Book>(OneToMany, nameof(Book.AuthorId))] on Author.Id) —
 		// they get hoisted with inverted cardinality so the downstream pipeline sees them as
 		// if they were direct-form declarations on the FK property.
-		var foreignKeyPropertiesRaw = ExtractForeignKeyProperties(classSymbol);
+		var foreignKeyPropertiesRaw = ExtractForeignKeyProperties(classSymbol, includeMismatched: true);
 		var virtualForeignKeysRaw = ExtractVirtualForeignKeysOnEntity(classSymbol, allCacheInfo, context);
 		foreignKeyPropertiesRaw = foreignKeyPropertiesRaw.Concat(virtualForeignKeysRaw).ToList();
 		// Convert to anonymous type for compatibility with existing code — carry JoinType so
 		// downstream sites that previously called GetForeignKeyJoinType(attr) (which doesn't see
 		// the inverted joinType on virtual FKs) can use the precomputed value instead.
 		var foreignKeyProperties = foreignKeyPropertiesRaw
+			.Where(x => !IsMismatchedForeignKey(x.Property, x.ReferencedType, x.SelectorType))
 			.Select(x => new { x.Property, ForeignKeyAttribute = x.ForeignKeyAttribute, ReferencedType = x.ReferencedType, JoinType = x.JoinType, SelectorType = x.SelectorType })
 			.ToList();
 
@@ -760,12 +761,29 @@ public class CacheGenerator : IIncrementalGenerator {
 							referencedKeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
 					}
 				}
+				else if (GetEnumForeignKeyKeyType(fkRaw.Property) != null) {
+					// An enum over the key type: accepted, indexed by the key type. An explicit index on the
+					// same property would replace the FK's auto index with one keyed by the enum.
+					if (FindAttribute(fkRaw.Property, AttributeNames.DataCacheIndex) != null)
+						context.ReportDiagnostic(Diagnostic.Create(
+							new DiagnosticDescriptor(
+								"CACHE052",
+								"Explicit index on an enum foreign key",
+								"Property '{0}' is an enum foreign key to '{1}' and also has [DataCacheIndex]. An enum foreign key is indexed by the referenced key type '{2}', and that index already serves With{0}; remove [DataCacheIndex].",
+								"CacheGenerator",
+								DiagnosticSeverity.Error,
+								true),
+							fkRaw.Property.Locations.FirstOrDefault(),
+							fkRaw.Property.Name,
+							referencedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+							referencedKeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+				}
 				else if (!SymbolEqualityComparer.Default.Equals(propertyType, referencedKeyType)) {
 					var diagnostic = Diagnostic.Create(
 						new DiagnosticDescriptor(
 							"CACHE009",
 							"Foreign key type mismatch",
-							"Property '{0}' has type '{1}' but [DataCacheForeignKey<{2}>] references a cache with key type '{3}'. The property type must match the referenced cache's key type.",
+							"Property '{0}' has type '{1}' but [DataCacheForeignKey<{2}>] references a cache with key type '{3}'. The property type must match the referenced cache's key type, or be an enum whose underlying type is that key type.",
 							"CacheGenerator",
 							DiagnosticSeverity.Error,
 							true),
@@ -778,6 +796,12 @@ public class CacheGenerator : IIncrementalGenerator {
 				}
 			}
 		}
+
+		// Every FK diagnostic is reported; drop the mismatched FKs so nothing below emits an index or a
+		// join over them (it would not bind, and its errors would bury the diagnostic).
+		foreignKeyPropertiesRaw = foreignKeyPropertiesRaw
+			.Where(x => !IsMismatchedForeignKey(x.Property, x.ReferencedType, x.SelectorType))
+			.ToList();
 
 		// Find properties with [DataCacheGlobalLastUpdateIndex<T>] attribute using helper
 		var globalLastUpdateIndexPropertiesRaw = ExtractGlobalLastUpdateIndexProperties(classSymbol);
@@ -992,7 +1016,8 @@ public class CacheGenerator : IIncrementalGenerator {
 			var indexType = GetIndexTypeForForeignKey(joinType);
 			var isSymmetric = IsSymmetricForeignKey(joinType);
 			var indexName = $"{prop.Name}Index";
-			var propertyType = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			// An enum FK over the key type is indexed by the key type (see GetEnumForeignKeyKeyType).
+			var propertyType = ForeignKeyIndexKeyTypeName(prop);
 
 			// Selector-form FK: emit a symmetric index keyed by the FK property's RAW type.
 			// The selector is applied at JOIN time (via the selector-at-join JoinOne overload),
@@ -1238,26 +1263,26 @@ public class CacheGenerator : IIncrementalGenerator {
 			}
 			else if (indexType == "Unique" && isSymmetricFk) {
 				// OneToOne on a non-PK property: the forward JoinWith{T} reads .Reverse.
-				sb.AppendLine($"            {indexName} = Cache.AddSymmetricKeyValueIndex(static (key, doc) => doc.{prop.Name});");
+				sb.AppendLine($"            {indexName} = Cache.AddSymmetricKeyValueIndex(static (key, doc) => {ForeignKeyValue(prop)});");
 				sb.AppendLine(
 					$"            DataCacheStatisticsMarshall.AddIndex(_statistics, \"{indexName}\", DataCacheIndexType.Unique, {indexName});");
 			}
 			else if (indexType == "Unique") {
-				sb.AppendLine($"            {indexName} = Cache.AddKeyValueIndex(static (key, doc) => doc.{prop.Name});");
+				sb.AppendLine($"            {indexName} = Cache.AddKeyValueIndex(static (key, doc) => {ForeignKeyValue(prop)});");
 				sb.AppendLine(
 					$"            DataCacheStatisticsMarshall.AddIndex(_statistics, \"{indexName}\", DataCacheIndexType.Unique, {indexName});");
 			}
 			else if (isSymmetricFk) {
 				// Many + Symmetric (ManyToOne)
 				sb.AppendLine(
-					$"            {indexName} = Cache.CacheSymmetricKeyValueListIndex(static (key, doc) => doc.{prop.Name});");
+					$"            {indexName} = Cache.CacheSymmetricKeyValueListIndex(static (key, doc) => {ForeignKeyValue(prop)});");
 				sb.AppendLine(
 					$"            DataCacheStatisticsMarshall.AddIndex(_statistics, \"{indexName}\", DataCacheIndexType.Many, {indexName});");
 			}
 			else {
 				// Many non-symmetric (legacy OneToMany)
 				sb.AppendLine(
-					$"            {indexName} = Cache.CacheKeyValueListIndex(static (key, doc) => doc.{prop.Name});");
+					$"            {indexName} = Cache.CacheKeyValueListIndex(static (key, doc) => {ForeignKeyValue(prop)});");
 				sb.AppendLine(
 					$"            DataCacheStatisticsMarshall.AddIndex(_statistics, \"{indexName}\", DataCacheIndexType.Many, {indexName});");
 			}
@@ -1453,7 +1478,8 @@ public class CacheGenerator : IIncrementalGenerator {
 								&& a.AttributeClass.OriginalDefinition.ToDisplayString() == AttributeNames.DataCacheForeignKey
 								&& a.ConstructorArguments.Length == 1)
 					})
-					.Where(x => x.ForeignKeyAttribute != null)
+					.Where(x => x.ForeignKeyAttribute != null &&
+					            !IsMismatchedForeignKey(x.Property, x.ForeignKeyAttribute.AttributeClass!.TypeArguments.FirstOrDefault() as INamedTypeSymbol, null))
 					.ToList();
 
 				foreach (var fk in otherForeignKeys) {
@@ -1579,7 +1605,8 @@ public class CacheGenerator : IIncrementalGenerator {
 							&& a.AttributeClass.OriginalDefinition.ToDisplayString() == AttributeNames.DataCacheForeignKey
 							&& a.ConstructorArguments.Length == 1)
 				})
-				.Where(x => x.ForeignKeyAttribute != null)
+				.Where(x => x.ForeignKeyAttribute != null &&
+				            !IsMismatchedForeignKey(x.Property, x.ForeignKeyAttribute.AttributeClass!.TypeArguments.FirstOrDefault() as INamedTypeSymbol, null))
 				.ToList();
 
 			foreach (var fk in otherForeignKeys) {
@@ -6853,7 +6880,7 @@ public class CacheGenerator : IIncrementalGenerator {
 			// applied at join time), so the standard With{Property}(propertyType value) filter is
 			// correct and emitted just like a non-selector FK index — usable without any join.
 
-			var propertyType = fkIndex.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			var propertyType = ForeignKeyIndexKeyTypeName(fkIndex.Property);
 			var methodName = $"With{fkIndex.Property.Name}";
 			var isValueType = fkIndex.Property.Type.IsValueType;
 
@@ -7315,7 +7342,7 @@ public class CacheGenerator : IIncrementalGenerator {
 				var methodName = $"JoinWith{referencedClassName}";
 				var indexFieldName = $"{foreignKeyPropertyName}Index";
 
-				var fkPropertyTypeFwd = fkRaw.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+				var fkPropertyTypeFwd = ForeignKeyIndexKeyTypeName(fkRaw.Property);
 				var fkOnPkFwd = keyPropertyName != null && foreignKeyPropertyName == keyPropertyName;
 
 				// Resolver family + driving index, by cardinality and placement. The PK-to-PK form has
@@ -7652,7 +7679,7 @@ public class CacheGenerator : IIncrementalGenerator {
 		foreach (var fkIndex in foreignKeyIndexes) {
 			if (fkIndex.IndexType != "Unique" && fkIndex.IndexType != "Many")
 				continue;
-			var propertyType = fkIndex.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			var propertyType = ForeignKeyIndexKeyTypeName(fkIndex.Property);
 			EmitWithMethods($"With{fkIndex.Property.Name}", fkIndex.IndexName, propertyType, fkIndex.IndexType == "Unique");
 		}
 
@@ -8546,7 +8573,7 @@ public class CacheGenerator : IIncrementalGenerator {
 	/// <see cref="ExtractVirtualForeignKeysOnEntity"/>.
 	/// SelectorType is non-null only for the selector variant.
 	/// </summary>
-	private static List<(IPropertySymbol Property, AttributeData ForeignKeyAttribute, INamedTypeSymbol? ReferencedType, string JoinType, INamedTypeSymbol? SelectorType)> ExtractForeignKeyProperties(INamedTypeSymbol classSymbol) {
+	private static List<(IPropertySymbol Property, AttributeData ForeignKeyAttribute, INamedTypeSymbol? ReferencedType, string JoinType, INamedTypeSymbol? SelectorType)> ExtractForeignKeyProperties(INamedTypeSymbol classSymbol, bool includeMismatched = false) {
 		var result = new List<(IPropertySymbol, AttributeData, INamedTypeSymbol?, string, INamedTypeSymbol?)>();
 		foreach (var prop in classSymbol.GetMembers().OfType<IPropertySymbol>())
 		foreach (var attr in prop.GetAttributes()) {
@@ -8561,9 +8588,75 @@ public class CacheGenerator : IIncrementalGenerator {
 			var referencedType = typeArgs.Length > 0 ? typeArgs[0] as INamedTypeSymbol : null;
 			var selectorType = isSelector && typeArgs.Length > 1 ? typeArgs[1] as INamedTypeSymbol : null;
 			var joinType = GetForeignKeyJoinType(attr);
+			if (!includeMismatched && IsMismatchedForeignKey(prop, referencedType, selectorType))
+				continue;
 			result.Add((prop, attr, referencedType, joinType, selectorType));
 		}
 		return result;
+	}
+
+	/// <summary>
+	/// The key type of a <c>[DataCache]</c> type: its <c>[DataCacheKey]</c> property's type, else the
+	/// <c>TKey</c> of its <c>IDataCacheItem&lt;TKey, TValue&gt;</c>. Null when neither is there.
+	/// </summary>
+	private static ITypeSymbol? GetReferencedKeyType(INamedTypeSymbol? referencedType) {
+		if (referencedType is null) return null;
+		var keyProperty = referencedType.GetMembers()
+			.OfType<IPropertySymbol>()
+			.FirstOrDefault(p => FindAttribute(p, AttributeNames.DataCacheKey) != null);
+		if (keyProperty != null) return keyProperty.Type;
+		var item = referencedType.AllInterfaces
+			.FirstOrDefault(i => i.OriginalDefinition.ToDisplayString() == AttributeNames.DataCacheItem);
+		return item is { TypeArguments.Length: >= 2 } ? item.TypeArguments[0] : null;
+	}
+
+	/// <summary>
+	/// The referenced cache's key type when <paramref name="prop"/> is an enum foreign key over it: a
+	/// direct-form, non-selector <c>[DataCacheForeignKey&lt;T&gt;]</c> on an enum whose underlying type is
+	/// T's key type. Null otherwise. An enum cannot be a cache key (it is not <c>IEquatable&lt;T&gt;</c>), so
+	/// the FK's index is keyed by the key type and filled with a cast: every join family then sees an FK of
+	/// the key type, and the cast costs nothing at run time.
+	/// </summary>
+	private static ITypeSymbol? GetEnumForeignKeyKeyType(IPropertySymbol prop) {
+		if (prop.Type is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
+			return null;
+		foreach (var attr in prop.GetAttributes()) {
+			if (attr.AttributeClass?.OriginalDefinition.ToDisplayString() != AttributeNames.DataCacheForeignKey) continue;
+			if (attr.ConstructorArguments.Length != 1) continue;
+			if (attr.AttributeClass.TypeArguments.FirstOrDefault() is not INamedTypeSymbol referenced) continue;
+			var keyType = GetReferencedKeyType(referenced);
+			if (SymbolEqualityComparer.Default.Equals(keyType, underlying))
+				return keyType;
+		}
+		return null;
+	}
+
+	/// <summary>The type an FK's auto index is keyed by: the key type for an enum FK, else the property's own type.</summary>
+	private static string ForeignKeyIndexKeyTypeName(IPropertySymbol prop) =>
+		(GetEnumForeignKeyKeyType(prop) ?? prop.Type).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+	/// <summary>The FK value as its index stores it: <c>doc.Prop</c>, cast to the key type for an enum FK.</summary>
+	private static string ForeignKeyValue(IPropertySymbol prop) {
+		var keyType = GetEnumForeignKeyKeyType(prop);
+		return keyType is null
+			? $"doc.{prop.Name}"
+			: $"({keyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})doc.{prop.Name}";
+	}
+
+	/// <summary>
+	/// A non-selector FK whose property type cannot key the referenced cache (CACHE009, CACHE049, CACHE052).
+	/// Such an FK is dropped from every FK list once its diagnostic is reported, so no index or join is
+	/// emitted over it: otherwise the joins fail to bind and bury the one real error under cascade errors.
+	/// </summary>
+	private static bool IsMismatchedForeignKey(IPropertySymbol prop, INamedTypeSymbol? referencedType, INamedTypeSymbol? selectorType) {
+		if (selectorType != null) return false; // CACHE045/CACHE046 check the selector's types
+		var keyType = GetReferencedKeyType(referencedType);
+		if (keyType is null) return false;
+		if (IsCollectionType(prop.Type, out var elementType))
+			return !SymbolEqualityComparer.Default.Equals(elementType, keyType);
+		if (SymbolEqualityComparer.Default.Equals(prop.Type, keyType)) return false;
+		// An enum FK owns its index; an explicit [DataCacheIndex] on it would be keyed by the enum instead.
+		return GetEnumForeignKeyKeyType(prop) is null || FindAttribute(prop, AttributeNames.DataCacheIndex) != null;
 	}
 
 	/// <summary>

@@ -100,6 +100,8 @@ A key-set index (the has-value, value and no-value rows) stores keys only and is
 
 Declare `[DataCacheForeignKey<TTarget>(DataCacheJoinType)]` on the property that holds the target's key. The FK is the index for that property: an explicit `[DataCacheIndex]` beside it is CACHE042 (`Many` without `Symmetric = true`; a warning, an error under `TreatWarningsAsErrors`) or CACHE041 (`Unique`/`Range`). To range-query the same value, index a separate property. Prefer `ManyToOne` (the holder's view; `OneToMany` is the legacy target's view).
 
+The property's type is the target's key type, or an enum whose underlying type is that key type (`CurrencyCode : ushort` → a `ushort` key). An enum FK is indexed by the key type, so its filter takes the number: `WithQuote((ushort)CurrencyCode.Usd)`; the joins are the same. Any other type is CACHE009, and the property then gets no index or join.
+
 | Declaration | Generated |
 |---|---|
 | `OneToOne` on a scalar FK | both caches: `JoinWith{Other}()`, slot `TRight?` |

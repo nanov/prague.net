@@ -70,7 +70,9 @@ Attributes (all in namespace Prague.Core):
                                                 does not hold. CompareOp: Equal, NotEqual, GreaterThan,
                                                 GreaterThanOrEqual, LessThan, LessThanOrEqual.
                                                 Optional IndexName (default: Prop+Op+Value, e.g. StockGreaterThan0); verb With{IndexName}() for both.
-  [DataCacheForeignKey<T>(DataCacheJoinType)]   property holding the FK. See §7.
+  [DataCacheForeignKey<T>(DataCacheJoinType)]   property holding the FK. See §7. Its type is T's key type, or an
+                                                enum over it (enum E : ushort → ushort key): indexed by the
+                                                key type, WithProp((ushort)E.X); joins unchanged.
   [DataCacheForeignKey<T>(joinType, nameof(T.FkProp))]   "dual form" — placed on the TARGET's PK when you
                                                 cannot annotate the FK owner; equivalent to the direct
                                                 form on T.FkProp with inverted cardinality.
