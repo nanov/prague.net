@@ -100,7 +100,7 @@ public class StringInterningTests {
 		// A rebuild sizes the new table from the entries still alive, so a gen0 collection partway through
 		// a batch would move the next threshold out of reach. Each batch stays rooted while it is added;
 		// the first is released only here, for the explicit collection.
-		InternRooted(pool, 0, 2000);
+		InternThenRelease(pool, 0, 2000);
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
@@ -161,6 +161,12 @@ public class StringInterningTests {
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static WeakReference<string> InternAndForget(Utf8WeakInternPool pool, byte[] utf8) => new(pool.GetOrAdd(utf8));
+
+	// Interns [from, to) with the batch rooted while it is added, then lets it go. The list lives only in
+	// this frame: a discarded return value would stay on the caller's frame until that method ends in an
+	// unoptimized (Debug) build, keeping the batch alive through the caller's GC.Collect.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void InternThenRelease(Utf8WeakInternPool pool, int from, int to) => GC.KeepAlive(InternRooted(pool, from, to));
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static List<string> InternRooted(Utf8WeakInternPool pool, int from, int to) {
