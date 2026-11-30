@@ -9,6 +9,7 @@
         <Title>It's like cache...</Title>
         <Product>Prague Caching for the masses</Product>
         <Copyright>Copyright © 2026 Dimitar Nanov</Copyright>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
 
         <!-- Common settings -->
         <LangVersion>14.0</LangVersion>
