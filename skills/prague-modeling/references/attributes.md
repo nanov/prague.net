@@ -6,6 +6,7 @@ The attributes `SKILL.md` does not cover, with the rule for each that a build do
 |---|---|
 | `[DataCacheSort("Name", "Prop:1", "Other:-1")]` | Class-level, repeatable. Emits `static readonly IComparer<T> NameComparer` (a sealed class; `string` columns compare ordinally); `:1` asc, `:-1` desc. End with the key so the order is total. When to use it and when a struct comparer: `prague-queries`, Sorting and paging. |
 | `[DataCacheIgnoreEquality]` | Excluded from `CacheEquals`: for audit fields or timestamps that change on every emit without being a state change. `Clone()` still copies it. Stamped fields (see Stamping a write) carry it. |
+| `[PragueReadOnly]` | Class-level, on a `[DataCache]` type or a `[DataCache<T>]` cache class. The cache gets no public `AddOrUpdate`/`Remove` and, with Prague.Kafka, no `AddOrUpdateAndProduce`, `RemoveAndProduce`, `ForceProduceAll` or `CacheMarshall.Produce`/`Delete`. Only the Kafka consumer fills it. Queries, indexes and joins are unchanged. To seed one in a test, cast it to `IDataCache<TKey, TValue>`, whose writes it implements explicitly. |
 | `[DataCacheTopic("orders.[v:env]")]` | Kafka topic template (default `Cache.<ClassName>`), exposed as `XxxCache.TopicNameTemplate`; see `prague-kafka`. |
 | `[DataCacheFromTimestamp]` | Filled from the Kafka message timestamp on every consumed message: `long` (Unix ms), `DateTime` or `DateTimeOffset`, nullable allowed. Needs a `set` accessor. Consume-only: never written to a header. |
 | `[DataCacheHeader("tenant-id")]` | Read from a Kafka header on consume, written back as that header on produce. Needs a `set` accessor. |
@@ -24,7 +25,7 @@ For a generated class you own but cannot edit (protobuf, OpenAPI), put `[DataCac
 public partial class CarrierTrackingEventCache;
 ```
 
-`TExternal` must be `partial` and in your compilation. At class level only `[DataCacheIndex]`, `[DataCacheIgnoreEquality]` and `[DataCacheTopic]` are read. The property-name forms of the key-set attributes compile but produce nothing, and foreign keys, sorts and global indexes have no class-level form.
+`TExternal` must be `partial` and in your compilation. At class level only `[DataCacheIndex]`, `[DataCacheIgnoreEquality]`, `[DataCacheTopic]` and `[PragueReadOnly]` are read. The property-name forms of the key-set attributes compile but produce nothing, and foreign keys, sorts and global indexes have no class-level form.
 
 ## What the generator emits
 

@@ -1567,7 +1567,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		var interfaceCtx = new CacheGenerationContext {
 			DocumentTypeName = documentTypeName,
 			KeyTypeName = keyTypeName,
-			KeyPropertyName = keyPropertyName
+			KeyPropertyName = keyPropertyName,
+			IsReadOnly = FindAttribute(classSymbol, AttributeNames.PragueReadOnly) != null
 		};
 		GenerateCacheInterfaceMethods(sb, interfaceCtx);
 
@@ -2446,7 +2447,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		var interfaceCtx = new CacheGenerationContext {
 			DocumentTypeName = documentTypeName,
 			KeyTypeName = keyTypeName,
-			KeyPropertyName = keyPropertyName
+			KeyPropertyName = keyPropertyName,
+			IsReadOnly = FindAttribute(cacheClassSymbol, AttributeNames.PragueReadOnly) != null
 		};
 		GenerateCacheInterfaceMethods(sb, interfaceCtx);
 
@@ -2551,8 +2553,12 @@ public class CacheGenerator : IIncrementalGenerator {
 				w.Line();
 				w.Summary("Provides access to producer functionality for cache instances.");
 				w.Class("public static class CacheMarshall", (ref CodeWriter w) => {
-					// Generate Produce and Delete methods for each cache type in this namespace
+					// Generate Produce and Delete methods for each cache type in this namespace.
+					// A [PragueReadOnly] cache gets none: nothing in this service may write its topic.
 					foreach (var enrichInfo in namespaceGroup) {
+						if (enrichInfo.IsReadOnly)
+							continue;
+
 						var typeName = enrichInfo.DocumentTypeName;
 						var cacheClassName = enrichInfo.CacheClassName;
 						var keyTypeName = enrichInfo.KeyTypeName;
@@ -2611,6 +2617,13 @@ public class CacheGenerator : IIncrementalGenerator {
 					var namespaceName = enrichInfo.Namespace;
 
 					var keyExpression = string.IsNullOrEmpty(keyPropertyName) ? "document.GetKey()" : $"document.{keyPropertyName}";
+
+					// [PragueReadOnly]: no AddOrUpdateAndProduce / RemoveAndProduce / ForceProduceAll. Only the
+					// internal ConfigureProducer stays, so the DI wiring compiles unchanged for every cache.
+					if (enrichInfo.IsReadOnly) {
+						GenerateConfigureProducerExtension(ref w, cacheFullName);
+						continue;
+					}
 
 					// Every produce routes through PartitionRouting.Resolve before the local write: the resident record's
 					// stored partition wins when no partition is given, an explicit partition must match it (a key's
@@ -2766,17 +2779,20 @@ public class CacheGenerator : IIncrementalGenerator {
 						w.Line("return all.Count;");
 					});
 
-					// Internal configuration method
-					w.Line();
-					w.Summary("Configures the Kafka producer for this cache instance (internal use only).");
-					w.Method($"internal static void ConfigureProducer(this {cacheFullName} cache, IO.KafkaCacheProducer producer, string topicName)", (ref CodeWriter w) => {
-						w.Line("cache._producer = producer;");
-						w.Line("cache._topicName = topicName;");
-					});
+					GenerateConfigureProducerExtension(ref w, cacheFullName);
 				}
 			});
 		});
 		w.Line();
+	}
+
+	private static void GenerateConfigureProducerExtension(ref CodeWriter w, string cacheFullName) {
+		w.Line();
+		w.Summary("Configures the Kafka producer for this cache instance (internal use only).");
+		w.Method($"internal static void ConfigureProducer(this {cacheFullName} cache, IO.KafkaCacheProducer producer, string topicName)", (ref CodeWriter w) => {
+			w.Line("cache._producer = producer;");
+			w.Line("cache._topicName = topicName;");
+		});
 	}
 
 	private static string GetIndexType(AttributeData indexAttribute) {
@@ -4977,7 +4993,8 @@ public class CacheGenerator : IIncrementalGenerator {
 					PropertyName = p.Name,
 					PropertyType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
 				}).ToList(),
-				HeaderProperties = headerProperties
+				HeaderProperties = headerProperties,
+				IsReadOnly = FindAttribute(classSymbol, AttributeNames.PragueReadOnly) != null
 			};
 
 			enrichInfoList.Add(enrichInfo);
@@ -6624,6 +6641,7 @@ public class CacheGenerator : IIncrementalGenerator {
 		public string KeyPropertyName { get; set; } = "";
 		public List<TimestampPropertyInfo> TimestampProperties { get; set; } = new();
 		public List<HeaderPropertyInfo> HeaderProperties { get; set; } = new();
+		public bool IsReadOnly { get; set; }
 	}
 
 	private class TimestampPropertyInfo {
@@ -6743,6 +6761,9 @@ public class CacheGenerator : IIncrementalGenerator {
 		public string TopicName { get; set; } = "";
 		public bool IsKeyParsable { get; set; }
 		public string QueryParserClassName { get; set; } = "";
+
+		// [PragueReadOnly]: no public mutation members; the IDataCache writes are implemented explicitly.
+		public bool IsReadOnly { get; set; }
 
 		// Indexed properties information
 		public List<IndexedPropertyInfo> IndexedProperties { get; set; } = new();
@@ -8005,6 +8026,11 @@ public class CacheGenerator : IIncrementalGenerator {
 		var keyTypeName = ctx.KeyTypeName;
 		var keyPropertyName = ctx.KeyPropertyName;
 
+		if (ctx.IsReadOnly) {
+			GenerateReadOnlyCacheInterfaceMethods(sb, documentTypeName, keyTypeName, keyPropertyName);
+			return;
+		}
+
 		// AddOrUpdate overloads
 		sb.AppendLine();
 		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
@@ -8059,6 +8085,44 @@ public class CacheGenerator : IIncrementalGenerator {
 		sb.AppendLine("            => Cache.Remove(key, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), out value);");
 
 		// TryGet
+		sb.AppendLine();
+		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
+		sb.AppendLine(
+			$"        public bool TryGet({keyTypeName} key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out {documentTypeName} document)");
+		sb.AppendLine("            => Cache.TryGet(key, out document);");
+	}
+
+	/// <summary>
+	/// The <c>[PragueReadOnly]</c> form of <see cref="GenerateCacheInterfaceMethods"/>: the six
+	/// <c>IDataCache&lt;TKey, TValue&gt;</c> write members are implemented explicitly, so the Kafka consumer (which
+	/// calls them through its <c>TCacheEntity : IDataCache&lt;TKey, TValue&gt;</c> constraint) still fills the cache,
+	/// while the cache type itself exposes no <c>AddOrUpdate</c> or <c>Remove</c>. The non-interface overloads
+	/// (<c>Remove(key)</c>, <c>Remove(key, out value)</c> and the on-write <c>AddOrUpdate</c> family) are not emitted.
+	/// </summary>
+	private static void GenerateReadOnlyCacheInterfaceMethods(StringBuilder sb, string documentTypeName, string keyTypeName,
+		string? keyPropertyName) {
+		var keyOf = keyPropertyName != null ? "document." + keyPropertyName : "document.GetKey()";
+		var iface = $"Prague.Core.IDataCache<{keyTypeName}, {documentTypeName}>";
+
+		sb.AppendLine();
+		sb.AppendLine($"        void {iface}.AddOrUpdate({documentTypeName} document)");
+		sb.AppendLine($"            => Cache.AddOrUpdate({keyOf}, document, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());");
+		sb.AppendLine();
+		sb.AppendLine($"        void {iface}.AddOrUpdate({documentTypeName} document, long timestamp)");
+		sb.AppendLine($"            => Cache.AddOrUpdate({keyOf}, document, timestamp);");
+		sb.AppendLine();
+		sb.AppendLine($"        bool {iface}.AddOrUpdate({documentTypeName} document, out {documentTypeName}? oldDocument)");
+		sb.AppendLine($"            => Cache.AddOrUpdate({keyOf}, document, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), out oldDocument);");
+		sb.AppendLine();
+		sb.AppendLine($"        bool {iface}.AddOrUpdate({documentTypeName} document, long timestamp, out {documentTypeName}? oldDocument)");
+		sb.AppendLine($"            => Cache.AddOrUpdate({keyOf}, document, timestamp, out oldDocument);");
+		sb.AppendLine();
+		sb.AppendLine($"        void {iface}.Remove({keyTypeName} key, long timestamp)");
+		sb.AppendLine("            => Cache.Remove(key, timestamp);");
+		sb.AppendLine();
+		sb.AppendLine($"        bool {iface}.Remove({keyTypeName} key, long timestamp, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out {documentTypeName} value)");
+		sb.AppendLine("            => Cache.Remove(key, timestamp, out value);");
+
 		sb.AppendLine();
 		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
 		sb.AppendLine(
@@ -8427,6 +8491,7 @@ public class CacheGenerator : IIncrementalGenerator {
 		public const string DataCacheGlobalLastUpdateIndexFiltered = "Prague.Core.DataCacheGlobalLastUpdateIndexAttribute<TIndex, TFilter>";
 		public const string IDataCacheGlobalLastUpdateFilterOriginalDefinition = "Prague.Core.IDataCacheGlobalLastUpdateFilter<TValue>";
 		public const string DataCacheItem = "Prague.Core.IDataCacheItem<TKey, TValue>";
+		public const string PragueReadOnly = "Prague.Core.PragueReadOnlyAttribute";
 	}
 
 	/// <summary>

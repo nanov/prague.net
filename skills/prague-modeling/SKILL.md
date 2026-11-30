@@ -157,7 +157,7 @@ invoices.AddOrUpdate(invoice, now, static (next, resident, ts) => {
 
 ## Other attributes
 
-[references/attributes.md](references/attributes.md) covers `[DataCacheSort]`, `[DataCacheIgnoreEquality]`, `[DataCacheTopic]`, `[DataCacheFromTimestamp]`, `[DataCacheHeader]`, `[DataCacheStringIntern(false)]`, `[DataCacheGlobalLastUpdateIndex<T>]`, `[DataCache<TExternal>]` for generated types you cannot annotate, and what the generator emits. Read it before using any of them; two fail in ways the compiler explains badly:
+[references/attributes.md](references/attributes.md) covers `[DataCacheSort]`, `[DataCacheIgnoreEquality]`, `[DataCacheTopic]`, `[PragueReadOnly]`, `[DataCacheFromTimestamp]`, `[DataCacheHeader]`, `[DataCacheStringIntern(false)]`, `[DataCacheGlobalLastUpdateIndex<T>]`, `[DataCache<TExternal>]` for generated types you cannot annotate, and what the generator emits. Read it before using any of them; two fail in ways the compiler explains badly:
 - `[DataCacheFromTimestamp]` and `[DataCacheHeader]` properties need a `set` accessor. With `init`, the build fails inside the generated `EnrichExtensions` (CS8852).
 - A field that changes on every emit without being a state change (an audit timestamp) turns every re-emit into an `Update` unless it carries `[DataCacheIgnoreEquality]`.
 

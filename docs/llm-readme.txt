@@ -91,6 +91,11 @@ Attributes (all in namespace Prague.Core):
                                                 compare ordinally (string.CompareOrdinal), others
                                                 with Comparer<TProp>.Default.
   [DataCacheIgnoreEquality]                     property. Excluded from CacheEquals/CacheGetHashCode.
+  [PragueReadOnly]                              class ([DataCache] type or [DataCache<T>] cache class).
+                                                No public AddOrUpdate/Remove (incl. on-write overloads), no
+                                                AddOrUpdateAndProduce/RemoveAndProduce/ForceProduceAll, no
+                                                CacheMarshall.Produce/Delete. IDataCache<TKey,TValue> writes are
+                                                explicit interface impls: the Kafka consumer still fills it.
   [DataCacheTopic] / [DataCacheTopic("orders.[v:env]")] class. Emits `public const string
                                                 TopicNameTemplate`. Default template "Cache.<ClassName>".
                                                 `[v:name]` resolves from KafkaCachesOptions.Vars, `[e:NAME]` from env vars.
