@@ -45,7 +45,9 @@ public class KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> : KafkaCacheHa
 
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> WithAfterHandler<TAfterHandler>()
 		where TAfterHandler : class, ICacheAfterHandler<TKey, TValue> {
-		Services.AddSingleton<ICacheAfterHandler<TKey, TValue>, TAfterHandler>();
+		// TryAddEnumerable: a cache added again by a second AddKafkaCaches call returns this builder, and a repeated
+		// WithAfterHandler<T>() must not run T twice per message.
+		Services.TryAddEnumerable(ServiceDescriptor.Singleton<ICacheAfterHandler<TKey, TValue>, TAfterHandler>());
 		return this;
 	}
 
@@ -622,11 +624,42 @@ internal sealed class KafkaCacheSection {
 	}
 }
 
-internal sealed record KafkaCacheRegistration(
-	KafkaCacheHandlerBuilder Builder,
-	bool IsInternal,
-	string? TopicName,
-	Func<IServiceProvider, string>? TopicNameResolver);
+internal sealed class KafkaCacheRegistration {
+	internal readonly KafkaCacheHandlerBuilder Builder;
+	internal readonly bool IsInternal;
+
+	/// <summary>
+	///   Topic resolver of every <c>AddCache</c> call for this cache, first call first (<c>null</c> = the cache's
+	///   topic template). Delegates cannot be compared at registration, so repeats are recorded and checked once
+	///   the topics resolve.
+	/// </summary>
+	internal readonly List<Func<IServiceProvider, string>?> TopicNameResolvers = new(1);
+
+	internal KafkaCacheRegistration(KafkaCacheHandlerBuilder builder, bool isInternal,
+		Func<IServiceProvider, string>? topicNameResolver) {
+		Builder = builder;
+		IsInternal = isInternal;
+		TopicNameResolvers.Add(topicNameResolver);
+	}
+
+	internal string ResolveTopic(IServiceProvider sp, IReadOnlyDictionary<string, string> vars, string topicTemplate,
+		string sectionName) {
+		var topicName = Resolve(TopicNameResolvers[0], sp, vars, topicTemplate);
+		for (var i = 1; i < TopicNameResolvers.Count; i++) {
+			var other = Resolve(TopicNameResolvers[i], sp, vars, topicTemplate);
+			if (other != topicName)
+				throw new InvalidOperationException(
+					$"Cache {Builder.CacheType.Name} is added to Kafka caches section '{sectionName}' more than once with " +
+					$"different topics ('{topicName}' and '{other}'). Repeated registrations of a cache must use the same topic.");
+		}
+
+		return topicName;
+	}
+
+	private static string Resolve(Func<IServiceProvider, string>? resolver, IServiceProvider sp,
+		IReadOnlyDictionary<string, string> vars, string topicTemplate)
+		=> ConfigTools.BuildConfigValue(vars, resolver is null ? topicTemplate : resolver.Invoke(sp));
+}
 
 public class KafkaCacheHandlersBuilder {
 	private readonly KafkaCacheSection _section;
@@ -667,7 +700,7 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, topicName, isInternal: false);
+		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: false);
 	}
 
 	/// <summary>
@@ -694,29 +727,18 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, topicName, isInternal: true);
+		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: true);
 	}
 
 	/// <summary>
-	///   Adds a cache to this section. Idempotent per cache type: adding the same cache again with the same topic
-	///   returns the builder from the first call. A cache belongs to one section; adding it to a second section
-	///   throws, as does adding it again with a different topic or a different internal/consumed mode.
+	///   Adds a cache to this section. Idempotent per cache type: adding the same cache again returns the builder
+	///   from the first call, so filters and factory after-handlers added through it stack. A cache belongs to one
+	///   section; adding it to a second section, or as both internal and consumed, throws here. Adding it again with
+	///   a topic that resolves differently throws at startup, when topics resolve.
 	/// </summary>
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>(
 		Func<IServiceProvider, string>? topicNameResolver,
 		bool isInternal = false)
-		where TCacheEntity : class, ICacheRegisterable<TCacheEntity>, IDataCache<TKey, TValue>,
-		IKafkaProducerConfigurable<TCacheEntity>,
-		IKafkaConfigurable<TCacheEntity>
-		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue>
-		=> AddCacheCore<TCacheEntity, TKey, TValue>(topicNameResolver, topicName: null, isInternal);
-
-	private KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCacheCore<TCacheEntity, TKey, TValue>(
-		Func<IServiceProvider, string>? topicNameResolver,
-		string? topicName,
-		bool isInternal)
 		where TCacheEntity : class, ICacheRegisterable<TCacheEntity>, IDataCache<TKey, TValue>,
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
@@ -734,28 +756,24 @@ public class KafkaCacheHandlersBuilder {
 				throw new InvalidOperationException(
 					$"Cache {cacheType.Name} is added to Kafka caches section '{_section.Name}' both as an internal cache " +
 					"and as a Kafka-consumed cache. Use AddCache or AddInternalCache consistently.");
-			var sameTopic = (topicNameResolver is null && existing.TopicNameResolver is null)
-				|| (topicName is not null && topicName == existing.TopicName)
-				|| ReferenceEquals(topicNameResolver, existing.TopicNameResolver);
-			if (!sameTopic)
-				throw new InvalidOperationException(
-					$"Cache {cacheType.Name} is added to Kafka caches section '{_section.Name}' more than once with different " +
-					"topics. Repeated registrations of a cache must use the same topic.");
+
+			existing.TopicNameResolvers.Add(topicNameResolver);
 			return (KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue>)existing.Builder;
 		}
 
+		var handler = new KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue>(topicNameResolver, this);
+		var registration = new KafkaCacheRegistration(handler, isInternal, topicNameResolver);
+		// The registry configures every cache, internal or consumed, at startup: the one place all repeated
+		// registrations' topics are resolved and checked against each other.
 		Services.Configure<DataCacheRegistryBuilder>(c => c.Register<TCacheEntity>((sp, ca) => {
 			var vars = sp
 				.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>()
 				.Get(OptionsSectionName).Vars;
-			var topicName = ConfigTools.BuildConfigValue(vars,
-				topicNameResolver is null ? ca.TopicTemplate : topicNameResolver.Invoke(sp));
-			TCacheEntity.ConfigureTopic(ca, topicName);
+			TCacheEntity.ConfigureTopic(ca, registration.ResolveTopic(sp, vars, ca.TopicTemplate, OptionsSectionName));
 		}));
 		Services.TryAddSingleton<TCacheEntity>(sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<TCacheEntity>());
-		var handler = new KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue>(topicNameResolver, this);
 		_section.Owner.CacheSections[cacheType] = _section.Name;
-		_section.Caches.Add(cacheType, new KafkaCacheRegistration(handler, isInternal, topicName, topicNameResolver));
+		_section.Caches.Add(cacheType, registration);
 		if (!isInternal)
 			_section.HandlerBuilders.Add(handler);
 		return handler;

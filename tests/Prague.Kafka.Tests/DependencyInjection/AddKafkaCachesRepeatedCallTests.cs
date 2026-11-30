@@ -1,9 +1,11 @@
 namespace Prague.Kafka.Tests.DependencyInjection;
 
 using Baseline.Scenario;
-using Prague.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Prague.Core;
+using Prague.Kafka.Options;
 
 /// <summary>
 ///   Calling <c>AddKafkaCaches</c> more than once must compose: one consumer per section, each cache registered
@@ -28,6 +30,11 @@ public class AddKafkaCachesRepeatedCallTests {
 
 	private static string[] Topics(ServiceProvider sp, string section)
 		=> sp.GetRequiredKeyedService<KafkaCacheHandlers>(section).Handlers.Keys.Order().ToArray();
+
+	private sealed class CountingAfterHandler : ICacheAfterHandler<int, BaselineProduct> {
+		public ValueTask Handle(UpdateType updateType, int key, BaselineProduct? newValue, BaselineProduct? oldValue)
+			=> ValueTask.CompletedTask;
+	}
 
 	[Test]
 	public void TwoCalls_SameSection_DifferentCaches_BothCachesGetAHandler() {
@@ -63,6 +70,36 @@ public class AddKafkaCachesRepeatedCallTests {
 	}
 
 	[Test]
+	public void TwoCalls_SameSection_OneConsumerCluster() {
+		var services = NewServices();
+		services.AddKafkaCaches(Section, b => b.AddCache<BaselineProductCache, int, BaselineProduct>());
+		services.AddKafkaCaches(Section, b => b.AddCache<BaselineOfferCache, int, BaselineOffer>());
+
+		using var sp = services.BuildServiceProvider();
+
+		Assert.That(sp.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>().Value.ClusterNames,
+			Is.EquivalentTo(new[] { Section }));
+	}
+
+	[Test]
+	public void TwoCalls_SameSection_OptionDelegatesStack_AndConfigIsBoundOnce() {
+		var services = NewServices();
+		services.AddKafkaCaches(Section, (o, _) => o.BootstrapServers = "from-first-call",
+			b => b.AddCache<BaselineProductCache, int, BaselineProduct>());
+		services.AddKafkaCaches(Section, (o, _) => o.Vars["second"] = "yes",
+			b => b.AddCache<BaselineOfferCache, int, BaselineOffer>());
+
+		using var sp = services.BuildServiceProvider();
+		var opts = sp.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get(Section);
+
+		Assert.Multiple(() => {
+			Assert.That(opts.BootstrapServers, Is.EqualTo("from-first-call"),
+				"A second call must not re-bind IConfiguration over the first call's delegate.");
+			Assert.That(opts.Vars.GetValueOrDefault("second"), Is.EqualTo("yes"));
+		});
+	}
+
+	[Test]
 	public void SameCacheTwice_InOneCall_IsIdempotent_AndReturnsTheSameBuilder() {
 		var services = NewServices();
 		KafkaCacheHandlerBuilder<BaselineProductCache, int, BaselineProduct>? first = null, second = null;
@@ -77,6 +114,61 @@ public class AddKafkaCachesRepeatedCallTests {
 			Assert.That(second, Is.SameAs(first));
 			Assert.That(Topics(sp, Section), Is.EqualTo(new[] { "baseline-products" }));
 		});
+	}
+
+	[Test]
+	public void SameCacheTwice_WithTopicsThatResolveEqual_IsIdempotent() {
+		var services = NewServices();
+		var prefix = "baseline-";
+		services.AddKafkaCaches(Section, b => {
+			// Two capturing lambdas: equal topics, different delegate instances.
+			b.AddCache<BaselineProductCache, int, BaselineProduct>(_ => prefix + "products");
+			b.AddCache<BaselineProductCache, int, BaselineProduct>(_ => prefix + "products");
+			// The template, and a literal equal to it.
+			b.AddCache<BaselineOfferCache, int, BaselineOffer>();
+			b.AddCache<BaselineOfferCache, int, BaselineOffer>("baseline-offers");
+		});
+
+		using var sp = services.BuildServiceProvider();
+
+		Assert.That(Topics(sp, Section), Is.EqualTo(new[] { "baseline-offers", "baseline-products" }));
+	}
+
+	[Test]
+	public void SameCacheTwice_WithDifferentTopics_ThrowsAtStartupNamingBothTopics() {
+		var services = NewServices();
+		services.AddKafkaCaches(Section, b => {
+			b.AddCache<BaselineProductCache, int, BaselineProduct>();
+			b.AddCache<BaselineProductCache, int, BaselineProduct>("elsewhere");
+		});
+
+		using var sp = services.BuildServiceProvider();
+
+		var ex = Assert.Throws<InvalidOperationException>(() => sp.GetRequiredService<IDataCacheRegistry>());
+		Assert.That(ex!.Message, Does.Contain(nameof(BaselineProductCache))
+			.And.Contain("baseline-products").And.Contain("elsewhere"));
+	}
+
+	[Test]
+	public void SameCacheTwice_WithTypedAfterHandler_RegistersTheHandlerOnce() {
+		var services = NewServices();
+		services.AddKafkaCaches(Section,
+			b => b.AddCache<BaselineProductCache, int, BaselineProduct>().WithAfterHandler<CountingAfterHandler>());
+		services.AddKafkaCaches(Section,
+			b => b.AddCache<BaselineProductCache, int, BaselineProduct>().WithAfterHandler<CountingAfterHandler>());
+
+		using var sp = services.BuildServiceProvider();
+
+		Assert.That(sp.GetServices<ICacheAfterHandler<int, BaselineProduct>>().Count(), Is.EqualTo(1));
+	}
+
+	[Test]
+	public void SameCache_AsInternalAndConsumed_Throws() {
+		var services = NewServices();
+		services.AddKafkaCaches(Section, b => b.AddInternalCache<BaselineProductCache, int, BaselineProduct>());
+
+		Assert.Throws<InvalidOperationException>(() =>
+			services.AddKafkaCaches(Section, b => b.AddCache<BaselineProductCache, int, BaselineProduct>()));
 	}
 
 	[Test]
@@ -98,63 +190,12 @@ public class AddKafkaCachesRepeatedCallTests {
 			b.AddCache<BaselineProductCache, int, BaselineProduct>("shared-[v:env]");
 			b.AddCache<BaselineOfferCache, int, BaselineOffer>("shared-[v:env]");
 		});
-		services.Configure<Prague.Kafka.Options.KafkaCachesOptions>(Section, o => o.Vars["env"] = "prod");
+		services.Configure<KafkaCachesOptions>(Section, o => o.Vars["env"] = "prod");
 
 		using var sp = services.BuildServiceProvider();
 
 		var ex = Assert.Throws<InvalidOperationException>(() => Topics(sp, Section));
 		Assert.That(ex!.Message, Does.Contain(nameof(BaselineProductCache))
 			.And.Contain(nameof(BaselineOfferCache)).And.Contain("shared-prod"));
-	}
-
-	[Test]
-	public void TwoCalls_SameSection_OneConsumerCluster() {
-		var services = NewServices();
-		services.AddKafkaCaches(Section, b => b.AddCache<BaselineProductCache, int, BaselineProduct>());
-		services.AddKafkaCaches(Section, b => b.AddCache<BaselineOfferCache, int, BaselineOffer>());
-
-		using var sp = services.BuildServiceProvider();
-		var global = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Prague.Kafka.Options.KafkaCachesGlobalOptions>>();
-
-		Assert.That(global.Value.ClusterNames, Is.EquivalentTo(new[] { Section }));
-	}
-	[Test]
-	public void SameCacheTwice_WithDifferentTopics_Throws() {
-		var services = NewServices();
-
-		var ex = Assert.Throws<InvalidOperationException>(() => services.AddKafkaCaches(Section, b => {
-			b.AddCache<BaselineProductCache, int, BaselineProduct>();
-			b.AddCache<BaselineProductCache, int, BaselineProduct>("elsewhere");
-		}));
-
-		Assert.That(ex!.Message, Does.Contain(nameof(BaselineProductCache)).And.Contain("different topics"));
-	}
-
-	[Test]
-	public void SameCache_AsInternalAndConsumed_Throws() {
-		var services = NewServices();
-		services.AddKafkaCaches(Section, b => b.AddInternalCache<BaselineProductCache, int, BaselineProduct>());
-
-		Assert.Throws<InvalidOperationException>(() =>
-			services.AddKafkaCaches(Section, b => b.AddCache<BaselineProductCache, int, BaselineProduct>()));
-	}
-
-	[Test]
-	public void TwoCalls_SameSection_OptionDelegatesStack_AndConfigIsBoundOnce() {
-		var services = NewServices();
-		services.AddKafkaCaches(Section, (o, _) => o.BootstrapServers = "from-first-call",
-			b => b.AddCache<BaselineProductCache, int, BaselineProduct>());
-		services.AddKafkaCaches(Section, (o, _) => o.Vars["second"] = "yes",
-			b => b.AddCache<BaselineOfferCache, int, BaselineOffer>());
-
-		using var sp = services.BuildServiceProvider();
-		var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Prague.Kafka.Options.KafkaCachesOptions>>()
-			.Get(Section);
-
-		Assert.Multiple(() => {
-			Assert.That(opts.BootstrapServers, Is.EqualTo("from-first-call"),
-				"A second call must not re-bind IConfiguration over the first call's delegate.");
-			Assert.That(opts.Vars.GetValueOrDefault("second"), Is.EqualTo("yes"));
-		});
 	}
 }
