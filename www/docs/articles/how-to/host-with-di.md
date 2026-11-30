@@ -33,7 +33,7 @@ An unresolved placeholder is left in the string: the test `AnUnresolvedPlacehold
 
 ## 4. Several clusters
 
-Each `AddKafkaCaches(sectionName, …)` call is a cluster: its own options, consumer and keyed producer. One hosted worker drives all of them. `AddInternalCache` puts a cache in the registry (so joins resolve and it can be written locally) without consuming a topic.
+Each section name passed to `AddKafkaCaches(sectionName, …)` is a cluster: its own options, consumer and keyed producer. One hosted worker drives all of them. Calls for the same section add up, so separate modules can each register the caches they need: the section keeps one consumer, options delegates apply in call order, and a cache added twice with the same topic is registered once. A cache added to two sections throws at registration, and two caches on one topic in one section throw at startup. `AddInternalCache` puts a cache in the registry (so joins resolve and it can be written locally) without consuming a topic.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HostWithDi.cs#host-two-clusters)]
 

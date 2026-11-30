@@ -18,6 +18,8 @@ public abstract class KafkaCacheHandlerBuilder : KafkaCacheHandlersBuilder {
 	protected KafkaCacheHandlerBuilder(KafkaCacheHandlersBuilder cacheHandlersBuilder) : base(cacheHandlersBuilder) {
 	}
 
+	internal abstract Type CacheType { get; }
+
 	internal abstract KeyValuePair<string, KafkaCacheHandler> Build(IServiceProvider sp,
 		IReadOnlyDictionary<string, string> vars);
 }
@@ -539,6 +541,8 @@ public class KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> : KafkaCacheHa
 		return KafkaValueFilters<TValue>.Create(filters);
 	}
 
+	internal override Type CacheType => typeof(TCacheEntity);
+
 	internal override KeyValuePair<string, KafkaCacheHandler> Build(IServiceProvider sp,
 		IReadOnlyDictionary<string, string> vars) {
 		var cache = sp.GetRequiredService<TCacheEntity>();
@@ -574,20 +578,76 @@ internal class KafkaCacheHandlers {
 	}
 }
 
+/// <summary>
+///   Registration state shared by every <c>AddKafkaCaches</c> call on one <see cref="IServiceCollection" />. Stored
+///   in the collection as a singleton instance so repeated calls find it: one section state per section name, and
+///   the section that owns each cache type.
+/// </summary>
+internal sealed class KafkaCachesRegistrations {
+	private readonly Dictionary<string, KafkaCacheSection> _sections = new(StringComparer.Ordinal);
+	internal readonly Dictionary<Type, string> CacheSections = new();
+
+	internal static KafkaCachesRegistrations GetOrAdd(IServiceCollection services) {
+		for (var i = 0; i < services.Count; i++) {
+			var descriptor = services[i];
+			if (!descriptor.IsKeyedService && descriptor.ServiceType == typeof(KafkaCachesRegistrations))
+				return (KafkaCachesRegistrations)descriptor.ImplementationInstance!;
+		}
+
+		var registrations = new KafkaCachesRegistrations();
+		services.AddSingleton(registrations);
+		return registrations;
+	}
+
+	internal KafkaCacheSection GetOrAddSection(string name, out bool added) {
+		added = !_sections.TryGetValue(name, out var section);
+		if (added) {
+			section = new KafkaCacheSection(name, this);
+			_sections.Add(name, section);
+		}
+
+		return section!;
+	}
+}
+
+internal sealed class KafkaCacheSection {
+	internal readonly string Name;
+	internal readonly KafkaCachesRegistrations Owner;
+	internal readonly List<KafkaCacheHandlerBuilder> HandlerBuilders = new();
+	internal readonly Dictionary<Type, KafkaCacheRegistration> Caches = new();
+
+	internal KafkaCacheSection(string name, KafkaCachesRegistrations owner) {
+		Name = name;
+		Owner = owner;
+	}
+}
+
+internal sealed record KafkaCacheRegistration(
+	KafkaCacheHandlerBuilder Builder,
+	bool IsInternal,
+	string? TopicName,
+	Func<IServiceProvider, string>? TopicNameResolver);
+
 public class KafkaCacheHandlersBuilder {
-	private readonly List<KafkaCacheHandlerBuilder> _handlerBuilders = new();
+	private readonly KafkaCacheSection _section;
 	protected readonly IServiceCollection Services;
 	protected readonly string OptionsSectionName;
 
 	internal KafkaCacheHandlersBuilder(KafkaCacheHandlersBuilder builder) {
 		Services = builder.Services;
-		_handlerBuilders = builder._handlerBuilders;
+		_section = builder._section;
 		OptionsSectionName = builder.OptionsSectionName;
 	}
 
-	internal KafkaCacheHandlersBuilder(IServiceCollection services, string optionsSectionName) {
+	/// <summary>Standalone builder with its own registration state — not shared with <c>AddKafkaCaches</c>.</summary>
+	internal KafkaCacheHandlersBuilder(IServiceCollection services, string optionsSectionName)
+		: this(services, new KafkaCachesRegistrations().GetOrAddSection(optionsSectionName, out _)) {
+	}
+
+	internal KafkaCacheHandlersBuilder(IServiceCollection services, KafkaCacheSection section) {
 		Services = services;
-		OptionsSectionName = optionsSectionName;
+		_section = section;
+		OptionsSectionName = section.Name;
 	}
 
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>()
@@ -607,7 +667,7 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: false);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, topicName, isInternal: false);
 	}
 
 	/// <summary>
@@ -634,9 +694,14 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: true);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, topicName, isInternal: true);
 	}
 
+	/// <summary>
+	///   Adds a cache to this section. Idempotent per cache type: adding the same cache again with the same topic
+	///   returns the builder from the first call. A cache belongs to one section; adding it to a second section
+	///   throws, as does adding it again with a different topic or a different internal/consumed mode.
+	/// </summary>
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>(
 		Func<IServiceProvider, string>? topicNameResolver,
 		bool isInternal = false)
@@ -645,7 +710,40 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
+		ICacheClonable<TValue>
+		=> AddCacheCore<TCacheEntity, TKey, TValue>(topicNameResolver, topicName: null, isInternal);
+
+	private KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCacheCore<TCacheEntity, TKey, TValue>(
+		Func<IServiceProvider, string>? topicNameResolver,
+		string? topicName,
+		bool isInternal)
+		where TCacheEntity : class, ICacheRegisterable<TCacheEntity>, IDataCache<TKey, TValue>,
+		IKafkaProducerConfigurable<TCacheEntity>,
+		IKafkaConfigurable<TCacheEntity>
+		where TKey : IEquatable<TKey>
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
+		var cacheType = typeof(TCacheEntity);
+		if (_section.Owner.CacheSections.TryGetValue(cacheType, out var ownerSection) && ownerSection != _section.Name)
+			throw new InvalidOperationException(
+				$"Cache {cacheType.Name} is already registered in Kafka caches section '{ownerSection}' and cannot also be " +
+				$"added to section '{_section.Name}'. A cache is one instance fed by one cluster; register it in one section only.");
+
+		if (_section.Caches.TryGetValue(cacheType, out var existing)) {
+			if (existing.IsInternal != isInternal)
+				throw new InvalidOperationException(
+					$"Cache {cacheType.Name} is added to Kafka caches section '{_section.Name}' both as an internal cache " +
+					"and as a Kafka-consumed cache. Use AddCache or AddInternalCache consistently.");
+			var sameTopic = (topicNameResolver is null && existing.TopicNameResolver is null)
+				|| (topicName is not null && topicName == existing.TopicName)
+				|| ReferenceEquals(topicNameResolver, existing.TopicNameResolver);
+			if (!sameTopic)
+				throw new InvalidOperationException(
+					$"Cache {cacheType.Name} is added to Kafka caches section '{_section.Name}' more than once with different " +
+					"topics. Repeated registrations of a cache must use the same topic.");
+			return (KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue>)existing.Builder;
+		}
+
 		Services.Configure<DataCacheRegistryBuilder>(c => c.Register<TCacheEntity>((sp, ca) => {
 			var vars = sp
 				.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>()
@@ -656,15 +754,28 @@ public class KafkaCacheHandlersBuilder {
 		}));
 		Services.TryAddSingleton<TCacheEntity>(sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<TCacheEntity>());
 		var handler = new KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue>(topicNameResolver, this);
+		_section.Owner.CacheSections[cacheType] = _section.Name;
+		_section.Caches.Add(cacheType, new KafkaCacheRegistration(handler, isInternal, topicName, topicNameResolver));
 		if (!isInternal)
-			_handlerBuilders.Add(handler);
+			_section.HandlerBuilders.Add(handler);
 		return handler;
 	}
 
-
 	internal FrozenDictionary<string, KafkaCacheHandler> BuildHandlers(IServiceProvider sp, KafkaCachesOptions options) {
-		return _handlerBuilders.Select(hb
-			=> hb.Build(sp, options.Vars)).ToFrozenDictionary(k => k.Key, k => k.Value);
+		var builders = _section.HandlerBuilders;
+		var handlers = new Dictionary<string, KafkaCacheHandler>(builders.Count);
+		var owners = new Dictionary<string, Type>(builders.Count);
+		foreach (var builder in builders) {
+			// Topics resolve here, not at registration: templates and resolvers read the section's Vars.
+			var (topicName, handler) = builder.Build(sp, options.Vars);
+			if (!owners.TryAdd(topicName, builder.CacheType))
+				throw new InvalidOperationException(
+					$"Caches {owners[topicName].Name} and {builder.CacheType.Name} both consume topic '{topicName}' in Kafka " +
+					$"caches section '{OptionsSectionName}'. A topic can feed only one cache per section.");
+			handlers.Add(topicName, handler);
+		}
+
+		return handlers.ToFrozenDictionary();
 	}
 }
 
@@ -700,11 +811,16 @@ public static class KafkaDataCachesDependencyInjection {
 	public static IServiceCollection AddKafkaCaches(this IServiceCollection services, string configsSectionName,
 		Action<KafkaCachesOptions, IServiceProvider>? configsFactory, Action<KafkaCacheHandlersBuilder> configure,
 		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
+		// Repeated calls for one section are additive: they share the section's handler state, so every call's
+		// caches are consumed by the section's single consumer.
+		var section = KafkaCachesRegistrations.GetOrAdd(services).GetOrAddSection(configsSectionName, out var isNewSection);
 		var optionsBuilder = services.AddOptions<KafkaCachesOptions>(configsSectionName);
-		// Always bind the IConfiguration section first — it acts as the base / defaults.
-		optionsBuilder.Configure<IConfiguration>((opts, configuration) => {
-			configuration.GetSection(configsSectionName).Bind(opts);
-		});
+		// Bind the IConfiguration section first — it acts as the base / defaults. Only once per section: a second
+		// bind would run after earlier calls' delegates and overwrite what they set.
+		if (isNewSection)
+			optionsBuilder.Configure<IConfiguration>((opts, configuration) => {
+				configuration.GetSection(configsSectionName).Bind(opts);
+			});
 		// Then layer the user delegate on top so code overrides/augments the bound config.
 		if (configsFactory is not null)
 			services.AddTransient<IConfigureOptions<KafkaCachesOptions>>(sp => new ConfigureNamedOptions<KafkaCachesOptions>(
@@ -727,7 +843,7 @@ public static class KafkaDataCachesDependencyInjection {
 
 		services.TryAddSingleton<KafkaCachesStatistics>(sp => new KafkaCachesStatistics());
 
-		var builder = new KafkaCacheHandlersBuilder(services, configsSectionName);
+		var builder = new KafkaCacheHandlersBuilder(services, section);
 		configure.Invoke(builder);
 		services.TryAddSingleton<IKafkaCacheBuilderProvider, KafkaCacheBuilderProvider>();
 
