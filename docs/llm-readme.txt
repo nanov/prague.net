@@ -335,7 +335,11 @@ global indices between the registered caches.
           b.AddInternalCache<ViewCache, int, View>();                           // in registry, not consumed
       },
       opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def)));   // optional
-  AddKafkaCaches(string configsSectionName, ...) overload: multiple clusters, one call each.
+  AddKafkaCaches(string configsSectionName, ...) overload: one section per cluster.
+  Repeated calls for one section add up: one consumer, delegates in call order, a cache added
+  twice registered once (same builder returned: chained filters stack, WithAfterHandler<T> does not).
+  Same cache in two sections: throws at registration. Same cache twice with topics that resolve
+  differently, or two caches on one topic in one section: throws at startup.
   Resolve caches from DI: provider.GetRequiredService<OrderCache>().
   Startup: the hosted service's StartAsync returns after every cache reached initial-load EOF.
   Elsewhere: await host.DataCachesLoadCompletion();
