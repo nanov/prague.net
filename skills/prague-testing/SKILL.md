@@ -38,6 +38,8 @@ orders.AddOrUpdate(order);                              // the same call the con
 orders.AddOrUpdate(other, timestamp: 1_700_000_000_000);   // when a last-update index matters
 ```
 
+A `[PragueReadOnly]` cache has no public `AddOrUpdate`. Seed it through the interface the consumer uses: `((IDataCache<int, Region>)regions).AddOrUpdate(region)`.
+
 ## Code that writes through the cache
 
 `AddOrUpdateAndProduce` and `RemoveAndProduce` on a cache built with `new OrderCache()` or a registry make the local write, then throw `InvalidOperationException` ("Producer not configured"): no producer is attached outside `AddKafkaCaches`. Put the write behind a seam the test can replace (an `IOrderWriter` whose production implementation calls `AddOrUpdateAndProduce`, whose test implementation calls `AddOrUpdate`), and test what is produced in a broker test.

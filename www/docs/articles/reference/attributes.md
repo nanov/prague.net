@@ -25,6 +25,7 @@ Two rules apply to all of them: the annotated type must be `partial` (the genera
 | `[DataCacheGlobalLastUpdateIndex<TIndex, TFilter>]` | Same, counting only rows the filter admits | Same |
 | `[DataCacheSort]` | Named comparer | `XxxCache.{Name}Comparer` |
 | `[DataCacheIgnoreEquality]` | Exclude a property from `CacheEquals` | Changes `CacheEquals` / `CacheGetHashCode` (see the caveat) |
+| `[PragueReadOnly]` | Only the Kafka consumer writes the cache | Removes `AddOrUpdate`, `Remove` and the produce extensions |
 | `[DataCacheTopic]` | Kafka topic template | `XxxCache.TopicNameTemplate`, `TopicTemplate` |
 | `[DataCacheHeader]` | Property ↔ Kafka header | `Enrich` / `Derich` on the entity |
 | `[DataCacheFromTimestamp]` | Property ← message timestamp | `Enrich` on the entity |
@@ -59,7 +60,7 @@ Indexes and the equality exclusion move to class level and name the property wit
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#external-cache-usage)]
 
-The generated surface is the same as for `[DataCache]`, including `Clone()` and `CacheEquals` — which are emitted as a second partial declaration **of the item type**. The item type must therefore be `partial` and live in the same compilation (CS0260 otherwise); a type from another assembly cannot be cached this way today. Only `[DataCacheIndex]`, `[DataCacheIgnoreEquality]` and `[DataCacheTopic]` are read at class level. The `propertyName` constructors on the key-set attributes compile but the generator does not act on them, and foreign keys, sorts and global indexes have no class-level form. A `[DataCacheTopic]` on the cache class is used unless the item type also carries one; if both do and differ, CACHE020.
+The generated surface is the same as for `[DataCache]`, including `Clone()` and `CacheEquals` — which are emitted as a second partial declaration **of the item type**. The item type must therefore be `partial` and live in the same compilation (CS0260 otherwise); a type from another assembly cannot be cached this way today. Only `[DataCacheIndex]`, `[DataCacheIgnoreEquality]`, `[DataCacheTopic]` and `[PragueReadOnly]` are read at class level. The `propertyName` constructors on the key-set attributes compile but the generator does not act on them, and foreign keys, sorts and global indexes have no class-level form. A `[DataCacheTopic]` on the cache class is used unless the item type also carries one; if both do and differ, CACHE020.
 
 ## `[DataCacheKey]`
 
@@ -193,6 +194,12 @@ Targets a property; for `[DataCache<T>]` the cache class with `(string propertyN
 The sample below shows the effect: the two products differ only in `LastSeenAtUnixMs`, so `CacheEquals` returns `true` and `AddOrUpdate` reports the write as `Same` without swapping the stored instance.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#ignore-equality)]
+
+## `[PragueReadOnly]`
+
+Targets the class: a `[DataCache]` type, or a `[DataCache<T>]` cache class. Use it for a cache this service only consumes, such as a view or a table another service produces. The generated cache has no public `AddOrUpdate` or `Remove`, including the on-write overloads. With Prague.Kafka referenced it also has no `AddOrUpdateAndProduce`, `RemoveAndProduce` or `ForceProduceAll`, and `CacheMarshall` has no `Produce` or `Delete` for it. Code that calls one of them fails to build with CS1061 or CS1929.
+
+The cache still implements `IDataCache<TKey, TValue>`, explicitly. The Kafka consumer writes through those members, so the initial load, updates and tombstones work as for any other cache. Queries, indexes, joins and registration are unchanged. The attribute guards the generated surface; it is not a runtime lock. A cast to `IDataCache<TKey, TValue>`, or a write to the `Cache` store, still mutates the cache, and that cast is how a unit test seeds one.
 
 ## `[DataCacheTopic]`
 
