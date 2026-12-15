@@ -249,7 +249,7 @@ High-cardinality values such as ids or free text gain nothing from the pool and 
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#string-intern-opt-out)]
 
-The opt-out applies under Prague's default resolver composite, and under a `WithMessagePackResolver` chain that puts your resolvers before `defaultResolver`. It does not apply when MessagePack's source-generated resolver (`GeneratedMessagePackResolver`) comes first: that generator cannot see the attribute Prague generates, so a `[MessagePackObject]` property it serves stays interned. To keep the opt-out in such a chain, set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type: MessagePack then generates no formatter for it, and the type falls through to Prague's composite. The attribute on a non-partial property is a compile error (CACHE053), whatever its value; so is the attribute on a non-string property (CACHE052).
+The opt-out does not reach a `[MessagePackObject]` type that MessagePack's source generator handles. That generator cannot see the attribute Prague generates, and its formatter is consulted first, so the property would stay interned; the build reports CACHE054 instead. Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type to keep the opt-out. Contractless types are unaffected. The attribute on a non-partial property is a compile error (CACHE053), whatever its value; so is the attribute on a non-string property (CACHE052).
 
 ## Testing
 

@@ -28,7 +28,6 @@ public class DataCacheStringInternTests {
 	}
 
 	[Test]
-	[Ignore("v4 open issue: the source-generated formatter is consulted first and cannot see the generated [MessagePackFormatter], so the opt-out does not apply to [MessagePackObject] types.")]
 	public void MessagePackObject_OptedOutProperty_IsNotInterned() {
 		var bytes = MessagePackSerializer.Serialize(
 			new KeyedInternModel { Code = "keyed-code", Note = "keyed-note" }, PragueMessagePack.Options);
@@ -42,7 +41,6 @@ public class DataCacheStringInternTests {
 	}
 
 	[Test]
-	[Ignore("v4 open issue: the source-generated formatter is consulted first and cannot see the generated [MessagePackFormatter], so the opt-out does not apply to [MessagePackObject] types.")]
 	public void AllowPrivateMessagePackObject_OptedOutProperty_IsNotInterned() {
 		var bytes = MessagePackSerializer.Serialize(
 			new PrivateKeyedInternModel { Code = "private-code", Note = "private-note" }, PragueMessagePack.Options);
@@ -56,7 +54,6 @@ public class DataCacheStringInternTests {
 	}
 
 	[Test]
-	[Ignore("v4 open issue: the source-generated formatter is consulted first and cannot see the generated [MessagePackFormatter], so the opt-out does not apply to [MessagePackObject] types.")]
 	public void CustomChain_HostFactoryFirst_OptOutStillApplies() {
 		// The documented WithMessagePackFormatterFactory shape: host factories first, Prague's chain after.
 		var options = PragueMessagePack.CreateOptions(
@@ -66,19 +63,6 @@ public class DataCacheStringInternTests {
 
 		var a = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
 		var b = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
-
-		Assert.That(b.Note, Is.Not.SameAs(a.Note));
-		Assert.That(b.Code, Is.SameAs(a.Code));
-	}
-
-	[Test]
-	public void MessagePackObject_SuppressSourceGeneration_OptOutApplies() {
-		// No source-generated formatter, so the reflection formatter reads the member attribute.
-		var bytes = MessagePackSerializer.Serialize(
-			new SuppressedInternModel { Code = "suppressed-code", Note = "suppressed-note" }, PragueMessagePack.Options);
-
-		var a = MessagePackSerializer.Deserialize<SuppressedInternModel>(bytes, PragueMessagePack.Options);
-		var b = MessagePackSerializer.Deserialize<SuppressedInternModel>(bytes, PragueMessagePack.Options);
 
 		Assert.That(b.Note, Is.Not.SameAs(a.Note));
 		Assert.That(b.Code, Is.SameAs(a.Code));
@@ -124,7 +108,8 @@ public class PlainInternModel {
 	public string Explicit { get; set; } = "";
 }
 
-[MessagePackObject]
+// Source generation suppressed: CACHE054 otherwise, as MessagePack's generated formatter would ignore the opt-out.
+[MessagePackObject(SuppressSourceGeneration = true)]
 public partial class KeyedInternModel {
 	[Key(0)]
 	public string Code { get; set; } = "";
@@ -134,18 +119,8 @@ public partial class KeyedInternModel {
 	public partial string Note { get; set; }
 }
 
-[MessagePackObject(AllowPrivate = true)]
+[MessagePackObject(AllowPrivate = true, SuppressSourceGeneration = true)]
 public partial class PrivateKeyedInternModel {
-	[Key(0)]
-	public string Code { get; set; } = "";
-
-	[Key(1)]
-	[DataCacheStringIntern(false)]
-	public partial string Note { get; set; }
-}
-
-[MessagePackObject(SuppressSourceGeneration = true)]
-public partial class SuppressedInternModel {
 	[Key(0)]
 	public string Code { get; set; } = "";
 
