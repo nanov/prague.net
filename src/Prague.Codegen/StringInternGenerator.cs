@@ -16,7 +16,7 @@ public sealed class StringInternGenerator : IIncrementalGenerator {
 	private const string AttributeName = "Prague.Core.DataCacheStringInternAttribute";
 
 	private static readonly DiagnosticDescriptor NotString = new(
-		"CACHE052",
+		"CACHE054",
 		"[DataCacheStringIntern] on a non-string property",
 		"Property '{0}' is of type '{1}'; [DataCacheStringIntern] applies to string properties only",
 		"CacheGenerator",
