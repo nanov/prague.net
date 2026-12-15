@@ -108,7 +108,7 @@ public class PlainInternModel {
 	public string Explicit { get; set; } = "";
 }
 
-// Source generation suppressed: CACHE054 otherwise, as MessagePack's generated formatter would ignore the opt-out.
+// Source generation suppressed: CACHE055 otherwise, as MessagePack's generated formatter would ignore the opt-out.
 [MessagePackObject(SuppressSourceGeneration = true)]
 public partial class KeyedInternModel {
 	[Key(0)]

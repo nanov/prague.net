@@ -7,7 +7,7 @@ using NUnit.Framework;
 using Prague.Codegen;
 
 /// <summary>
-///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE052/CACHE053/CACHE054 diagnostics, and the
+///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE053/CACHE054/CACHE055 diagnostics, and the
 ///   formatter attribute appearing only when Prague.Kafka is referenced.
 /// </summary>
 [TestFixture]
@@ -15,10 +15,10 @@ public class StringInternGeneratorTests {
 	private const string Usings = "using Prague.Core;\nnamespace Sample;\n";
 
 	[Test]
-	public void NonStringProperty_ReportsCache052() {
+	public void NonStringProperty_ReportsCache054() {
 		var (diagnostics, _) = Run(Usings + "public partial class M { [DataCacheStringIntern(false)] public int Count { get; set; } }");
 
-		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE052" }));
+		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE054" }));
 	}
 
 	[Test]
@@ -60,11 +60,11 @@ public class StringInternGeneratorTests {
 	[TestCase("[MessagePack.MessagePackObject]")]
 	[TestCase("[MessagePack.MessagePackObject(AllowPrivate = true)]")]
 	[TestCase("[MessagePack.MessagePackObject(SuppressSourceGeneration = false)]")]
-	public void OptOut_OnSourceGeneratedKeyedType_ReportsCache054(string keyed) {
+	public void OptOut_OnSourceGeneratedKeyedType_ReportsCache055(string keyed) {
 		var (diagnostics, _) = Run(
 			Usings + keyed + " public partial class M { [MessagePack.Key(0)] [DataCacheStringIntern(false)] public partial string Name { get; set; } }");
 
-		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE054" }));
+		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE055" }));
 		Assert.That(diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
 	}
 

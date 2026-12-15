@@ -507,7 +507,7 @@ public CurrencyCode Quote { get; init; }
 
 Remove `[DataCacheIndex]`.
 
-## CACHE054 — String-intern opt-out ignored by MessagePack's source generator (warning)
+## CACHE055 — String-intern opt-out ignored by MessagePack's source generator (warning)
 
 Fires when `[DataCacheStringIntern(false)]` sits on an instance property of a `[MessagePackObject]` type that MessagePack's source generator handles. Prague opts the property out by generating a `[MessagePackFormatter]` attribute for it. MessagePack's generator cannot see attributes another generator adds, and its formatter is consulted first, so the property would be interned anyway.
 
@@ -515,7 +515,7 @@ Fires when `[DataCacheStringIntern(false)]` sits on an instance property of a `[
 [MessagePackObject]
 public partial class Order {
     [Key(1)]
-    [DataCacheStringIntern(false)]   // CACHE054
+    [DataCacheStringIntern(false)]   // CACHE055
     public partial string Note { get; set; }
 }
 ```

@@ -16,7 +16,7 @@ public sealed class StringInternGenerator : IIncrementalGenerator {
 	private const string AttributeName = "Prague.Core.DataCacheStringInternAttribute";
 
 	private static readonly DiagnosticDescriptor NotString = new(
-		"CACHE052",
+		"CACHE054",
 		"[DataCacheStringIntern] on a non-string property",
 		"Property '{0}' is of type '{1}'; [DataCacheStringIntern] applies to string properties only",
 		"CacheGenerator",
@@ -34,7 +34,7 @@ public sealed class StringInternGenerator : IIncrementalGenerator {
 	// MessagePack's source generator cannot see the [MessagePackFormatter] this generator adds, and the default
 	// chain consults its formatter first, so the opt-out would be silently ignored.
 	private static readonly DiagnosticDescriptor OptOutIgnoredBySourceGen = new(
-		"CACHE054",
+		"CACHE055",
 		"[DataCacheStringIntern(false)] has no effect on a source-generated [MessagePackObject] type",
 		"Property '{0}' stays interned: MessagePack's source-generated formatter for '{1}' cannot see Prague's generated attribute. Set [MessagePackObject(SuppressSourceGeneration = true)] on the type, or remove the attribute.",
 		"CacheGenerator",
