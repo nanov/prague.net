@@ -33,7 +33,7 @@ An unresolved placeholder is left in the string: the test `AnUnresolvedPlacehold
 
 ## 4. Several clusters
 
-Each `AddKafkaCaches(sectionName, …)` call is a cluster: its own options, consumer and keyed producer. One hosted worker drives all of them. `AddInternalCache` puts a cache in the registry (so joins resolve and it can be written locally) without consuming a topic.
+Each section name passed to `AddKafkaCaches(sectionName, …)` is a cluster: its own options, consumer and keyed producer. One hosted worker drives all of them. Calls for the same section add up, so separate modules can each register the caches they need: the section keeps one consumer, options delegates apply in call order, and a cache added twice is registered once. The second `AddCache` returns the first call's builder, so filters chained on both calls both apply. A cache added to two sections throws at registration. A cache added twice with topics that resolve differently, or two caches on one topic in one section, throws at startup. `AddInternalCache` puts a cache in the registry (so joins resolve and it can be written locally) without consuming a topic.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HostWithDi.cs#host-two-clusters)]
 
@@ -41,9 +41,11 @@ Each `AddKafkaCaches(sectionName, …)` call is a cluster: its own options, cons
 
 ## 5. Start work after the load
 
-Derive from `KafkaCachesBackgroundService` instead of `BackgroundService`: its `ExecuteAsync` is called after the registry's `LoadingCompletion`, whatever the start order.
+Await the registry's `LoadingCompletion` at the top of `ExecuteAsync`, with the stopping token. `BackgroundService.StartAsync` returns at that first `await`, so the worker can be registered before or after `AddKafkaCaches`, and shutdown cancels the wait.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HostWithDi.cs#host-after-load-worker)]
+
+Never wait for the load in a hosted service's `StartAsync`. The host starts services one at a time in registration order, so a `StartAsync` that waits, registered before `AddKafkaCaches`, holds back the Kafka worker that completes the load: the host never starts. `KafkaCachesBackgroundService` is obsolete: derive from `BackgroundService` as above, so the host logs a job that throws and applies `HostOptions.BackgroundServiceExceptionBehavior`. The host does neither for a plain `IHostedService`.
 
 ## 6. The registry
 
@@ -57,7 +59,7 @@ Only the caches you `AddCache` are DI services. Caches pulled in through foreign
 
 ## Pitfalls
 
-- **`AddHostedService<MyWorker>()` registered before `AddKafkaCaches`.** It starts first, on empty caches. Register it after, or derive from `KafkaCachesBackgroundService`.
+- **`AddHostedService<MyWorker>()` registered before `AddKafkaCaches`.** It starts first, on empty caches. Await `LoadingCompletion.WaitAsync(stoppingToken)` at the top of `ExecuteAsync` (step 5) rather than relying on registration order.
 - **No `IConfiguration` in a hand-built `ServiceCollection`.** The options binder needs one; add `services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())` as the tests do.
 - **Expecting `GetRequiredService<CustomerCache>()` to work because `Order` references it.** It throws unless you `AddCache` it or register a factory; see step 6.
 - **Resolving the producer unkeyed with several clusters.** It is a keyed singleton: `[FromKeyedServices("sectionName")]`.

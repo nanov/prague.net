@@ -11,7 +11,7 @@ Every code block on this page compiles in `samples/Prague.Samples/Advanced/Kafka
 
 ## Kafka model in one paragraph
 
-Prague assumes each cache is backed by a single compacted Kafka topic **with one partition**, where the message key maps to the cache's primary key. Tombstones (`null` value) delete; non-null values upsert. Partition EOF marks the boundary between *initial load* (replay of the topic state) and *live* (subsequent live updates); the load handshake completes on the first partition EOF, so a multi-partition topic goes live before the load has finished (not enforced in code). Consumer group offset commit, partition rebalance, and broker failover are delegated to the Kafka client (`Nanov.Kafka`) and librdkafka. If you want a refresher, read the Confluent intro to log compaction — you only need to know that, and the rest of this page makes sense.
+Prague assumes each cache is backed by a single compacted Kafka topic, where the message key maps to the cache's primary key. Tombstones (`null` value) delete; non-null values upsert. Partition EOF marks the boundary between *initial load* (replay of the topic state) and *live* (subsequent live updates). A topic usually has one partition; several are supported, with the rules in [Multi-Partition Topics](multi-partition-topics.md). Consumer group offset commit, partition rebalance, and broker failover are delegated to the Kafka client (`Nanov.Kafka`) and librdkafka. If you want a refresher, read the Confluent intro to log compaction — you only need to know that, and the rest of this page makes sense.
 
 ## Creating a topic
 
@@ -36,7 +36,7 @@ Prague never creates topics (the producer runs with auto-creation off), so creat
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| `partitions` | 1 | The whole topic is one ordered log, read to a single EOF. |
+| `partitions` | 1 | One ordered log, read to a single EOF. More are supported; see [Multi-Partition Topics](multi-partition-topics.md). |
 | `cleanup.policy` | `compact` | Kafka keeps the last value per key, which is what an initial load replays. |
 | `segment.ms` | 5 minutes | The active segment is never compacted. Rolling it every 5 minutes makes new writes compactable within minutes. |
 | `segment.bytes` | 100 MiB | Rolls a busy topic's segment before 5 minutes are up. |
@@ -62,6 +62,15 @@ Per-cluster options live in `KafkaCachesOptions` (namespace `Prague.Kafka.Option
 | `BootstrapServers` | Required. Comma-separated broker list. |
 | `ClientSettings` | Forwarded to librdkafka (`group.id`, `auto.offset.reset`, SASL settings, etc.). |
 | `Vars` | String-string map; values are substituted into topic names as `[v:key]`. |
+| `OAuthBearerTokenRefreshHandler` | Optional. SASL/OAUTHBEARER token refresh callback, attached to the cluster's consumer and producer. |
+
+Brokers that authenticate clients with SASL/OAUTHBEARER need a token refresh callback, which `ClientSettings` cannot carry. librdkafka invokes the handler whenever it needs a token, passing the client and the `sasl.oauthbearer.config` value. The handler must call `OAuthBearerSetToken` or `OAuthBearerSetTokenFailure` on the client.
+
+The consumer invokes the handler on its consume thread and the producer on its own poll thread, so two calls can overlap. While the handler runs, no cache in that section consumes, so keep it fast: return a token that is refreshed in the background rather than fetching one inline.
+
+If your identity provider speaks OIDC client credentials, librdkafka can fetch and refresh tokens itself (`sasl.oauthbearer.method=oidc` plus the `sasl.oauthbearer.*` settings in `ClientSettings`). Leave the handler unset in that case.
+
+[!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#oauthbearer)]
 
 Multiple clusters are supported by calling `AddKafkaCaches` more than once with different `configsSectionName` arguments (the default section is `"kafkaCaches"`); each cluster has its own consumer + producer + handler set.
 
@@ -169,13 +178,15 @@ To wait for the load somewhere else — a host that starts its hosted services c
 | | `HandlerLoopFaulted` | a per-cache worker terminated with an exception |
 | | `HandlerProcessingTimeout` | one message in flight longer than `HandlerProcessingTimeout` |
 | Readiness (= liveness +) | `InitialLoadIncomplete` | a cache has not reached initial-load EOF |
-| | `NoPartitionAssigned` | a cache topic has zero partitions assigned |
+| | `NoPartitionAssigned` | a cache has fewer partitions assigned than its topic has (zero, when the count is unknown; see [Multi-Partition Topics](multi-partition-topics.md#health)) |
 | | `BrokersDown` | fewer than `MinBrokersUp` brokers `UP` per librdkafka statistics |
 | | `PartitionsLost` | last rebalance lost partitions and nothing was re-assigned |
 
 `HealthCheckResult.Data` carries `<consumer>.failures` and `<consumer>.caches` so the output names the culprit. The healthy path allocates nothing. Disable the broker predicate (`MinBrokersUp = 0`) if you run with `StatisticsEnabled = false`. The default `MapHealthChecks` returns 200 for `Degraded`; map it to 503 for a Kubernetes readiness probe (wiring example, needs a `WebApplication`):
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#health-endpoints)]
+
+On a default host the endpoints do not answer until the initial load completes: the web server starts after the Kafka worker's `StartAsync`. Give Kubernetes a startup probe sized to the load, or start hosted services concurrently; [Health and Metrics](../how-to/health-and-metrics.md#2-probes-during-the-initial-load) has both.
 
 ## OpenTelemetry metrics
 
@@ -194,7 +205,7 @@ Opt-in observable instruments sourced from the statistics the consumer already c
 | `prague.kafka.cache.index.size` | UpDownCounter | `consumer`, `cache`, `index`, `kind=keys\|values` |
 | `prague.kafka.cache.index.capacity` | UpDownCounter | `consumer`, `cache`, `index` |
 
-The `health` gauges share their predicates with the health checks (`1` = healthy); the health endpoint carries the reasons. `index.size / index.capacity` is the utilization of an index's pooled sets.
+The `health` gauges share their predicates with the health checks (`1` = healthy); the health endpoint carries the reasons. `index.capacity` counts the hash-table slots of an index's pooled sets, so `index.size{kind="values"} / index.capacity` is how full those tables are. Take the `values` series — `index.size` also publishes `kind="keys"` — and only where `index.capacity > 0`: a `Unique` or `Range` index has no pooled sets and reports 0. For a `Many` index on a collection property, double the ratio: its capacity covers both directions of the index (element → owners and owner → elements), while `values` counts each link once. It is a logical capacity, not a byte count: the pool rounds every array up to a power of two, and the arrays a set left behind by growing are not counted although they can stay rented for a while. They go back to the pool at once when nothing in the process is reading as the set grows; otherwise at a later release of pooled memory somewhere in the process (another set growing or being disposed, a range index dropping an emptied node) — a lookup or query scan that was in the way does not hand them back when it finishes. A table that doubles when it fills is a little under half full right after it grows and full just before it grows again, so a ratio well under one half has one of three causes. Many small buckets: an index whose keys each hold only a few values against the default first size of 59 slots — give its buckets a small `InitialCapacity` ([Attributes](../reference/attributes.md)). An `InitialCapacity` larger than its buckets need. Or a past peak: a bucket never gives capacity back while it lives, so one that grew to 1000 values and fell to 10 keeps its 1327 slots until its last value goes, and no `InitialCapacity` changes that.
 
 ## Producer
 
@@ -218,6 +229,8 @@ When a cache is registered with `AddCache` (not `AddInternalCache`), the generat
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#produce-all)]
 
+On a multi-partition topic each of these methods writes a resident key to the partition it is stored on, and has an overload that takes the partition first: see [Multi-Partition Topics](multi-partition-topics.md#producing).
+
 **Your own writes are not applied to your own cache.** Every consumer drops messages stamped with its own producer instance id, so a process that calls `Produce` or `Delete` directly does not see the result in its local cache until it restarts. For deletes, use the generated `cache.RemoveAndProduce(key)` instead: it removes the key locally *and* publishes the tombstone. The tombstone is published whether or not the key was resident locally — a key excluded by an ingress filter, or not loaded yet, still gets its delete — and the `bool` it returns says only whether the local cache held the key.
 
 ## MessagePack isolation
@@ -226,7 +239,17 @@ Prague routes every SerDe call through `PragueMessagePack.Options`, an internall
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#messagepack-resolver)]
 
-The lambda's input is the default Prague composite (`StringInterningFormatter` + `PragueDateTimeResolver` + `TypelessContractlessStandardResolver`); return whatever composite you want active for SerDe. Put your own resolvers before `defaultResolver` so they win.
+The lambda's input is the default Prague composite (`PragueStringInterningFormatter` + `PragueDateTimeResolver` + `TypelessContractlessStandardResolver`); return whatever composite you want active for SerDe. Put your own resolvers before `defaultResolver` so they win.
+
+### String interning
+
+Prague interns every string it deserializes, so a value repeated across thousands of entities ("EUR", "active", a country code) is held once. The pool is keyed by the UTF-8 bytes on the wire: a repeated value costs a hash and a byte compare, with no decode and no allocation. Entries are weak, so a string the cache no longer references is collected. Strings over 256 UTF-8 bytes are decoded without interning.
+
+High-cardinality values such as ids or free text gain nothing from the pool and only churn it. Opt such a property out with `[DataCacheStringIntern(false)]` and declare it `partial` (C# 13+). The source generator writes the property's implementation and attaches a non-interning formatter to it:
+
+[!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#string-intern-opt-out)]
+
+The opt-out applies under Prague's default resolver composite, and under a `WithMessagePackResolver` chain that puts your resolvers before `defaultResolver`. It does not apply when MessagePack's source-generated resolver (`GeneratedMessagePackResolver`) comes first: that generator cannot see the attribute Prague generates, so a `[MessagePackObject]` property it serves stays interned. To keep the opt-out in such a chain, set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type: MessagePack then generates no formatter for it, and the type falls through to Prague's composite. The attribute on a non-partial property is a compile error (CACHE053), whatever its value; so is the attribute on a non-string property (CACHE052).
 
 ## Testing
 

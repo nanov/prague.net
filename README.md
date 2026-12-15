@@ -111,7 +111,7 @@ short-circuits on the first empty set — no further index walks, no allocations
   (plan once, bind one of three executors, execute at 0 B from any thread)
 
 ### **⚡ Modern .NET**
-- Targets `net9.0` and `net10.0`; C# 14
+- Targets `net9.0`, `net10.0` and `net11.0`; C# 14
 - Source generators, `Span<T>`, `stackalloc`, `ArrayPool<T>`, static-abstract strategy structs,
   SIMD bitmap unions, lock-free readers
 
@@ -120,22 +120,21 @@ short-circuits on the first empty set — no further index walks, no allocations
 ## 📦 Packages & installation
 
 ```bash
-dotnet add package Prague          # facade: Core + Attributes + Codegen
-dotnet add package Prague.Kafka    # Kafka consumer/producer, filters, health, OpenTelemetry
+dotnet add package Prague          # facade: Core + Attributes + Codegen + Kafka
 dotnet add package Prague.Api      # optional: HTTP inspection endpoints
 dotnet add package Prague.Api.UI   # optional: Blazor UI over Prague.Api
 ```
 
 | Package | What it is |
 |---|---|
-| `Prague` | Top-level facade. References `Prague.Core`, `Prague.Attributes` and `Prague.Codegen`. Add this one. |
+| `Prague` | Top-level facade. References `Prague.Core`, `Prague.Attributes`, `Prague.Codegen` and `Prague.Kafka`, and carries the [agent skills](https://nanov.github.io/prague.net/docs/articles/how-to/use-with-ai-agents.html). Add this one. |
 | `Prague.Core` | Runtime: `InMemoryDataCache`, indices, query engine, prepared/frozen queries, joins. |
 | `Prague.Attributes` | `[DataCache]`, `[DataCacheKey]`, `[DataCacheIndex]`, `[DataCacheForeignKey<T>]`, … |
 | `Prague.Codegen` | Roslyn source generator (`netstandard2.0`, referenced as an analyzer). |
 | `Prague.Kafka` | Consumer/producer on the `Nanov.Kafka` fork, SerDe, filters, health checks, OTel. |
 | `Prague.Api` / `Prague.Api.UI` | `MapPragueEndpoints()` HTTP surface over live caches, and a MudBlazor UI for it. |
 
-Every package multi-targets `net9.0;net10.0`. Published versions are on the `0.6.0-pre.*` line.
+Every package multi-targets `net9.0;net10.0;net11.0`. Published versions are on the `0.6.0-pre.*` line.
 
 ---
 
@@ -252,7 +251,7 @@ var recentIds  = cache.CreatedAtIndex.GetValuesBetween(startMs, endMs);    // Ra
 | `[DataCacheIndex(Many, Symmetric = true)]` | `CacheSymmetricKeyValueListIndex` | 1:N + reverse map | as `Many`; enables left-index-driven joins |
 | `[DataCacheIndex(Unique, Symmetric = true)]` | `CacheSymmetricUniqueIndex` | 1:1 + reverse map | as `Unique` |
 | `[DataCacheHasValueIndex]` / `[DataCacheHasNotValueIndex]` | `CacheKeySetIndex` | keys with non-null / null (or `true` / `false`) | `WithXxx()` / `WithoutXxx()` |
-| `[DataCacheValueIndex(CompareOp, value)]` / `[DataCacheNoValueIndex(…)]` | `CacheKeySetIndex` | keys matching / not matching a constant comparison | `With{IndexName}()` / `Without{IndexName}()` |
+| `[DataCacheValueIndex(CompareOp, value)]` / `[DataCacheNoValueIndex(…)]` | `CacheKeySetIndex` | keys matching / not matching a constant comparison | `With{IndexName}()` for both; the default name spells the predicate (`WithStockGreaterThan0()`) |
 | `[DataCacheGlobalLastUpdateIndex<TIndex>]` | `LastUpdatedIndex` | recency per group key, shared across caches | `UpdatedAfter(...)` — see below |
 
 - A `Many` index takes an `InitialCapacity` hint for its per-key buckets: `[DataCacheIndex(Many, 4)]`.
@@ -639,7 +638,7 @@ OrderCache.TopicNameTemplate                // "orders.[v:env]" — compile-time
 services.AddKafkaCaches(
     o => {
         o.BootstrapServers = "kafka:9092";
-        o.ClientSettings["group.id"] = "my-service";      // forwarded to librdkafka
+        o.ClientSettings["client.id"] = "my-service";     // forwarded to librdkafka; leave group.id unset
         o.Vars["env"] = "prod";                           // topic-template placeholders
     },
     b => {

@@ -107,7 +107,7 @@ Annotate `Customer` or point the foreign key at a type that is cached.
 
 ## CACHE009 — Foreign key type mismatch
 
-Fires when the FK property's type is not the referenced cache's key type.
+Fires when the FK property's type is not the referenced cache's key type, and is not an enum whose underlying type is that key type. The generator emits no index or join for the property, so this is the only error the foreign key produces.
 
 ```csharp
 [DataCache]
@@ -123,6 +123,25 @@ public partial class Order {
 ```
 
 Change the property type, or — when the value needs converting — use `[DataCacheForeignKey<Customer, TSelector>]` with a selector that maps `string` to `int`.
+
+An enum over the key type is accepted. An enum cannot be a cache key (it is not `IEquatable<T>`), so a code list keyed by its number is referenced through the enum:
+
+```csharp
+public enum CurrencyCode : ushort { Usd = 840, Eur = 978 }
+
+[DataCache]
+public partial class Currency {
+  [DataCacheKey] public ushort Number { get; init; }
+}
+
+[DataCache]
+public partial class Rate {
+  [DataCacheKey] public int Id { get; init; }
+  [DataCacheForeignKey<Currency>(DataCacheJoinType.ManyToOne)] public CurrencyCode Quote { get; init; }   // accepted
+}
+```
+
+The FK's index is keyed by the key type, so the filter takes it: `rates.Query().WithQuote((ushort)CurrencyCode.Usd)`. The joins are the same as for a `ushort` FK, in both directions. A collection of enums is still CACHE049.
 
 ## CACHE010 — Nested external cache class not supported
 
@@ -475,6 +494,18 @@ Fires when `[DataCacheIndex]` sets `InitialCapacity` (constructor or named argum
 [DataCacheIndex(DataCacheIndexType.Unique, 16)]   // CACHE051
 public string Sku { get; init; }
 ```
+
+## CACHE052 — Explicit index on an enum foreign key
+
+Fires when an enum foreign key (see CACHE009) also carries `[DataCacheIndex]`. The FK's own index is keyed by the referenced key type and already serves `With{Property}`; an explicit index would be keyed by the enum, which the joins cannot use.
+
+```csharp
+[DataCacheIndex(DataCacheIndexType.Many)]   // CACHE052
+[DataCacheForeignKey<Currency>(DataCacheJoinType.ManyToOne)]
+public CurrencyCode Quote { get; init; }
+```
+
+Remove `[DataCacheIndex]`.
 
 ## DATACACHE001 — Generate properties from source type (info)
 

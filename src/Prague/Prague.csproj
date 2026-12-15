@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net9.0;net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Title>It's like cache...</Title>
@@ -14,6 +14,14 @@
     <ProjectReference Include="..\Prague.Codegen\Prague.Codegen.csproj"/>
     <ProjectReference Include="..\Prague.Core\Prague.Core.csproj"/>
     <ProjectReference Include="..\Prague.Kafka\Prague.Kafka.csproj"/>
+  </ItemGroup>
+
+  <!-- Agent skills (agentskills.io SKILL.md plus references/*.md); canonical copies live in /skills. Ship each skill from
+       exactly ONE package: dotnet-package-skills scans direct references only and refuses to install a
+       skill name that two referenced packages both carry (identical content included), so a copy in
+       Prague.Kafka would break the common Prague + Prague.Kafka setup. The facade is what users add. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\..\skills\**\*.md" Pack="true" PackagePath="skills\" Visible="false"/>
   </ItemGroup>
 
 </Project>

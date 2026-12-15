@@ -1,5 +1,6 @@
 namespace Prague.Kafka.Tests.SerDe;
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Prague.Kafka;
@@ -66,6 +67,20 @@ public class StringInterningTests {
 	}
 
 	[Test]
+	public void Deserialize_SegmentedString_IsInterned() {
+		var bytes = MessagePackSerializer.Serialize("split-across-segments", PragueMessagePack.Options);
+		var first = new Segment(bytes.AsMemory(0, 7));
+		var last = first.Append(bytes.AsMemory(7));
+		var sequence = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+
+		var a = MessagePackSerializer.Deserialize<string>(sequence, PragueMessagePack.Options);
+		var b = MessagePackSerializer.Deserialize<string>(bytes, PragueMessagePack.Options);
+
+		Assert.That(a, Is.EqualTo("split-across-segments"));
+		Assert.That(b, Is.SameAs(a));
+	}
+
+	[Test]
 	public void Pool_UnrootedString_IsReleasedAndReinterned() {
 		using var pool = new Utf8WeakInternPool();
 		var utf8 = Encoding.UTF8.GetBytes("weakly-held");
@@ -82,15 +97,19 @@ public class StringInterningTests {
 	[Test]
 	public void Pool_DeadEntries_AreSwept() {
 		using var pool = new Utf8WeakInternPool();
-		AddUnrooted(pool, 0, 2000);
+		// A rebuild sizes the new table from the entries still alive, so a gen0 collection partway through
+		// a batch would move the next threshold out of reach. Each batch stays rooted while it is added;
+		// the first is released only here, for the explicit collection.
+		InternThenRelease(pool, 0, 2000);
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
 
-		// The threshold doubles after each sweep, so grow past it again to trigger the next one.
-		AddUnrooted(pool, 2000, 4200);
+		// 2000 entries sit in a 4096-slot table; growing past half of it triggers the sweep.
+		var second = InternRooted(pool, 2000, 4200);
 
 		Assert.That(pool.Count, Is.LessThan(3000), "Growing past the threshold must sweep the collected first batch.");
+		GC.KeepAlive(second);
 	}
 
 	[Test]
@@ -101,7 +120,7 @@ public class StringInterningTests {
 
 		Parallel.For(0, results.Length, i => results[i] = pool.GetOrAdd(utf8));
 
-		// Misses re-check under the lock, so racing threads converge on one published instance.
+		// A thread that loses the slot CAS adopts the winner's instance, so racing misses converge on one.
 		var winner = pool.GetOrAdd(utf8);
 		Assert.That(results, Has.All.SameAs(winner));
 	}
@@ -143,10 +162,28 @@ public class StringInterningTests {
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static WeakReference<string> InternAndForget(Utf8WeakInternPool pool, byte[] utf8) => new(pool.GetOrAdd(utf8));
 
+	// Interns [from, to) with the batch rooted while it is added, then lets it go. The list lives only in
+	// this frame: a discarded return value would stay on the caller's frame until that method ends in an
+	// unoptimized (Debug) build, keeping the batch alive through the caller's GC.Collect.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static void AddUnrooted(Utf8WeakInternPool pool, int from, int to) {
+	private static void InternThenRelease(Utf8WeakInternPool pool, int from, int to) => GC.KeepAlive(InternRooted(pool, from, to));
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static List<string> InternRooted(Utf8WeakInternPool pool, int from, int to) {
+		var held = new List<string>(to - from);
 		for (var i = from; i < to; i++)
-			pool.GetOrAdd(Encoding.UTF8.GetBytes("unrooted-" + i));
+			held.Add(pool.GetOrAdd(Encoding.UTF8.GetBytes("unrooted-" + i)));
+		return held;
+	}
+
+	private sealed class Segment : ReadOnlySequenceSegment<byte> {
+		public Segment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+		public Segment Append(ReadOnlyMemory<byte> memory) {
+			var next = new Segment(memory) { RunningIndex = RunningIndex + Memory.Length };
+			Next = next;
+			return next;
+		}
 	}
 
 	[MessagePackObject]

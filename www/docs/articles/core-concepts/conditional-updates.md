@@ -49,7 +49,7 @@ Register one per cache via the Kafka handler builder; `WithAfterHandler<T>()` ad
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/ConditionalUpdates.cs#after-handler-registration)]
 
-`OrderProjector` is invoked **only during the live phase** — i.e. after the consumer has crossed the partition EOF of the initial load. The initial replay does not fire handlers. During live processing a structurally equal re-emit reaches the handler as `UpdateType.Same` (with the resident value as `newValue` and `oldValue == null`), never as a phantom `Update`, so projectors can treat it as a keepalive or ignore it.
+`OrderProjector` is invoked **only during the live phase** — i.e. after the consumer has crossed the partition EOF of the initial load. The initial replay does not fire handlers. During live processing a structurally equal re-emit reaches the handler as `UpdateType.Same` (with the incoming, equal value as `newValue`, not the instance the cache keeps, and `oldValue == null`), never as a phantom `Update`, so projectors can treat it as a keepalive or ignore it.
 
 Multiple handlers per cache are allowed (every `ICacheAfterHandler<TKey, TValue>` registration is resolved). They run sequentially, awaited one after the other; an exception in one is caught and logged and does not skip the others.
 
@@ -62,6 +62,30 @@ When the current state has to go back onto the topic even though nothing changed
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#produce-forced)]
 
 For the whole cache at once there is `cache.ForceProduceAll()`, which snapshots every resident record and produces each one unconditionally. It is a repair operation (re-seeding a topic, bootstrapping a consumer that cannot replay), not something to call in normal operation; the details are in [Kafka integration](../advanced/kafka-integration.md#producer).
+
+## Changing a resident row
+
+The equality gate compares the incoming value with the resident one. Hand it the resident instance itself and the two are always equal. So a row changed in place, through a query result, `TryGet` or an after-handler argument, and then written back is `Same`. The index still files it under its old value: a query by the old value returns a row that no longer matches, and a query by the new value misses it. After-handlers get no `Update`, and `AddOrUpdateAndProduce` produces nothing, so no other replica sees the change.
+
+To change a row, clone it, change the clone and write the clone: `var next = current.Clone(); next.Status = …; cache.AddOrUpdate(next);`. The generated `Clone()` is deep. From then on `next` is the resident instance; the next change starts from another clone. `ExecuteCloned()` and `ExecutePooledCloned()` return copies that can be changed and written back. With `init` setters the compiler enforces the rule, and the next value is built with an object initializer. `ChangeAResidentRowTests` in `Prague.Generated.Tests` pins both the rule and the failure.
+
+## Stamping a write
+
+`AddOrUpdate` and `AddOrUpdateAndProduce` take an optional callback that changes the incoming row once the cache has decided to write it. It gets the incoming row and the resident one (`null` on an add), so a revision counter or a changed-at time can be derived from the current state without a separate `TryGet` that another writer could race.
+
+[!code-csharp[](../../../../samples/Prague.Samples/Concepts/ConditionalUpdates.cs#on-write)]
+
+The callback runs at most once per call, inside the store's lock for that key, after the equality check and before the row is stored. It does not run when the incoming row is cache-equal to the resident one, so nothing is stamped and nothing is produced. Indexes and the produced record see the row as the callback left it. A second writer to the same key waits for the lock and sees the first writer's stored row as `resident`, so a counter loses no increments. The lock covers the stored row only: index maintenance runs after it is released, as for every write.
+
+- Change only the incoming row. The resident row is still indexed under its current values and readers may hold it.
+- Do not change the key. The call throws `InvalidOperationException` and nothing is written.
+- Do not read or write the cache from the callback; it runs while a lock is held.
+- An exception from the callback leaves the cache unchanged.
+- Put the stamped properties under `[DataCacheIgnoreEquality]`. A stamp that takes part in equality never matches the incoming row's stale value, so every write becomes an `Update`. The stamped properties need a `set` accessor; the rest of the row can stay `init`.
+- Pass values through the `state` argument (`now` above) and keep the lambda `static`, so no closure is allocated per write.
+- `AddOrUpdateAndProduce(value, force: true)` has no callback form: force only matters when the write reported no change, and then the callback does not run.
+
+[!code-csharp[](../../../../samples/Prague.Samples/Concepts/ConditionalUpdates.cs#on-write-entity)]
 
 ## Why this matters
 

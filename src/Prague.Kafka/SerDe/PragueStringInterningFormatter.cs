@@ -58,3 +58,27 @@ internal sealed partial class PragueStringInterningFormatterFactory : MessagePac
 	public override object? CreateFormatter<TWriteBuffer, TReadBuffer>(Type type)
 		=> type == typeof(string) ? new PragueStringInterningFormatter<TWriteBuffer, TReadBuffer>(_pool) : null;
 }
+
+/// <summary>
+///   Plain (non-interning) string formatter, the target of <c>[DataCacheStringIntern(false)]</c>: the generator
+///   emits <c>[MessagePackFormatter(typeof(PragueStringFormatter&lt;,&gt;))]</c> on the opted-out property.
+/// </summary>
+// MsgPack104: this formatter IS the string formatter, so writing the string directly is intended.
+#pragma warning disable MsgPack104
+public sealed partial class PragueStringFormatter<TWriteBuffer, TReadBuffer> : IMessagePackFormatter<TWriteBuffer, TReadBuffer, string?> {
+	/// <inheritdoc/>
+	public void Initialize(MessagePackFormatterResolver resolver) { }
+
+	/// <inheritdoc/>
+	public void Serialize(ref TWriteBuffer buffer, ref SerializeState state, string? value) {
+		if (value is null)
+			buffer.WriteNil();
+		else
+			buffer.WriteString(value);
+	}
+
+	/// <inheritdoc/>
+	public void Deserialize(ref TReadBuffer buffer, ref DeserializeState state, ref string? value)
+		=> value = buffer.TryReadNil() ? null : buffer.ReadString();
+}
+#pragma warning restore MsgPack104

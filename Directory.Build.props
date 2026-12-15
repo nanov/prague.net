@@ -9,6 +9,7 @@
         <Title>It's like cache...</Title>
         <Product>Prague Caching for the masses</Product>
         <Copyright>Copyright © 2026 Dimitar Nanov</Copyright>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
 
         <!-- Common settings -->
         <LangVersion>14.0</LangVersion>
@@ -32,6 +33,17 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
         <MicrosoftRuntimeVersion>10.*</MicrosoftRuntimeVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
+        <MicrosoftRuntimeVersion>11.*</MicrosoftRuntimeVersion>
+    </PropertyGroup>
+
+    <!-- OpenTelemetry 1.21 dropped its net9.0 asset: on net9.0 it resolves the netstandard2.0 build, which
+         drags Microsoft.Extensions.* 11.x into a net9.0 graph. Stay on 1.20.1 (last release with a net9.0
+         asset) there; every other target takes the current line. -->
+    <PropertyGroup>
+        <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
+        <OpenTelemetryVersion Condition="'$(TargetFramework)' == 'net9.0'">1.20.1</OpenTelemetryVersion>
     </PropertyGroup>
 
     <!-- MessagePack floats on the 3.x line so the library always builds against the
