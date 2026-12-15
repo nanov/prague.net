@@ -2213,6 +2213,36 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		return builder;
 	}
 
+	/// <summary>
+	///   Unique index membership in any collection that knows its count: a <see cref="HashSet{T}" />, a frozen
+	///   or immutable set, a dictionary's keys. Deliberately not <see cref="IEnumerable{T}" />: a lazy
+	///   sequence or an <c>IQueryable</c> would run here, inside the cache query. The collection is read
+	///   once, during this call, and must not change while it runs; an empty one behaves as an empty span does.
+	/// </summary>
+	// The overload of last resort: an array, an ArraySegment and a QueryResults convert to a span and to a
+	// read-only collection alike, and without the priority every such call would turn ambiguous (CS0121).
+	[OverloadResolutionPriority(-1)]
+	public static CacheQueryBuilderCombined<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>
+		UseIndex<TDiscriminator, TExecutor, TResolverChain, TResult, TKey, TValue, TIndexKey>(
+			this in CacheQueryBuilderCombined<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult> builder,
+			CacheKeyValueIndex<TKey, TValue, TIndexKey> index,
+			IReadOnlyCollection<TIndexKey> values)
+		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
+		where TDiscriminator : struct, IIndexNarrower
+		where TResolverChain : struct, IResolvers
+		where TKey : IEquatable<TKey>
+		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TIndexKey : notnull {
+		var keys = CollectionKeys.Rent(values, out var rented);
+		try {
+			Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, keys);
+		} finally {
+			CollectionKeys.Return(rented);
+		}
+
+		return builder;
+	}
+
 	// CacheKeyValueListIndex overloads
 
 	public static CacheQueryBuilderCombined<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>
@@ -2274,6 +2304,36 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values);
+		return builder;
+	}
+
+	/// <summary>
+	///   List index membership in any collection that knows its count: a <see cref="HashSet{T}" />, a frozen
+	///   or immutable set, a dictionary's keys. Deliberately not <see cref="IEnumerable{T}" />: a lazy
+	///   sequence or an <c>IQueryable</c> would run here, inside the cache query. The collection is read
+	///   once, during this call, and must not change while it runs; an empty one behaves as an empty span does.
+	/// </summary>
+	// The overload of last resort: an array, an ArraySegment and a QueryResults convert to a span and to a
+	// read-only collection alike, and without the priority every such call would turn ambiguous (CS0121).
+	[OverloadResolutionPriority(-1)]
+	public static CacheQueryBuilderCombined<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>
+		UseIndex<TDiscriminator, TExecutor, TResolverChain, TResult, TKey, TValue, TIndexKey>(
+			this in CacheQueryBuilderCombined<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult> builder,
+			CacheKeyValueListIndex<TKey, TValue, TIndexKey> index,
+			IReadOnlyCollection<TIndexKey> values)
+		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
+		where TDiscriminator : struct, IIndexNarrower
+		where TResolverChain : struct, IResolvers
+		where TKey : IEquatable<TKey>
+		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TIndexKey : notnull {
+		var keys = CollectionKeys.Rent(values, out var rented);
+		try {
+			Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, keys);
+		} finally {
+			CollectionKeys.Return(rented);
+		}
+
 		return builder;
 	}
 

@@ -75,6 +75,7 @@ When you have a reference to a generated `CacheUniqueIndex<...>` / `CacheKeyValu
 - `index, TIndexKey value` — single equality.
 - `index, List<TIndexKey> values` — multi-value OR.
 - `index, ReadOnlySpan<TIndexKey> values` — same, span variant.
+- `index, IReadOnlyCollection<TIndexKey> values` — same, for a collection that knows its count (`HashSet<T>`, frozen and immutable sets, a dictionary's `Keys`). Read once during the call; a lazy `IEnumerable<T>` is not accepted.
 - `index, ReadOnlySpan<TOtherValue> values, Func<TOtherValue, TIndexKey> keySelector` — span + key transform for cross-key-type joins (`Many` indices only).
 
 ## Or — disjunction

@@ -238,6 +238,30 @@ public static class PreparedQueryBuilderExtensions {
 		where TArgs : struct
 		=> Link(in builder, new UniqueIndexIn<TKey, TValue, TIndexKey, TArgs>(index, values));
 
+	/// <summary>
+	///   Unique index membership in a collection of values bound now: a <see cref="List{T}" />, a
+	///   <see cref="HashSet{T}" />, any collection that knows its count. The values are copied here — a
+	///   prepared query outlives the call, so later changes to the collection do not reach it.
+	/// </summary>
+	// The overload of last resort, so an array or an ArraySegment keeps binding the array / memory overload.
+	[OverloadResolutionPriority(-1)]
+	public static CacheQueryBuilderCombined<TDiscriminator,
+			PreparedNarrowers<TKey, TValue, TArgs, NarrowerLink<TChain, UniqueIndexIn<TKey, TValue, TIndexKey, TArgs>, TKey, TValue, TArgs>>,
+			TKey, TValue, TResolverChain, TResult>
+		UseIndex<TDiscriminator, TKey, TValue, TArgs, TChain, TResolverChain, TResult, TIndexKey>(
+			this in CacheQueryBuilderCombined<TDiscriminator,
+				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder,
+			CacheKeyValueIndex<TKey, TValue, TIndexKey> index,
+			IReadOnlyCollection<TIndexKey> values)
+		where TDiscriminator : struct, IIndexNarrower
+		where TKey : notnull, IEquatable<TKey>
+		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
+		where TResolverChain : struct, IResolvers
+		where TIndexKey : notnull
+		where TArgs : struct
+		=> Link(in builder, new UniqueIndexIn<TKey, TValue, TIndexKey, TArgs>(index, CollectionKeys.Snapshot(values)));
+
 	/// <summary>Unique index membership in a value set selected from the execution arguments (use a static lambda).</summary>
 	public static CacheQueryBuilderCombined<TDiscriminator,
 			PreparedNarrowers<TKey, TValue, TArgs, NarrowerLink<TChain, UniqueIndexInArg<TKey, TValue, TIndexKey, TArgs>, TKey, TValue, TArgs>>,
@@ -291,6 +315,30 @@ public static class PreparedQueryBuilderExtensions {
 		where TIndexKey : notnull
 		where TArgs : struct
 		=> Link(in builder, new ListIndexIn<TKey, TValue, TIndexKey, TArgs>(index, values));
+
+	/// <summary>
+	///   List index membership in a collection of values bound now: a <see cref="List{T}" />, a
+	///   <see cref="HashSet{T}" />, any collection that knows its count. The values are copied here — a
+	///   prepared query outlives the call, so later changes to the collection do not reach it.
+	/// </summary>
+	// The overload of last resort, so an array or an ArraySegment keeps binding the array / memory overload.
+	[OverloadResolutionPriority(-1)]
+	public static CacheQueryBuilderCombined<TDiscriminator,
+			PreparedNarrowers<TKey, TValue, TArgs, NarrowerLink<TChain, ListIndexIn<TKey, TValue, TIndexKey, TArgs>, TKey, TValue, TArgs>>,
+			TKey, TValue, TResolverChain, TResult>
+		UseIndex<TDiscriminator, TKey, TValue, TArgs, TChain, TResolverChain, TResult, TIndexKey>(
+			this in CacheQueryBuilderCombined<TDiscriminator,
+				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder,
+			CacheKeyValueListIndex<TKey, TValue, TIndexKey> index,
+			IReadOnlyCollection<TIndexKey> values)
+		where TDiscriminator : struct, IIndexNarrower
+		where TKey : notnull, IEquatable<TKey>
+		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
+		where TResolverChain : struct, IResolvers
+		where TIndexKey : notnull
+		where TArgs : struct
+		=> Link(in builder, new ListIndexIn<TKey, TValue, TIndexKey, TArgs>(index, CollectionKeys.Snapshot(values)));
 
 	/// <summary>List index membership in a value set selected from the execution arguments (use a static lambda).</summary>
 	public static CacheQueryBuilderCombined<TDiscriminator,

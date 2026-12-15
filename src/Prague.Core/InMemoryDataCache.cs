@@ -414,8 +414,9 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 	public void Update(TKey key, int keyHash, TValue orginialValue, TValue newValue, long timestampMs) {
 		var oldIndexKey = _keySelector(key, orginialValue);
 		var indexKey = _keySelector(key, newValue);
-		// same key, no work
-		if (oldIndexKey.Equals(indexKey))
+		// Same key, no work. EqualityComparer, not oldIndexKey.Equals: TIndexKey is only notnull, so
+		// the direct call binds to object.Equals(object) and boxes a value-type key on every update.
+		if (EqualityComparer<TIndexKey>.Default.Equals(oldIndexKey, indexKey))
 			return;
 
 		// Add to the new index first to ensure the key is always visible

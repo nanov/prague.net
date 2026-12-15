@@ -315,8 +315,10 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 		var oldIndexKey = KeySelector(key, orginialValue);
 		var newIndexKey = KeySelector(key, newValue);
 
-		// Same index key - do nothing
-		if (oldIndexKey.Equals(newIndexKey))
+		// Same index key - do nothing. EqualityComparer, not oldIndexKey.Equals: TIndexKey is only
+		// notnull, so the direct call binds to object.Equals(object) and boxes a value-type key on
+		// every update, the ones that change nothing included.
+		if (EqualityComparer<TIndexKey>.Default.Equals(oldIndexKey, newIndexKey))
 			return;
 
 		// Different index keys - add to new first, then remove from old
