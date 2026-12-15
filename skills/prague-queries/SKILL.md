@@ -24,7 +24,7 @@ foreach (var order in orders)
 ```
 
 - Each `WithXxx` is a lane. Lanes intersect (AND); the first empty lane short-circuits. On the eager path the lane order is the plan: put the most selective first.
-- `WithXxx(T | T? | ReadOnlySpan<T> | T[] | List<T>)`: a null `T?` skips the lane; several values = OR within the lane. A collection expression (`WithStatus([a, b])`) is ambiguous between the overloads (CS0121): pass `new[] { a, b }` or a span. `WithKey(...)` narrows by primary key.
+- `WithXxx(T | T? | ReadOnlySpan<T> | T[] | List<T> | IReadOnlyCollection<T>)`: a null `T?` skips the lane; several values = OR within the lane. `IReadOnlyCollection<T>` takes any collection that knows its count (`HashSet<T>`, a frozen or immutable set, a dictionary's `Keys`) and reads it once, during the call; a lazy `IEnumerable<T>` or an `IQueryable<T>` does not compile, so materialize it first. A null or empty multi-value argument adds no narrowing. A collection expression (`WithStatus([a, b])`) is ambiguous between the overloads (CS0121): pass `new[] { a, b }` or a span. `WithKey(...)` narrows by primary key.
 - Range lanes: `q => q.Gte(a).Lt(b)` is `[a, b)`. Open with `Gt`/`Gte` or `Lt`/`Lte`, optionally close the other side; a single value is `Gte(x).Lte(x)`, a disjunction the query-level `.Or(...)`. A range over a sentinel key for a nullable property has its own bounds rule: `prague-modeling`, Choosing indexes.
 - `.Or(b1, b2)` or `.Or(static (b, a) => ..., static (b, a) => ..., arg)`: union of two branches, intersected with the rest. Branches take `WithXxx` / `UseIndex` / nested `Or` only.
 - `.Where(v => ...)` filters survivors after all lanes; it never uses an index.
@@ -65,6 +65,7 @@ using var page = _page.ExecutePooled((customerId, status), skip: 0, take: 20);  
 
 Rules (compile errors otherwise):
 - `TArgs : struct`: a tuple, `readonly record struct`, `int`, or `Prepare()` for no arguments.
+- A multi-value lane bound at build time takes `T[]`, `ReadOnlyMemory<T>` or `IReadOnlyCollection<T>` (a `List<T>`, a `HashSet<T>`); a collection is copied at that call, so later changes to it do not reach the query. From the arguments it is `static a => a.Values.AsMemory()`.
 - Selectors are `static a => a.X`. Range: `With{Range}(static (rb, a) => rb.Gte(a.Since))` or `With{Range}(static a => a.From, static a => a.To)` (null = open side).
 - An argument `Where` spells `in`: `.Where(static (v, in a) => v.Price >= a.Min)`; stored, it is an `ArgFilter<TValue, TArgs>`.
 - Branching: `.If(cond, b => ...)`, `.IfElse(cond, t, e)`, `.Match(static a => a.Mode, m => m.Case(Mode.X, b => ...).Default(b => ...))`. Every `Match` ends with `.Default(...)` or `.Default()`.

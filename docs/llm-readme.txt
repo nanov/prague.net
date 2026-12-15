@@ -139,6 +139,9 @@ InvoiceNumber (Unique), sort "ByPriority":
   Query builder extension methods on OrderCache's builder:
     WithOrderId(...) / WithKey(...)                 by primary key
     WithCustomerId(T) | (T? — null skips the lane) | (ReadOnlySpan<T>) | (T[]) | (List<T>)   multi = OR
+                  | (IReadOnlyCollection<T>)        HashSet / frozen / immutable sets / dictionary Keys; read once
+                                                    during the call. IEnumerable<T> / IQueryable<T> do not compile.
+                                                    Null or empty multi-value = no narrowing.
     WithInvoiceNumber(...)                          same overloads
     WithCreatedAt(q => q.Gte(a).Lt(b))              range sub-builder
     WithXxx() / WithoutXxx()                        key-set indices

@@ -68,7 +68,7 @@ Targets exactly one property (CACHE001). Its type becomes `TKey` and must implem
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#data-cache-key)]
 
-Emits `TryGet(key, out doc)` on the cache, and on the builder `With{KeyProperty}(…)` and `WithKey(…)` over the cache's own key index, with the same overloads as a `Unique` index (single value, `ReadOnlySpan<T>`, `List<T>`). The key may additionally carry `[DataCacheIndex(Unique)]` or `[DataCacheIndex(Range)]`, never `Many` (CACHE021), and a `ManyToOne` foreign key is not allowed on it (CACHE040). A `OneToOne` foreign key on the key joins PK-to-PK without an index.
+Emits `TryGet(key, out doc)` on the cache, and on the builder `With{KeyProperty}(…)` and `WithKey(…)` over the cache's own key index, with the same overloads as a `Unique` index (single value, `ReadOnlySpan<T>`, `List<T>`, `IReadOnlyCollection<T>`). The key may additionally carry `[DataCacheIndex(Unique)]` or `[DataCacheIndex(Range)]`, never `Many` (CACHE021), and a `ManyToOne` foreign key is not allowed on it (CACHE040). A `OneToOne` foreign key on the key joins PK-to-PK without an index.
 
 ## `[DataCacheIndex]`
 
@@ -76,11 +76,13 @@ Targets a property (or, for `[DataCache<T>]`, the cache class). Property-level c
 
 | `DataCacheIndexType` | Field type on `XxxCache` | Builder method | Direct probe |
 | --- | --- | --- | --- |
-| `Unique` | `CacheUniqueIndex<TKey, T, TProp>` | `With{Prop}(value)`, `(ReadOnlySpan<TProp>)`, `(List<TProp>)` | `TryGetValue(value, out key)` |
-| `Many` (default) | `CacheKeyValueListIndex<TKey, T, TProp>` | same three overloads; several values are an OR | `GetValues(value)` |
+| `Unique` | `CacheUniqueIndex<TKey, T, TProp>` | `With{Prop}(value)`, `(ReadOnlySpan<TProp>)`, `(List<TProp>)`, `(IReadOnlyCollection<TProp>)` | `TryGetValue(value, out key)` |
+| `Many` (default) | `CacheKeyValueListIndex<TKey, T, TProp>` | same four overloads; several values are an OR | `GetValues(value)` |
 | `Range` | `CacheRangeIndex<TKey, T, TProp>` | `With{Prop}(q => q.Gte(a).Lt(b))` | `GetValuesGte`, `GetValuesLt`, `GetValuesBetween`, … |
 
-The field is always `{Property}Index`. A `null` single value skips the lane; an empty span skips it too.
+The field is always `{Property}Index`. A `null` single value skips the lane; an empty span skips it too, and so does a null or empty list or collection.
+
+The `IReadOnlyCollection<TProp>` overload takes any collection that knows its count: a `HashSet<T>`, a frozen or immutable set, a dictionary's `Keys`. It is read once, during the call, and copied into a pooled buffer unless it is an array or a `List<T>`; do not change it from another thread meanwhile. A lazy `IEnumerable<T>` or an `IQueryable<T>` is deliberately not accepted, because it would be run inside the cache query: materialize it first. The overload is the one of last resort (`[OverloadResolutionPriority(-1)]`), so an array, an `ArraySegment<T>` or a `QueryResults<T>` keeps binding the span overload. It is emitted when the consumer compiles as C# 13 or later, which `LangVersion` `latest` gives on every supported SDK.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#index-unique)]
 

@@ -1932,7 +1932,7 @@ public class CacheGenerator : IIncrementalGenerator {
 			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed,
 			globalIndexOnKeyForField != null,
 			keyProperty?.Type.IsValueType ?? true,
-			keyTypeName, documentTypeName);
+			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation));
 
 		// Generate QueryParser class
 		GenerateQueryParserClass(sb, cacheClassName, classSymbol, documentTypeName, keyTypeName);
@@ -2505,7 +2505,7 @@ public class CacheGenerator : IIncrementalGenerator {
 			hasKeyPropertyExternal, keyPropertyName, keyPropertyAlreadyIndexedExternal,
 			false,
 			keyProperty?.Type.IsValueType ?? true,
-			keyTypeName, documentTypeName);
+			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation));
 
 		// Generate QueryParser class for external cache
 		GenerateQueryParserClass(sb, cacheClassName, itemTypeSymbol, documentTypeName, keyTypeName);
@@ -6797,6 +6797,18 @@ public class CacheGenerator : IIncrementalGenerator {
 		public string IndexName { get; set; } = "";
 	}
 	/// <summary>
+	/// Whether the consumer's compilation can carry <c>[OverloadResolutionPriority]</c>: applying it in
+	/// generated source needs C# 13 (CS9202 below that), and the attribute type ships with .NET 9. The
+	/// collection With… overloads are only emitted when it can, because without the priority they would make
+	/// every argument that also converts to a span ambiguous. The language version is compared by number:
+	/// the Roslyn this generator compiles against predates the <c>CSharp13</c> member.
+	/// </summary>
+	private static bool SupportsOverloadResolutionPriority(Compilation compilation)
+		=> compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp
+		   && (int)csharp.LanguageVersion >= 1300
+		   && compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute") is not null;
+
+	/// <summary>
 	/// Generates extension methods for CacheQueryBuilderCombined
 	/// </summary>
 	private static void GenerateCombinedBuilderExtensions(
@@ -6817,7 +6829,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		bool hasGlobalKeyIndex,
 		bool isKeyValueType,
 		string keyTypeName,
-		string documentTypeName)
+		string documentTypeName,
+		bool collectionOverloads)
 	{
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, TExecutor, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
 		var builderReturn = builderType;
@@ -6866,6 +6879,24 @@ public class CacheGenerator : IIncrementalGenerator {
 			sb.AppendLine($"            if (values?.Count > 0) return {methodName}<{genericParams}>(in builder, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));");
 			sb.AppendLine("            return builder;");
 			sb.AppendLine("        }");
+
+			// Any collection that knows its count. Not IEnumerable<T>: a lazy sequence or an IQueryable would
+			// be run here, inside the cache query. The negative priority makes it the overload of last resort,
+			// so an argument that already binds another overload (an array, an ArraySegment, a QueryResults
+			// all convert to ReadOnlySpan<T> and to IReadOnlyCollection<T>) keeps that binding instead of
+			// becoming ambiguous (CS0121).
+			if (collectionOverloads) {
+				sb.AppendLine();
+				sb.AppendLine($"        /// <summary>{methodName}: membership in any collection that knows its count (a HashSet, a frozen or immutable set, a dictionary's keys). The collection is read once, during this call. A null or empty collection adds no narrowing, as an empty span.</summary>");
+				sb.AppendLine("        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]");
+				sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
+				sb.AppendLine($"        public static {builderReturn} {methodName}<{genericParams}>({builderParam}, System.Collections.Generic.IReadOnlyCollection<{propertyType}>? values)");
+				sb.AppendLine($"        {filterConstraints}");
+				sb.AppendLine("        {");
+				sb.AppendLine($"            if (values?.Count > 0) return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{indexAccess}, values);");
+				sb.AppendLine("            return builder;");
+				sb.AppendLine("        }");
+			}
 		}
 
 		// Indexed properties
@@ -7577,7 +7608,7 @@ public class CacheGenerator : IIncrementalGenerator {
 
 		GeneratePreparedBuilderExtensions(sb, cacheClassName, indexedProperties, foreignKeyIndexes,
 			hasValueIndexProperties, hasNotValueIndexProperties, valueIndexProperties, noValueIndexProperties,
-			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed, hasGlobalKeyIndex, keyTypeName, documentTypeName);
+			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed, hasGlobalKeyIndex, keyTypeName, documentTypeName, collectionOverloads);
 	}
 
 	/// <summary>
@@ -7613,7 +7644,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		bool keyPropertyAlreadyIndexed,
 		bool hasGlobalKeyIndex,
 		string keyTypeName,
-		string documentTypeName)
+		string documentTypeName,
+		bool collectionOverloads)
 	{
 		var recorder = $"PreparedNarrowers<{keyTypeName}, {documentTypeName}, TArgs, TChain>";
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, {recorder}, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
@@ -7628,9 +7660,11 @@ public class CacheGenerator : IIncrementalGenerator {
 		string Narrower(string name, string indexKeyType)
 			=> $"{name}<{keyTypeName}, {documentTypeName}, {indexKeyType}, TArgs>";
 
-		void EmitForward(string summary, string returnType, string methodName, string extraGenericParams, string parameters, string extraConstraints, string useIndexArgs) {
+		void EmitForward(string summary, string returnType, string methodName, string extraGenericParams, string parameters, string extraConstraints, string useIndexArgs, bool lastResort = false) {
 			sb.AppendLine();
 			sb.AppendLine($"        /// <summary>{summary}</summary>");
+			if (lastResort)
+				sb.AppendLine("        [System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]");
 			sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
 			sb.AppendLine($"        public static {returnType}");
 			sb.AppendLine($"            {methodName}<{genericParams}{extraGenericParams}>({builderParam}{parameters})");
@@ -7661,6 +7695,13 @@ public class CacheGenerator : IIncrementalGenerator {
 				$", {propertyType}[] values", "", $"{index}, values");
 			EmitForward($"{methodName}: membership in a value set selected from the execution arguments (use a static lambda).", ReturnType(inArg), methodName, "",
 				$", System.Func<TArgs, System.ReadOnlyMemory<{propertyType}>> selector", "", $"{index}, selector");
+			// The collection overload is the overload of last resort (negative priority), so an argument that
+			// already binds the array or memory overload keeps that binding.
+			if (collectionOverloads) {
+				var emptyCollection = isUnique ? "An empty collection yields no rows." : "An empty collection adds no narrowing.";
+				EmitForward($"{methodName}: membership in a collection of values bound at build time (a List, a HashSet, any collection that knows its count). The values are copied at this call, so later changes to the collection do not reach the query. {emptyCollection}", ReturnType(@in), methodName, "",
+					$", System.Collections.Generic.IReadOnlyCollection<{propertyType}> values", "", $"{index}, values", lastResort: true);
+			}
 		}
 
 		void EmitKeySetMethod(string methodName, string indexName, string summary)
@@ -8217,198 +8258,6 @@ public class CacheGenerator : IIncrementalGenerator {
 		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
 		sb.AppendLine($"        public {PreparedBuilderType("TArgs")} Prepare<TArgs>() where TArgs : struct =>");
 		sb.AppendLine($"            Cache.Prepare<{cacheClassName}, {keyTypeName}, {documentTypeName}, TArgs>(this);");
-	}
-
-	/// <summary>
-	/// Generates Execute methods for QueryBuilder (without sorting).
-	/// </summary>
-	private static void GenerateQueryBuilderExecuteMethods(StringBuilder sb, string documentTypeName) {
-		sb.AppendLine();
-		sb.AppendLine("            /// <summary>Execute the query.</summary>");
-		sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-		sb.AppendLine(
-			$"            public QueryResults<{documentTypeName}> Execute(int skip = 0, int take = int.MaxValue)");
-		sb.AppendLine("                => _builder.Execute(skip, take);");
-
-		sb.AppendLine();
-		sb.AppendLine("            /// <summary>Execute the query and clone results.</summary>");
-		sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-		sb.AppendLine(
-			$"            public QueryResults<{documentTypeName}> ExecuteCloned(int skip = 0, int take = int.MaxValue)");
-		sb.AppendLine("                => _builder.ExecuteCloned(skip, take);");
-
-		sb.AppendLine();
-		sb.AppendLine("            /// <summary>Execute the query with pooled arrays.</summary>");
-		sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-		sb.AppendLine(
-			$"            public QueryResults<{documentTypeName}> ExecutePooled(int skip = 0, int take = int.MaxValue)");
-		sb.AppendLine("                => _builder.ExecutePooled(skip, take);");
-
-		sb.AppendLine();
-		sb.AppendLine("            /// <summary>Execute the query with pooled arrays and clone results.</summary>");
-		sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-		sb.AppendLine(
-			$"            public QueryResults<{documentTypeName}> ExecutePooledCloned(int skip = 0, int take = int.MaxValue)");
-		sb.AppendLine("                => _builder.ExecutePooledCloned(skip, take);");
-
-		sb.AppendLine();
-		sb.AppendLine("            /// <summary>Count matching items without materializing results.</summary>");
-		sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-		sb.AppendLine("            public int Count() => _builder.Count();");
-	}
-
-	/// <summary>
-	/// Generates the WithKey methods for QueryBuilder (primary key index methods).
-	/// </summary>
-	private static void GenerateWithKeyMethods(StringBuilder sb, string keyTypeName, bool hasKeyProperty, string? keyPropertyName, bool keyPropertyAlreadyIndexed, string returnType = "QueryBuilder") {
-		if (!hasKeyProperty) {
-			sb.AppendLine();
-			sb.AppendLine("            // Query by primary key using the built-in key index");
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine($"            public {returnType} WithKey({keyTypeName} key)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                _builder.UseIndex(_cache.Cache.KeyIndex, key);");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-
-			sb.AppendLine();
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine($"            public {returnType} WithKey(System.ReadOnlySpan<{keyTypeName}> keys)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                if (keys.Length > 0)");
-			sb.AppendLine("                    _builder.UseIndex(_cache.Cache.KeyIndex, keys);");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-
-			sb.AppendLine();
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine($"            public {returnType} WithKey(System.Collections.Generic.List<{keyTypeName}>? keys)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                if (keys?.Count > 0)");
-			sb.AppendLine(
-				"                    return WithKey(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(keys));");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-		}
-
-		// Generate With{KeyPropertyName} methods if applicable
-		if (keyPropertyName != null && keyPropertyName != "Key" && !keyPropertyAlreadyIndexed) {
-			var keyMethodName = $"With{keyPropertyName}";
-
-			sb.AppendLine();
-			sb.AppendLine($"            // Query by primary key ({keyPropertyName}) using the built-in key index");
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine($"            public {returnType} {keyMethodName}({keyTypeName} key)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                _builder.UseIndex(_cache.Cache.KeyIndex, key);");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-
-			sb.AppendLine();
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine($"            public {returnType} {keyMethodName}(System.ReadOnlySpan<{keyTypeName}> keys)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                if (keys.Length > 0)");
-			sb.AppendLine("                    _builder.UseIndex(_cache.Cache.KeyIndex, keys);");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-
-			sb.AppendLine();
-			sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-			sb.AppendLine(
-				$"            public {returnType} {keyMethodName}(System.Collections.Generic.List<{keyTypeName}>? keys)");
-			sb.AppendLine("            {");
-			sb.AppendLine("                if (keys?.Count > 0)");
-			sb.AppendLine(
-				$"                    return {keyMethodName}(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(keys));");
-			sb.AppendLine("                return this;");
-			sb.AppendLine("            }");
-		}
-	}
-
-	/// <summary>
-	/// Generates index field helper methods for QueryBuilder (With{Property} methods for indexes).
-	/// </summary>
-	private static void GenerateIndexHelperMethods(StringBuilder sb, string cacheClassName, List<IndexedPropertyInfo> indexedProperties, string returnType = "QueryBuilder") {
-		foreach (var indexed in indexedProperties) {
-			var prop = indexed.Property;
-			var indexType = indexed.IndexType;
-			var indexName = indexed.IndexName;
-			var propertyType = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-			var methodName = $"With{indexed.CustomIndexName ?? prop.Name}";
-			var isValueType = prop.Type.IsValueType;
-
-			sb.AppendLine();
-
-			if (indexType == "Unique" || indexType == "Many") {
-				// Generate method for single value
-				sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-				sb.AppendLine($"            public {returnType} {methodName}({propertyType}? value)");
-				sb.AppendLine("            {");
-
-				if (isValueType) {
-					sb.AppendLine("                if (!value.HasValue)");
-					sb.AppendLine(
-						$"                    _builder.UseIndex(_cache.{indexName}, System.ReadOnlySpan<{propertyType}>.Empty);");
-					sb.AppendLine("                else");
-					sb.AppendLine($"                    _builder.UseIndex(_cache.{indexName}, value.Value);");
-				}
-				else {
-					sb.AppendLine("                if (value == null)");
-					sb.AppendLine(
-						$"                    _builder.UseIndex(_cache.{indexName}, System.ReadOnlySpan<{propertyType}>.Empty);");
-					sb.AppendLine("                else");
-					sb.AppendLine($"                    _builder.UseIndex(_cache.{indexName}, value);");
-				}
-
-				sb.AppendLine("                return this;");
-				sb.AppendLine("            }");
-
-				// Generate method for ReadOnlySpan
-				sb.AppendLine();
-				sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-				sb.AppendLine($"            public {returnType} {methodName}(System.ReadOnlySpan<{propertyType}> values)");
-				sb.AppendLine("            {");
-				sb.AppendLine("                if (values.Length > 0)");
-				sb.AppendLine($"                    _builder.UseIndex(_cache.{indexName}, values);");
-				sb.AppendLine("                return this;");
-				sb.AppendLine("            }");
-
-				// Generate method for list of values
-				sb.AppendLine();
-				sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-				sb.AppendLine(
-					$"            public {returnType} {methodName}(System.Collections.Generic.List<{propertyType}>? values)");
-				sb.AppendLine("            {");
-				sb.AppendLine("                if (values?.Count > 0)");
-				sb.AppendLine(
-					$"                    return {methodName}(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));");
-				sb.AppendLine("                return this;");
-				sb.AppendLine("            }");
-			}
-			else if (indexType == "Range") {
-				// Generate range query method
-				sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-				sb.AppendLine(
-					$"            public {returnType} {methodName}<TQueryBuilder>(System.Func<RangeQueryBuilder<{propertyType}>, TQueryBuilder> rangeBuilder)");
-				sb.AppendLine($"                where TQueryBuilder : struct, IRangeQueryBuilder<{propertyType}>");
-				sb.AppendLine("            {");
-				sb.AppendLine($"                _builder.UseIndex(_cache.{indexName}, rangeBuilder);");
-				sb.AppendLine("                return this;");
-				sb.AppendLine("            }");
-
-				// Generate range query method with TArgs (closure-free)
-				sb.AppendLine();
-				sb.AppendLine("            [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-				sb.AppendLine(
-					$"            public {returnType} {methodName}<TQueryBuilder, TArgs>(System.Func<RangeQueryBuilder<{propertyType}>, TArgs, TQueryBuilder> rangeBuilder, TArgs args)");
-				sb.AppendLine($"                where TQueryBuilder : struct, IRangeQueryBuilder<{propertyType}>");
-				sb.AppendLine("            {");
-				sb.AppendLine($"                _builder.UseIndex(_cache.{indexName}, rangeBuilder, args);");
-				sb.AppendLine("                return this;");
-				sb.AppendLine("            }");
-			}
-		}
 	}
 
 	/// <summary>
