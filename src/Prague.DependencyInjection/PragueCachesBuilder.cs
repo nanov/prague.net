@@ -1,0 +1,36 @@
+namespace Prague.DependencyInjection;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Prague.Core;
+
+/// <summary>Adds caches to the registry that <c>AddPragueCaches</c> registers.</summary>
+public sealed class PragueCachesBuilder {
+	internal PragueCachesBuilder(IServiceCollection services) {
+		Services = services;
+	}
+
+	public IServiceCollection Services { get; }
+
+	/// <summary>
+	///   Registers <typeparamref name="TCache"/>, and the caches its foreign keys point at, in the registry, and
+	///   <typeparamref name="TCache"/> itself as a singleton. Adding a cache twice is a no-op.
+	/// </summary>
+	public PragueCachesBuilder AddCache<TCache>() where TCache : class, ICacheRegisterable<TCache> {
+		Services.Configure<DataCacheRegistryBuilder>(static b => b.Register<TCache>());
+		Services.TryAddSingleton(static sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<TCache>());
+		return this;
+	}
+
+	/// <summary>
+	///   Like <see cref="AddCache{TCache}()"/>, and runs <paramref name="configure"/> on the cache when the registry is
+	///   built. Every configure added for one cache runs, in the order added.
+	/// </summary>
+	public PragueCachesBuilder AddCache<TCache>(Action<IServiceProvider, TCache> configure)
+		where TCache : class, ICacheRegisterable<TCache> {
+		ArgumentNullException.ThrowIfNull(configure);
+		Services.Configure<DataCacheRegistryBuilder>(b => b.Register(configure));
+		Services.TryAddSingleton(static sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<TCache>());
+		return this;
+	}
+}

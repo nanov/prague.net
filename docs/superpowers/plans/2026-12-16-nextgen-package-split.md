@@ -87,8 +87,11 @@ Steps 4 and 9 are deferred with D1–D3.
 3. **Untangle the test graph.** *Done 2026-12-16.* The two perf-tooling tests that pulled `Prague.Core.Tests` through
    `Prague.Baseline.Scenario` to Kafka moved to `Prague.Kafka.Tests`.
 4. *Deferred (D1–D3).* Package consolidation.
-5. **Add `Prague.DependencyInjection`** with `AddPragueCaches(...)` and `PragueCachesOptions { StatisticsEnabled }`. Give
-   `Prague.DI.Tests` real tests and add it to `Tests.slnf`; this resolves the empty-shell note in CLAUDE.md.
+5. **Add `Prague.DependencyInjection`.** *Done 2026-12-16.* `services.AddPragueCaches(c => c.AddCache<T>(...), o => ...)`
+   in namespace `Microsoft.Extensions.DependencyInjection`, with `PragueCachesOptions { CollectStatistics = true }`.
+   Repeated calls add to one registry. Core's `DataCacheRegistryBuilder.Register<T>(config)` used to drop a config for a
+   type already registered; every config now runs, in order, so Kafka can layer its topic setup on a plain registration.
+   `Prague.DI.Tests` has real tests and is in `Tests.slnf`.
 6. **Re-point Kafka DI at it.**
    - `AddKafkaCaches` and `AddCache` call `AddPragueCaches`; lines 767-773 and 853-860 become calls into it.
    - `StatisticsEnabled` and `EndpointsMapped` leave `KafkaCachesGlobalOptions`; adjust `Prague.Api` lines 61-66.

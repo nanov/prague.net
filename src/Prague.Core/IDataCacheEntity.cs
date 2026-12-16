@@ -223,8 +223,9 @@ public sealed class DataCacheRegistryBuildContext {
 		}
 	}
 
+	/// <summary>Adds a post-build action for a cache type; several actions for one type run in the order added.</summary>
 	public void AddAction(Type type, Action<IServiceProvider, object> action) {
-		_actions.TryAdd(type, action);
+		_actions[type] = _actions.TryGetValue(type, out var existing) ? existing + action : action;
 	}
 
 	public void AddGlobalIndex<TIndex>(TIndex index) where TIndex : class {
@@ -333,54 +334,41 @@ public sealed class DataCacheRegistry : IDataCacheRegistry {
 public sealed class DataCacheRegistryBuilder {
 	private readonly HashSet<Type> _registeredTypes = new HashSet<Type>();
 
-	private readonly List<(Type, Action<DataCacheRegistryBuildContext>, Action<IServiceProvider, object>?)>
-		_registrations = new();
+	private readonly List<Action<DataCacheRegistryBuildContext>> _registrations = new();
 
+	private readonly List<(Type Type, Action<IServiceProvider, object> Config)> _configs = new();
+
+	/// <summary>Registers <typeparamref name="TCache"/> and the caches it depends on. Repeated calls are no-ops.</summary>
 	public DataCacheRegistryBuilder Register<TCache>() where TCache : class, ICacheRegisterable<TCache> {
-		if (_registeredTypes.Add(typeof(TCache))) {
-			_registrations.Add((typeof(TCache), delegate(DataCacheRegistryBuildContext ctx) {
-				TCache.Register(ctx);
-			}, null));
-		}
+		if (_registeredTypes.Add(typeof(TCache)))
+			_registrations.Add(static ctx => TCache.Register(ctx));
 
 		return this;
 	}
 
+	/// <summary>
+	///   Registers <typeparamref name="TCache"/> and adds <paramref name="config"/>, which runs once the cache is built
+	///   with a service provider. Every config for one type runs, in registration order.
+	/// </summary>
 	public DataCacheRegistryBuilder Register<TCache>(Action<IServiceProvider, TCache> config)
 		where TCache : class, ICacheRegisterable<TCache> {
-		if (_registeredTypes.Add(typeof(TCache))) {
-			_registrations.Add((typeof(TCache), delegate(DataCacheRegistryBuildContext ctx) {
-				TCache.Register(ctx);
-			}, delegate(IServiceProvider sp, object obj) {
-				config(sp, (TCache)obj);
-			}));
-		}
-
+		Register<TCache>();
+		_configs.Add((typeof(TCache), (sp, cache) => config(sp, (TCache)cache)));
 		return this;
 	}
 
-	public DataCacheRegistry Build(bool collectStatistics, IServiceProvider serviceProvider) {
-		var dataCacheRegistryBuildContext = new DataCacheRegistryBuildContext(collectStatistics);
-		foreach (var registration in _registrations) {
-			registration.Item2(dataCacheRegistryBuildContext);
-			if (registration.Item3 != null) {
-				dataCacheRegistryBuildContext.AddAction(registration.Item1, registration.Item3);
-			}
-		}
+	public DataCacheRegistry Build(bool collectStatistics, IServiceProvider serviceProvider)
+		=> CreateContext(collectStatistics).Build(serviceProvider);
 
-		return dataCacheRegistryBuildContext.Build(serviceProvider);
-	}
+	public DataCacheRegistry Build(bool collectStatistics = false) => CreateContext(collectStatistics).Build();
 
-	public DataCacheRegistry Build(bool collectStatistics = false) {
-		var dataCacheRegistryBuildContext = new DataCacheRegistryBuildContext(collectStatistics);
-		foreach (var registration in _registrations) {
-			registration.Item2(dataCacheRegistryBuildContext);
-			if (registration.Item3 != null) {
-				dataCacheRegistryBuildContext.AddAction(registration.Item1, registration.Item3);
-			}
-		}
-
-		return dataCacheRegistryBuildContext.Build();
+	private DataCacheRegistryBuildContext CreateContext(bool collectStatistics) {
+		var context = new DataCacheRegistryBuildContext(collectStatistics);
+		foreach (var registration in _registrations)
+			registration(context);
+		foreach (var (type, config) in _configs)
+			context.AddAction(type, config);
+		return context;
 	}
 }
 
