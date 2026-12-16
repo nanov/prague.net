@@ -82,9 +82,10 @@ Steps 4 and 9 are deferred with D1–D3.
 1. **Delete dead code.** *Done 2026-12-16.* The TestAdaptor and Kafka-DI generator branches, the commented-out
    `DependencyInjection` class, the empty `Serializers` class, `IKafkaCacheBuilderProvider.NewProducerBuilder`, and
    `[DataCacheJsonSerializables]` (the generator only matched it, never read it).
-2. **Drop Core → Kafka `InternalsVisibleTo`.** Make `QuickLookupCache<,>` public, or copy it into Kafka.
-3. **Untangle the test graph.** `Prague.Core.Tests` reaches Kafka through `perf/Prague.Baseline.Scenario`. Split out
-   Scenario's Core-only part or drop the reference.
+2. **Drop Core → Kafka `InternalsVisibleTo`.** *Done 2026-12-16.* `QuickLookupCache<,>` was used only by Kafka, so it
+   moved to `Prague.Kafka.Internal`; Kafka now builds against Core's public API.
+3. **Untangle the test graph.** *Done 2026-12-16.* The two perf-tooling tests that pulled `Prague.Core.Tests` through
+   `Prague.Baseline.Scenario` to Kafka moved to `Prague.Kafka.Tests`.
 4. *Deferred (D1–D3).* Package consolidation.
 5. **Add `Prague.DependencyInjection`** with `AddPragueCaches(...)` and `PragueCachesOptions { StatisticsEnabled }`. Give
    `Prague.DI.Tests` real tests and add it to `Tests.slnf`; this resolves the empty-shell note in CLAUDE.md.
