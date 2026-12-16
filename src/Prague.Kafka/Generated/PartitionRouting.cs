@@ -1,4 +1,4 @@
-namespace Prague.Kafka;
+namespace Prague.Kafka.Generated;
 
 using System.ComponentModel;
 using System.Runtime.CompilerServices;

@@ -374,6 +374,7 @@ Facts:
     the producer self-filter drops them.
   * After-handlers fire on the LIVE phase only. UpdateType: Filtered=0 (no key/values), Same=1,
     Add=2, Update=3, Delete=4. Signature: ValueTask Handle(UpdateType, TKey key, TValue? newValue, TValue? oldValue).
+    ICacheAfterHandler and UpdateType live in namespace Prague.Core (assembly Prague.Kafka).
   * Producer: keyed singleton KafkaCacheProducer under the section name ("kafkaCaches" default):
     [FromKeyedServices("kafkaCaches")] KafkaCacheProducer p; p.Produce(topic, key, value); p.Delete(topic, key).
     Fire-and-forget (no delivery report; failures logged). librdkafka defaults acks=all, idempotence off.

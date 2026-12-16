@@ -2,6 +2,7 @@ namespace Prague.Benchmarks;
 
 using BenchmarkDotNet.Attributes;
 using Nanov.Kafka;
+using Prague.Kafka.Generated;
 using Prague.Kafka;
 using Prague.Kafka.Internal;
 using Prague.Kafka.SerDe;

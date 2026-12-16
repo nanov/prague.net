@@ -1,7 +1,7 @@
 namespace Prague.Kafka;
 
 using Nanov.Kafka;
-using Internal;
+using Generated;
 
 public interface IKafkaCache {
 	public string Topic { get; }

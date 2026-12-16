@@ -8,6 +8,7 @@ using MessagePack;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Prague.Core;
 
 /// <summary>
 ///   A cache topic with several partitions loads only when every assigned partition has reached the high

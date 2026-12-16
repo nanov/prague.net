@@ -103,7 +103,17 @@ Steps 4 and 9 are deferred with D1–D3.
    `PragueSerializationBuilder`, and `AddKafka`'s last parameter is `serialization`:
    `AddKafka(o => ..., b => ..., s => s.WithMessagePackFormatterFactory(def => ...))`. `PragueMessagePack.Configure`
    still runs at registration time.
-8. **Namespaces** (D6, D8).
+8. **Namespaces** (D6, D8). *Done 2026-12-16.*
+   - D6: `ICacheAfterHandler<,>` and `UpdateType` moved to namespace `Prague.Core` (still in the Kafka assembly).
+     The key/value/header filters needed nothing: their types are internal and the filters are methods on the
+     cache builder.
+   - D8: `Enricher<T>`, `NoOpEnricher<T>`, `PartitionRouting` and `CacheSerde<T>` moved to `Prague.Kafka.Generated`
+     with `[EditorBrowsable(Never)]`. The generator's per-type enrichers are now emitted into that namespace too,
+     instead of into `Prague.Kafka.Internal`. `KafkaCacheProducer` stays in `Prague.Kafka.IO`, because samples and
+     skills use it directly.
+   - `Prague.Kafka.Internal` has no public types left: `HeadersCollection`/`HeaderValues` were unused and are
+     deleted, and `KafkaErrorHandling` is internal. Two uncalled generator methods (`GenerateEnricherProvider`,
+     `GenerateEnrichMethod`) are deleted.
 9. *Deferred (D1).* Skills split. When it happens, keep each skill name in exactly one package, and first check whether
    the cache-side skills mention Kafka.
 10. **Split the generator file** into partials per feature (core, Kafka, JSON) in the same assembly. This is not meant to

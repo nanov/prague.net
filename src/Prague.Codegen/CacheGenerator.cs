@@ -2736,7 +2736,7 @@ public class CacheGenerator : IIncrementalGenerator {
 						w.Line("var stored = cache.Cache.TryGet(key, out var resident)");
 						w.Line("	? ((Prague.Core.IPragueMetadataSettable)resident).__PragueMetadata__.Partition");
 						w.Line("	: Prague.Core.PersistenceInfo.UnknownPartition;");
-						w.Line("return Prague.Kafka.PartitionRouting.Resolve(partition, stored, cache._partitionCount, cache.Topic);");
+						w.Line("return Prague.Kafka.Generated.PartitionRouting.Resolve(partition, stored, cache._partitionCount, cache.Topic);");
 					});
 
 					// ForceProduceAll: re-emit every resident record onto the topic. A repair tool, not an operation:
@@ -5167,8 +5167,8 @@ public class CacheGenerator : IIncrementalGenerator {
 		w.Pragma("warning disable CS1591, CS8601, CS8625, CS8619");
 		w.Line();
 
-		// Generate concrete enricher classes in Prague.Kafka.Internal namespace
-		w.NamespaceBlock("Prague.Kafka.Internal", (ref CodeWriter w) => {
+		// Generate concrete enricher classes in Prague.Kafka.Generated namespace
+		w.NamespaceBlock("Prague.Kafka.Generated", (ref CodeWriter w) => {
 			w.Using("System");
 			w.Using("Nanov.Kafka");
 			w.Using("Prague.Core");
@@ -5414,29 +5414,29 @@ public class CacheGenerator : IIncrementalGenerator {
 		string enricherInstance;
 		if (enrichInfo.TimestampProperties.Count > 0 || enrichInfo.HeaderProperties.Count > 0) {
 			var enricherClassName = $"{simpleTypeName}ItemEnricher";
-			enricherInstance = $"Prague.Kafka.Internal.{enricherClassName}.Instance";
+			enricherInstance = $"Prague.Kafka.Generated.{enricherClassName}.Instance";
 		}
 		else {
-			enricherInstance = $"Prague.Kafka.Internal.NoOpEnricher<{typeName}>.Instance";
+			enricherInstance = $"Prague.Kafka.Generated.NoOpEnricher<{typeName}>.Instance";
 		}
 
 		w.NamespaceBlock(namespaceName, (ref CodeWriter w) => {
 			w.Class($"public partial class {simpleTypeName} : Prague.Kafka.IEnrichable<{typeName}>", (ref CodeWriter w) => {
 				w.Summary("Gets the enricher for this entity type.");
-				w.Method($"public static Prague.Kafka.Internal.Enricher<{typeName}> GetEnricher()", (ref CodeWriter w) => {
+				w.Method($"public static Prague.Kafka.Generated.Enricher<{typeName}> GetEnricher()", (ref CodeWriter w) => {
 					w.Line($"return {enricherInstance};");
 				});
 				w.Line();
 				w.Summary("Extracts values from entity and adds them to Kafka headers (dericher).");
 				w.Attribute("System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)");
 				w.Method($"public static void Derich({typeName} entity, Nanov.Kafka.Headers headers)", (ref CodeWriter w) => {
-					w.Line($"Prague.Kafka.Internal.{simpleTypeName}Dericher.Derich(entity, headers);");
+					w.Line($"Prague.Kafka.Generated.{simpleTypeName}Dericher.Derich(entity, headers);");
 				});
 				w.Line();
 				w.Summary("Allocation-free dericher for the raw produce path.");
 				w.Attribute("System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)");
 				w.Method($"public static void Derich({typeName} entity, ref Nanov.Kafka.KafkaHeaders headers)", (ref CodeWriter w) => {
-					w.Line($"Prague.Kafka.Internal.{simpleTypeName}Dericher.Derich(entity, ref headers);");
+					w.Line($"Prague.Kafka.Generated.{simpleTypeName}Dericher.Derich(entity, ref headers);");
 				});
 			});
 		});
@@ -5490,8 +5490,8 @@ public class CacheGenerator : IIncrementalGenerator {
 				w.Line("var item = allValues[i];");
 				w.Line($"var metadata = ((Prague.Core.IPragueMetadataSettable)(object)item).__PragueMetadata__;");
 				w.Line();
-				w.Line($"var keyBytes = Prague.Kafka.SerDe.CacheSerde<{keyType}>.Serialize(item.{keyAccessor});");
-				w.Line($"var valueBytes = Prague.Kafka.SerDe.CacheSerde<{docType}>.Serialize(item);");
+				w.Line($"var keyBytes = Prague.Kafka.Generated.CacheSerde<{keyType}>.Serialize(item.{keyAccessor});");
+				w.Line($"var valueBytes = Prague.Kafka.Generated.CacheSerde<{docType}>.Serialize(item);");
 				w.Line();
 				w.Line("var headers = new Nanov.Kafka.Headers();");
 				w.Line($"{docType}.Derich(item, headers);");
@@ -5519,85 +5519,6 @@ public class CacheGenerator : IIncrementalGenerator {
 			w.Line("if (dir is not null) System.IO.Directory.CreateDirectory(dir);");
 			w.Line("System.IO.File.WriteAllBytes(path, bytes);");
 		});
-	}
-
-	private static void GenerateEnricherProvider(StringBuilder sb, List<EnrichInfo> enrichInfoList) {
-		sb.AppendLine("    /// <summary>");
-		sb.AppendLine("    /// Provides enricher instances for cache value types.");
-		sb.AppendLine("    /// </summary>");
-		sb.AppendLine("    public static partial class EnricherProvider");
-		sb.AppendLine("    {");
-
-		// Generate specializations for each type with a concrete enricher
-		foreach (var enrichInfo in enrichInfoList) {
-			var simpleTypeName = enrichInfo.DocumentTypeName.Split('.').Last();
-			var fullTypeName = enrichInfo.DocumentTypeName;
-			var cacheClassName = enrichInfo.CacheClassName;
-			var keyTypeName = enrichInfo.KeyTypeName;
-			var cacheNamespace = enrichInfo.Namespace;
-			var cacheFullName = $"{cacheNamespace}.{cacheClassName}";
-
-			string enricherInstance;
-			if (enrichInfo.TimestampProperties.Count > 0) {
-				var enricherClassName = $"{simpleTypeName}Enricher";
-				enricherInstance = $"{enricherClassName}.Instance";
-			}
-			else {
-				enricherInstance = $"NoOpEnricher<{fullTypeName}>.Instance";
-			}
-
-			// Generate specialization method - constrain TValue to the specific value type
-			sb.AppendLine();
-			sb.AppendLine("        /// <summary>");
-			sb.AppendLine($"        /// Gets the enricher for {DocText(fullTypeName)}.");
-			sb.AppendLine("        /// </summary>");
-			sb.AppendLine("        public static Enricher<TValue> GetEnricher<TCache, TKey, TValue>(TCache cache)");
-			sb.AppendLine("            where TCache : Prague.Core.IDataCache<TKey, TValue>");
-			sb.AppendLine("            where TKey : System.IEquatable<TKey>");
-			sb.AppendLine($"            where TValue : {fullTypeName}");
-			sb.AppendLine("        {");
-			sb.AppendLine($"            return (Enricher<TValue>)(object){enricherInstance};");
-			sb.AppendLine("        }");
-		}
-
-		sb.AppendLine("    }");
-		sb.AppendLine();
-	}
-
-	private static void GenerateEnrichMethod(StringBuilder sb, EnrichInfo enrichInfo) {
-		var typeName = enrichInfo.DocumentTypeName;
-
-		sb.AppendLine();
-		sb.AppendLine("        /// <summary>");
-		sb.AppendLine($"        /// Enriches the {DocText(typeName.Split('.').Last())} instance with Kafka message metadata.");
-		sb.AppendLine("        /// </summary>");
-		sb.AppendLine(
-			"        internal static void Enrich<TEntity>(this TEntity entity, Headers headers, Timestamp timestamp)");
-		sb.AppendLine("            where TEntity : Prague.Core.IDataCache<TEntity>");
-		sb.AppendLine("        {");
-
-		// Generate type check and property assignments
-		if (enrichInfo.TimestampProperties.Count > 0) {
-			sb.AppendLine($"            if (entity is {typeName} typedEntity)");
-			sb.AppendLine("            {");
-
-			foreach (var prop in enrichInfo.TimestampProperties) {
-				sb.AppendLine($"                // Set {prop.PropertyName} from Kafka timestamp");
-
-				// Determine conversion based on property type
-				if (IsType(prop.PropertyType, "long"))
-					sb.AppendLine($"                typedEntity.{prop.PropertyName} = timestamp.UnixTimestampMs;");
-				else if (IsType(prop.PropertyType, "System.DateTime"))
-					sb.AppendLine($"                typedEntity.{prop.PropertyName} = timestamp.UtcDateTime;");
-				else if (IsType(prop.PropertyType, "System.DateTimeOffset"))
-					sb.AppendLine(
-						$"                typedEntity.{prop.PropertyName} = new System.DateTimeOffset(timestamp.UtcDateTime, System.TimeSpan.Zero);");
-			}
-
-			sb.AppendLine("            }");
-		}
-
-		sb.AppendLine("        }");
 	}
 
 	/// <summary>

@@ -1,8 +1,11 @@
-namespace Prague.Kafka.SerDe;
+namespace Prague.Kafka.Generated;
 
 using System.Buffers;
+using System.ComponentModel;
 using MessagePack;
+using Prague.Kafka.SerDe;
 
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class CacheSerde<T> {
 	/// <summary>
 	///   Zero-copy deserialize straight off a consume-path native span (see <see cref="SpanMessagePackDeserializer"/>).

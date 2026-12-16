@@ -10,7 +10,7 @@ metadata:
 
 # Prague: filters and after-handlers
 
-Both hang off a cache registered with `AddKafka` (see `prague-kafka`). Filters decide whether a message enters the cache; after-handlers run once the cache has applied it. Namespaces `Prague.Kafka` and `Prague.Core`.
+Both hang off a cache registered with `AddKafka` (see `prague-kafka`). Filters decide whether a message enters the cache; after-handlers run once the cache has applied it. `ICacheAfterHandler<TKey, TValue>` and `UpdateType` are in namespace `Prague.Core`; the filters are methods on the builder `AddCache` returns.
 
 ## Pipeline per message
 

@@ -3,6 +3,7 @@ namespace Prague.Kafka.IO;
 using System.Runtime.CompilerServices;
 using Nanov.Kafka;
 using Core;
+using Generated;
 using Internal;
 using Microsoft.Extensions.Logging;
 using Options;

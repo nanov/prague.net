@@ -1,10 +1,12 @@
-namespace Prague.Kafka.Internal;
+namespace Prague.Kafka.Generated;
 
+using System.ComponentModel;
 using Nanov.Kafka;
 
 /// <summary>
 ///   Base class for enriching cache items with Kafka message metadata.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class Enricher<TValue> {
 	/// <summary>
 	///   Zero-allocation enrichment from the raw consume-path headers (UTF-8 name + value spans into
@@ -16,6 +18,7 @@ public abstract class Enricher<TValue> {
 /// <summary>
 ///   No-op enricher for types without timestamp properties.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class NoOpEnricher<TValue> : Enricher<TValue> {
 	public static readonly NoOpEnricher<TValue> Instance = new();
 

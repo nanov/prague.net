@@ -1,5 +1,6 @@
 namespace Prague.Baseline.Scenario;
 
+using Prague.Kafka.Generated;
 using Prague.Kafka.SerDe;
 
 public sealed record EncodedEntity(byte[] Key, byte[] Value);

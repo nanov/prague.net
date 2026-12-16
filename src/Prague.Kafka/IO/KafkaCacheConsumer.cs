@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Nanov.Kafka;
 using Core;
 using Filters;
+using Generated;
 using Internal;
 using Microsoft.Extensions.Logging;
 using Nanov.HighPerformance.Threading.Workers;

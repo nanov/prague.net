@@ -2,6 +2,7 @@ namespace Prague.Kafka.Tests;
 
 using NUnit.Framework;
 using Prague.Baseline.Scenario;
+using Prague.Kafka.Generated;
 using Prague.Kafka.SerDe;
 
 [TestFixture]
