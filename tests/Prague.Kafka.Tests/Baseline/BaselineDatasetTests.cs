@@ -1,4 +1,4 @@
-namespace Prague.Core.Tests;
+namespace Prague.Kafka.Tests;
 
 using NUnit.Framework;
 using Prague.Baseline.Scenario;
