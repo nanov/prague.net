@@ -12,7 +12,7 @@ www/docs/articles/**. Design specs: docs/superpowers/specs/.
 
 0. ONE-PARAGRAPH SUMMARY
 ------------------------
-Prague is an in-process, in-memory event cache for .NET (net9.0, net10.0 and net11.0, C# 14). You annotate a
+Prague is an in-process, in-memory event cache for .NET (net10.0 and net11.0, C# 14). You annotate a
 `partial` POCO with [DataCache]; a Roslyn source generator emits a strongly typed cache class
 ("XxxCache") with index storage, a fluent compile-time-checked Query() builder, a Prepare() builder
 for build-once/execute-many queries, generated deep equality (CacheEquals) and Clone(). Caches are
@@ -441,7 +441,7 @@ are the floor under slot sizing and are expected to be false / 0.
 ----------------------------------------------------
   dotnet build Prague.sln                 warnings are errors; LangVersion 14; TreatWarningsAsErrors
   dotnet test Prague.Tests.slnf           NUnit everywhere; Kafka.IntegrationTests need Docker
-  dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
+  dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
   perf/run.sh core|sort|sim|concurrent|all [--bless]      regression tripwire vs perf/baseline/<machine>.json
   T4: from src/Prague.Core: ~/.dotnet/tools/t4 <Name>.tt -o <Name>   (basename only; the template appends
       .generated.cs). T4 does not run on build. After codegen/T4 changes run Prague.Generated.Tests.
