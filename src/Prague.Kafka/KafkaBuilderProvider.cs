@@ -8,9 +8,6 @@ public interface IKafkaCacheBuilderProvider {
 
 	internal RawProducerBuilder NewRawProducerBuilder(
 		IEnumerable<KeyValuePair<string, string>> config);
-
-	internal ProducerBuilder<TKey, TValue> NewProducerBuilder<TKey, TValue>(
-		IEnumerable<KeyValuePair<string, string>> config);
 }
 
 internal sealed class KafkaCacheBuilderProvider : IKafkaCacheBuilderProvider {
@@ -22,10 +19,5 @@ internal sealed class KafkaCacheBuilderProvider : IKafkaCacheBuilderProvider {
 	public RawProducerBuilder NewRawProducerBuilder(
 		IEnumerable<KeyValuePair<string, string>> config) {
 		return new RawProducerBuilder(config);
-	}
-
-	public ProducerBuilder<TKey, TValue> NewProducerBuilder<TKey, TValue>(
-		IEnumerable<KeyValuePair<string, string>> config) {
-		return new ProducerBuilder<TKey, TValue>(config);
 	}
 }

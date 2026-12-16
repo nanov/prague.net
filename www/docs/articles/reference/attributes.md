@@ -30,7 +30,6 @@ Two rules apply to all of them: the annotated type must be `partial` (the genera
 | `[DataCacheHeader]` | Property ↔ Kafka header | `Enrich` / `Derich` on the entity |
 | `[DataCacheFromTimestamp]` | Property ← message timestamp | `Enrich` on the entity |
 | `[DataCacheFrom<T>]` | Copy properties from another type (IDE code fix) | Nothing at build time |
-| `[DataCacheJsonSerializables]` | Marker on a `JsonSerializerContext` | Nothing (see the section) |
 
 To read the generated code, set `<PragueCacheShowGeneratedFiles>true</PragueCacheShowGeneratedFiles>` in the project: the files land in `Generated/` next to the project (excluded from compilation). The samples project does the same with `EmitCompilerGeneratedFiles`.
 
@@ -231,11 +230,9 @@ Targets the class. Constructors `()` and `(string sourceHash)`; named `Exclude` 
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#datacache-from-usage)]
 
-## `[DataCacheJsonSerializables]`
+## JSON for query results
 
-Targets a `partial` `JsonSerializerContext`. The generator recognises the attribute as a target but emits nothing for it today; the context still needs its own `[JsonSerializable]` attributes or the System.Text.Json generator reports CS0534. What you get instead, for every project with a `[DataCache]` type, is `{RootNamespace}.Serialization.DataCachesResolver`, an `IJsonTypeInfoResolver` that answers for `QueryResults<T>` of each cache type and returns `null` for anything else, and `services.ConfigureDataCachesJsonOptions()` when ASP.NET Core is referenced.
-
-[!code-csharp[](../../../../samples/Prague.Samples/Reference/ReferenceModels.cs#json-serializables)]
+Every project with a `[DataCache]` type gets `{RootNamespace}.Serialization.DataCachesResolver`, an `IJsonTypeInfoResolver` that answers for `QueryResults<T>` of each cache type and returns `null` for anything else, and `services.ConfigureDataCachesJsonOptions()` when ASP.NET Core is referenced.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#json-resolver)]
 

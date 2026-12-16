@@ -116,10 +116,6 @@ public class CacheGenerator : IIncrementalGenerator {
 			if (attributeContainingTypeSymbol.OriginalDefinition.ToDisplayString() ==
 			    "Prague.Core.DataCacheGlobalLastUpdateIndexAttribute<TIndex>")
 				return typeDeclarationSyntax;
-
-			// Check for [DataCacheJsonSerializables] attribute
-			if (fullName == "Prague.Core.DataCacheJsonSerializablesAttribute")
-				return typeDeclarationSyntax;
 		}
 
 		return null;

@@ -103,9 +103,10 @@ Attributes (all in namespace Prague.Core):
   [DataCacheHeader("header-name")]              property. Filled from a Kafka header (MessagePack-first
                                                 numeric SerDe for int/long).
   [DataCacheFrom<TSource>]                      class. IDE refactoring helper: copy properties from TSource.
-  [DataCacheJsonSerializables]                  emits nothing today. JSON for QueryResults<T>: the generated
-                                                {RootNamespace}.Serialization.DataCachesResolver and
-                                                services.ConfigureDataCachesJsonOptions() (ASP.NET Core).
+
+JSON for QueryResults<T>: every project with a [DataCache] type gets the generated
+{RootNamespace}.Serialization.DataCachesResolver, plus services.ConfigureDataCachesJsonOptions()
+when ASP.NET Core is referenced.
 
 DataCacheJoinType: OneToOne, OneToMany (legacy, target's perspective), ManyToOne (canonical, FK
 holder's perspective).

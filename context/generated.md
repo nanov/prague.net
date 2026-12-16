@@ -23,7 +23,6 @@ Driven by `[DataCache]` POCOs. For each it emits a `partial XxxCache` with: inde
 | `[DataCacheTopic]` | Generates a cache topic constant. |
 | `[DataCacheFrom]` / `[DataCacheFromTimestamp]` | Copy properties from a source type. |
 | `[DataCacheHeader]` | Maps a property to a Kafka header (header SerDe in [`kafka-serde.md`](kafka-serde.md)). |
-| `[DataCacheJsonSerializables]` | Marks a partial `JsonSerializerContext` for JSON registrations. |
 
 ## FK join-convenience methods
 

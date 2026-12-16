@@ -2,10 +2,9 @@
 // The shared Models/ cover the common attributes; these cover the rest — a renamed cache class, header
 // and timestamp enrichment, has-not-value / no-value key sets, the filtered and timestamp-property forms
 // of the global last-update index, a selector-form foreign key, the dual-form foreign key, an external
-// type cached through [DataCache<T>], [DataCacheFrom<T>] and [DataCacheJsonSerializables].
+// type cached through [DataCache<T>] and [DataCacheFrom<T>].
 namespace Prague.Samples.Reference;
 
-using System.Text.Json.Serialization;
 using Prague.Core;
 using Prague.Samples.Models;
 
@@ -108,10 +107,4 @@ public partial class Supplier {
 
 	public string Name { get; set; } = "";
 }
-#endregion
-
-#region json-serializables
-[DataCacheJsonSerializables]
-[JsonSerializable(typeof(Order))]
-public partial class SamplesJsonContext : JsonSerializerContext;
 #endregion

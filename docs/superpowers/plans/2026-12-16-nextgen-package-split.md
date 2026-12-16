@@ -1,6 +1,6 @@
 # nextgen package split — plan
 
-Status: decisions taken 2026-12-16 (§2). Non-breaking steps go to `main`, breaking ones to `nextgen` (§3). Research: Fable agent read-only pass over `nextgen` on 2026-12-16
+Status: decisions taken 2026-12-16 (§2). Only `nextgen` ships next, so every step lands on `nextgen` (§3). Research: Fable agent read-only pass over `nextgen` on 2026-12-16
 (every csproj, the packed nuspecs, a build with Core's `InternalsVisibleTo` to Kafka removed, and a throwaway consumer
 referencing only `Prague`). Key claims re-checked by hand.
 
@@ -75,22 +75,13 @@ Prague.Api / Prague.Api.UI   HTTP inspection + UI                             �
 
 Each step builds and passes `Prague.Tests.slnf` on its own.
 
-**Where each step lands:**
-
-- **`main`, not breaking:** steps 1, 2, 3, 5, 10, 11 and 12, plus step 6 when the moved options stay behind as
-  `[Obsolete]` forwarders. They flow into nextgen on the next sync.
-- **`nextgen`, breaking:** step 7, which renames the builder nextgen already changes for MessagePack v4; step 8, the
-  namespaces, since users already fix usings for v4; and removing the `[Obsolete]` forwarders from step 6.
+**Where each step lands:** on `nextgen`, as one commit or small PR per step. Main gets no further release, so breaking changes need no `[Obsolete]` forwarders: options and namespaces move outright.
 
 Steps 4 and 9 are deferred with D1–D3.
 
-1. **Delete dead code.**
-   - `CacheGenerator.cs:5729-5818` and the `HasKafkaDI` flag.
-   - The TestAdaptor branch (`5610-5725`, flags at `6710-6711`).
-   - `DependencyInjection.cs:905-961` (the commented-out class), `SerDe/Serializers.cs`, and
-     `IKafkaCacheBuilderProvider.NewProducerBuilder`.
-   - `[DataCacheJsonSerializables]`: recognised at `CacheGenerator.cs:123` but read by no emission. Confirm, then
-     delete or implement.
+1. **Delete dead code.** *Done 2026-12-16.* The TestAdaptor and Kafka-DI generator branches, the commented-out
+   `DependencyInjection` class, the empty `Serializers` class, `IKafkaCacheBuilderProvider.NewProducerBuilder`, and
+   `[DataCacheJsonSerializables]` (the generator only matched it, never read it).
 2. **Drop Core → Kafka `InternalsVisibleTo`.** Make `QuickLookupCache<,>` public, or copy it into Kafka.
 3. **Untangle the test graph.** `Prague.Core.Tests` reaches Kafka through `perf/Prague.Baseline.Scenario`. Split out
    Scenario's Core-only part or drop the reference.
@@ -109,7 +100,7 @@ Steps 4 and 9 are deferred with D1–D3.
     change behaviour; check it by diffing generated output for `Prague.Samples` before and after.
 11. **Replace the `AddCache` parameter-name reflection** with an explicit contract: fixed emitted overloads or a marker
     attribute on the Kafka side.
-12. **Make Api Kafka-free** (D4), after steps 5–6; not breaking, so it goes to `main`. Kafka appears in two places
+12. **Make Api Kafka-free** (D4), after steps 5–6. Kafka appears in two places
     only: the `/prague` statistics endpoint (`EndpointMappingExtensions.cs:61-69`) and `CacheDashboard.razor`
     (`KafkaCachesStatistics`, `KafkaDataCacheStatistics`), plus `_Imports.razor:6`.
     - `Prague.DependencyInjection` gets a small statistics model (feeds → caches: counts, lag, state), which Kafka

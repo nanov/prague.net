@@ -91,9 +91,6 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 
 		public RawProducerBuilder NewRawProducerBuilder(IEnumerable<KeyValuePair<string, string>> config)
 			=> Producer = new CapturingProducerBuilder(config);
-
-		public ProducerBuilder<TKey, TValue> NewProducerBuilder<TKey, TValue>(IEnumerable<KeyValuePair<string, string>> config)
-			=> new(config);
 	}
 
 	private sealed class CapturingConsumerBuilder(IEnumerable<KeyValuePair<string, string>> config)

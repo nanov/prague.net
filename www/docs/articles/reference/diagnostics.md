@@ -548,6 +548,5 @@ These are plain C# errors a mis-annotated model produces, each reproduced agains
 | `CS0311: The type 'byte[]' cannot be used as type parameter 'TKey'` | The key (or a `Unique` index) type does not implement `IEquatable<T>` | Use `string`, a number, `Guid`, or a record struct |
 | `CS0579: Duplicate 'DataCacheForeignKey<…>' attribute` | Two `[DataCacheForeignKey<T>]` with the same `T` on one property | One FK per target per property |
 | `CS0535: 'OrdersActivity' does not implement interface member …` on the index class | Comes with CACHE030/031/035: the generated half of the index class is withheld | Fix the `CACHE` error |
-| `CS0534: 'SamplesJsonContext' does not implement inherited abstract member` | A `[DataCacheJsonSerializables]` context with no `[JsonSerializable]` attributes; the Prague generator emits nothing for it | Add `[JsonSerializable(typeof(…))]` like any `JsonSerializerContext` |
 | `CS1061: 'Order' does not contain a definition for 'Nope'` in a generated comparer | `[DataCacheSort("ByNope", "Nope:1")]` names a property that does not exist | Fix the name; the generator does not validate sort specs |
 | `CS0117: 'OrderCache' does not contain a definition for 'ByIdComparer'` | `[DataCacheSort("ById", "Id")]` — an entry without `:1` / `:-1` is skipped, and a sort with no valid entries emits no comparer | Write `"Id:1"` |
