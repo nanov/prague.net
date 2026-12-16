@@ -691,7 +691,7 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>((Func<IServiceProvider, string>?)null, isInternal: false);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(null, isInternal: false);
 	}
 
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>(string topicName)
@@ -701,7 +701,7 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: false);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: false);
 	}
 
 	/// <summary>
@@ -714,7 +714,7 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>((Func<IServiceProvider, string>?)null, isInternal: true);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(null, isInternal: true);
 	}
 
 	/// <summary>
@@ -728,7 +728,20 @@ public class KafkaCacheHandlersBuilder {
 		where TKey : IEquatable<TKey>
 		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
 		ICacheClonable<TValue> {
-		return AddCache<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: true);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: true);
+	}
+
+	/// <summary>Adds a consumed cache whose topic name is computed from DI at startup.</summary>
+	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>(
+		Func<IServiceProvider, string> topicNameResolver)
+		where TCacheEntity : class, ICacheRegisterable<TCacheEntity>, IDataCache<TKey, TValue>,
+		IKafkaProducerConfigurable<TCacheEntity>,
+		IKafkaConfigurable<TCacheEntity>
+		where TKey : IEquatable<TKey>
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
+		ICacheClonable<TValue> {
+		ArgumentNullException.ThrowIfNull(topicNameResolver);
+		return AddCacheCore<TCacheEntity, TKey, TValue>(topicNameResolver, isInternal: false);
 	}
 
 	/// <summary>
@@ -737,9 +750,9 @@ public class KafkaCacheHandlersBuilder {
 	///   section; adding it to a second section, or as both internal and consumed, throws here. Adding it again with
 	///   a topic that resolves differently throws at startup, when topics resolve.
 	/// </summary>
-	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCache<TCacheEntity, TKey, TValue>(
+	private KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> AddCacheCore<TCacheEntity, TKey, TValue>(
 		Func<IServiceProvider, string>? topicNameResolver,
-		bool isInternal = false)
+		bool isInternal)
 		where TCacheEntity : class, ICacheRegisterable<TCacheEntity>, IDataCache<TKey, TValue>,
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>

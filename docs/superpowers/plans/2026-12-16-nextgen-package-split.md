@@ -119,8 +119,12 @@ Steps 4 and 9 are deferred with D1–D3.
 10. **Split the generator file.** *Done 2026-12-16.* `CacheGenerator` is one partial class in ten files by feature
     (listed in `context/generated.md`). The generated output for Samples, Generated.Tests, Kafka.Tests and DI.Tests
     (461 files) is byte-identical before and after.
-11. **Replace the `AddCache` parameter-name reflection** with an explicit contract: fixed emitted overloads or a marker
-    attribute on the Kafka side.
+11. **Replace the `AddCache` parameter-name reflection.** *Done 2026-12-16.* The generator emits four fixed shorthands
+    (`Add{X}()`, `Add{X}(string topicName)`, `Add{X}(Func<IServiceProvider, string>)`, `AddInternal{X}()`) and no
+    longer reads `KafkaCacheHandlersBuilder`'s members. The `isInternal` flag left the public `AddCache` overload:
+    `AddCache(Func<IServiceProvider, string>)` is public, and the flag lives on a private `AddCacheCore`.
+    Bug fixed on the way: `AddInternal{X}()` passed the topic `"Prague..Internal"`, because the template it
+    interpolated was never set. It now forwards to `AddInternalCache<X, K, V>()`, which uses the cache's own template.
 12. **Make Api Kafka-free** (D4), after steps 5–6. Kafka appears in two places
     only: the `/prague` statistics endpoint (`EndpointMappingExtensions.cs:61-69`) and `CacheDashboard.razor`
     (`KafkaCachesStatistics`, `KafkaDataCacheStatistics`), plus `_Imports.razor:6`.

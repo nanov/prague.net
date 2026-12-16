@@ -36,7 +36,6 @@ public partial class CacheGenerator {
 		public string DocumentTypeName { get; set; } = "";
 		public string KeyTypeName { get; set; } = "";
 		public string? KeyPropertyName { get; set; }
-		public string TopicNameTemplate { get; set; } = "";
 	}
 
 
