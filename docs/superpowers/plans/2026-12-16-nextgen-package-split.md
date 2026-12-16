@@ -41,7 +41,7 @@ What is wrong:
    - Two are dead: `ExecuteKafkaDependencyInjectionExtensions`, never called, and the TestAdaptor branch, whose project
      was removed.
    - It matches `KafkaCacheHandlersBuilder.AddCache` parameters by the names `"topicName"`/`"isInternal"`
-     (`CacheGenerator.cs:5049-5089`), so renaming a parameter in Kafka silently changes the generated surface.
+     (`CacheGenerator.Kafka.cs`, `GenerateExtensionMethodsForCache`), so renaming a parameter in Kafka silently changes the generated surface.
    - `CacheGenerator.cs` is 9,079 lines.
 
 Constraint that survives any layout: Kafka members are emitted as partial parts of the user's entity and cache types, so
@@ -116,8 +116,9 @@ Steps 4 and 9 are deferred with D1–D3.
      `GenerateEnrichMethod`) are deleted.
 9. *Deferred (D1).* Skills split. When it happens, keep each skill name in exactly one package, and first check whether
    the cache-side skills mention Kafka.
-10. **Split the generator file** into partials per feature (core, Kafka, JSON) in the same assembly. This is not meant to
-    change behaviour; check it by diffing generated output for `Prague.Samples` before and after.
+10. **Split the generator file.** *Done 2026-12-16.* `CacheGenerator` is one partial class in ten files by feature
+    (listed in `context/generated.md`). The generated output for Samples, Generated.Tests, Kafka.Tests and DI.Tests
+    (461 files) is byte-identical before and after.
 11. **Replace the `AddCache` parameter-name reflection** with an explicit contract: fixed emitted overloads or a marker
     attribute on the Kafka side.
 12. **Make Api Kafka-free** (D4), after steps 5–6. Kafka appears in two places

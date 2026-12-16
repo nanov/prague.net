@@ -4,7 +4,11 @@
 
 Two generation mechanisms. **Never hand-edit `*.generated.cs`** — change the generator or the template and rebuild. After touching `Prague.Codegen` / T4, run `Prague.Generated.Tests`.
 
-## Roslyn source generator (`CacheGenerator.cs`)
+## Roslyn source generator (`CacheGenerator*.cs`)
+
+One `partial class CacheGenerator`, split by feature: `CacheGenerator.cs` (pipeline, `Execute`), `.CacheClass`
+(the `XxxCache` partial), `.QueryBuilders` (fluent/prepared builders, joins, register), `.QueryParser`, `.Clone`,
+`.Equality`, `.Kafka` (producer, enrichers, `AddXxxCache`), `.Json`, `.Models`, `.Symbols` (attribute and type helpers).
 
 Driven by `[DataCache]` POCOs. For each it emits a `partial XxxCache` with: index storage + `Cache.AddXxxIndex(...)` calls, the fluent `Query()` API, the `Cache` property, FK join-convenience methods, and the query-string API (`TryApplyParam`, `ApplyFilter`, `StringQueryInternal`). Every `[DataCache]` type must be `partial`.
 
