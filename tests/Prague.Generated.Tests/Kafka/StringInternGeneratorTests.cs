@@ -7,7 +7,7 @@ using NUnit.Framework;
 using Prague.Codegen;
 
 /// <summary>
-///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE052/CACHE053 diagnostics, and the
+///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE053/CACHE054 diagnostics, and the
 ///   formatter attribute appearing only when Prague.Kafka is referenced.
 /// </summary>
 [TestFixture]
@@ -15,10 +15,10 @@ public class StringInternGeneratorTests {
 	private const string Usings = "using Prague.Core;\nnamespace Sample;\n";
 
 	[Test]
-	public void NonStringProperty_ReportsCache052() {
+	public void NonStringProperty_ReportsCache054() {
 		var (diagnostics, _) = Run(Usings + "public partial class M { [DataCacheStringIntern(false)] public int Count { get; set; } }");
 
-		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE052" }));
+		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE054" }));
 	}
 
 	[Test]
