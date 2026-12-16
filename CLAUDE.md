@@ -65,7 +65,7 @@ House style is two skills — apply both, they are not optional:
 - `code-style` — formatting, naming, structure for every `*.cs` file.
 - `high-performance-net` — hot-path rules for anything in `Core`, `Kafka` SerDe/IO, or `benchmarks`.
 
-`AllowUnsafeBlocks` is on in `Core`, `Kafka`, `Codegen`, `Benchmarks`. `Core` exposes internals via `InternalsVisibleTo` to the test and benchmark projects, `Prague.Kafka`, and `perf/Prague.Baseline.*`. **All test projects use NUnit** (`[TestFixture]`/`[Test]`/`[TestCase]`/`Assert.That`).
+`AllowUnsafeBlocks` is on in `Core`, `Kafka`, `Codegen`, `Benchmarks`. `Core` exposes internals via `InternalsVisibleTo` to the test and benchmark projects and `perf/Prague.Baseline.*` — not to `Prague.Kafka`, which uses public API only. **All test projects use NUnit** (`[TestFixture]`/`[Test]`/`[TestCase]`/`Assert.That`).
 
 ## Key invariants (don't break these)
 

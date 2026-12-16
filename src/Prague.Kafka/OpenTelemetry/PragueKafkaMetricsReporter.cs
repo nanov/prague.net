@@ -3,7 +3,7 @@ namespace Prague.Kafka.OpenTelemetry;
 using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Prague.Core.Collections;
+using Prague.Kafka.Internal;
 using Prague.Kafka.Health;
 using static Prague.Kafka.Health.KafkaCachesHealthPredicates;
 

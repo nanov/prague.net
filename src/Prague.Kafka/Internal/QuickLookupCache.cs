@@ -1,4 +1,4 @@
-namespace Prague.Core.Collections;
+namespace Prague.Kafka.Internal;
 
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;

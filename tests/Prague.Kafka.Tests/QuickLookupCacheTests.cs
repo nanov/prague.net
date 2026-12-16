@@ -1,10 +1,10 @@
-namespace Prague.Core.Tests.Collections;
+namespace Prague.Kafka.Tests;
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Prague.Core.Collections;
+using Prague.Kafka.Internal;
 using NUnit.Framework;
 
 [TestFixture]
