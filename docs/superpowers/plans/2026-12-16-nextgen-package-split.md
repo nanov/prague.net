@@ -99,8 +99,10 @@ Steps 4 and 9 are deferred with D1–D3.
    `KafkaCachesGlobalOptions.StatisticsEnabled` became `KafkaStatisticsEnabled` (Kafka client statistics only);
    cache counters are `PragueCachesOptions.CollectStatistics`. `EndpointsMapped` is gone: `MapPragueEndpoints` guards
    itself per service provider.
-7. **Rename the MessagePack options builder** to something that says serialization, e.g. `.WithSerialization(...)`.
-   `PragueMessagePack.Configure` stays called at registration time (invariant in `context/kafka-serde.md`).
+7. **Rename the MessagePack options builder.** *Done 2026-12-16.* `KafkaCachesGlobalOptionsBuilder` is now
+   `PragueSerializationBuilder`, and `AddKafka`'s last parameter is `serialization`:
+   `AddKafka(o => ..., b => ..., s => s.WithMessagePackFormatterFactory(def => ...))`. `PragueMessagePack.Configure`
+   still runs at registration time.
 8. **Namespaces** (D6, D8).
 9. *Deferred (D1).* Skills split. When it happens, keep each skill name in exactly one package, and first check whether
    the cache-side skills mention Kafka.

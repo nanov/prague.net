@@ -30,7 +30,7 @@ public class AddKafkaOptionsWiringTests {
 		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig",
 			(Action<KafkaCachesOptions, IServiceProvider>?)null,
 			_ => { /* no caches */ },
-			options: o => o.WithMessagePackFormatterFactory(d => MessagePackFormatterFactory.Combine(probe, d))));
+			serialization: s => s.WithMessagePackFormatterFactory(d => MessagePackFormatterFactory.Combine(probe, d))));
 
 		// PragueMessagePack.Configure is called inline by AddKafka when an options callback
 		// is supplied — no BuildServiceProvider needed.

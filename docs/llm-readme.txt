@@ -345,7 +345,7 @@ global indices between the registered caches.
           b.AddCache<X, K, V>(sp => <topic from options>);
           b.AddInternalCache<ViewCache, int, View>();                           // in registry, not consumed
       },
-      opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def))));   // optional
+      s => s.WithMessagePackFormatterFactory(def => MessagePackFormatterFactory.Combine(Mine.Instance, def))));   // optional
   AddKafka(string configsSectionName, ...) overload: one section per cluster.
   Plain caches sit next to it: caches.AddCache<ViewCache>().AddKafka(...). Kafka client statistics:
   KafkaCachesGlobalOptions.KafkaStatisticsEnabled; cache counters: PragueCachesOptions.CollectStatistics.
@@ -432,7 +432,7 @@ are the floor under slot sizing and are expected to be false / 0.
   expecting the local cache to see producer.Produce(...)   → use AddOrUpdateAndProduce / RemoveAndProduce
   changing a resident row (query row / TryGet / handler    → var next = row.Clone(); change next; AddOrUpdate(next).
     value) in place, then AddOrUpdate(row)                   In place = Same: index stale, no Update, nothing produced.
-  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackResolver(...) on AddKafka
+  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackFormatterFactory(...) in AddKafka's last argument (serialization)
   editing *.generated.cs or obj/ generated files           → change Prague.Codegen or the .tt template
   MessagePackSerializer.Serialize(...) inside Prague.Kafka without PragueMessagePack.Options → always pass it
 

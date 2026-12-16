@@ -4,11 +4,10 @@ using System;
 using MessagePack;
 
 /// <summary>
-///   Builder for library-wide options. Today carries one option
-///   (<see cref="WithMessagePackFormatterFactory"/>); future global knobs land here
-///   without growing the AddKafka signature.
+///   Configures how Prague serializes Kafka payloads and headers: the last argument of <c>AddKafka</c>.
+///   The result is process-wide (<see cref="PragueMessagePack.Options"/>).
 /// </summary>
-public sealed class KafkaCachesGlobalOptionsBuilder {
+public sealed class PragueSerializationBuilder {
 	private Func<MessagePackFormatterFactory, MessagePackFormatterFactory>? _factoryCompose;
 
 	/// <summary>
@@ -22,7 +21,7 @@ public sealed class KafkaCachesGlobalOptionsBuilder {
 	///   Calling this method more than once on the same builder replaces the
 	///   previous compose delegate (last-wins). The lambda must not return null.
 	/// </remarks>
-	public KafkaCachesGlobalOptionsBuilder WithMessagePackFormatterFactory(
+	public PragueSerializationBuilder WithMessagePackFormatterFactory(
 		Func<MessagePackFormatterFactory, MessagePackFormatterFactory> compose) {
 		ArgumentNullException.ThrowIfNull(compose);
 		_factoryCompose = compose;

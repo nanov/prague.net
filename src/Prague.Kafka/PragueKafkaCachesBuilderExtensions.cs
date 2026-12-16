@@ -15,33 +15,33 @@ public static class PragueKafkaCachesBuilderExtensions {
 
 	public static PragueCachesBuilder AddKafka(this PragueCachesBuilder caches,
 		Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
+		Action<PragueSerializationBuilder>? serialization = null) {
 		return AddKafka(caches, DefaultConfigsSectionName, (Action<KafkaCachesOptions, IServiceProvider>?)null,
-			configure, options);
+			configure, serialization);
 	}
 
 	public static PragueCachesBuilder AddKafka(this PragueCachesBuilder caches,
 		Action<KafkaCachesOptions> configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafka(caches, DefaultConfigsSectionName, (c, _) => configsFactory(c), configure, options);
+		Action<PragueSerializationBuilder>? serialization = null) {
+		return AddKafka(caches, DefaultConfigsSectionName, (c, _) => configsFactory(c), configure, serialization);
 	}
 
 	public static PragueCachesBuilder AddKafka(this PragueCachesBuilder caches, string configsSectionName,
 		Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
+		Action<PragueSerializationBuilder>? serialization = null) {
 		return AddKafka(caches, configsSectionName, (Action<KafkaCachesOptions, IServiceProvider>?)null,
-			configure, options);
+			configure, serialization);
 	}
 
 	public static PragueCachesBuilder AddKafka(this PragueCachesBuilder caches, string configsSectionName,
 		Action<KafkaCachesOptions> configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafka(caches, configsSectionName, (c, _) => configsFactory(c), configure, options);
+		Action<PragueSerializationBuilder>? serialization = null) {
+		return AddKafka(caches, configsSectionName, (c, _) => configsFactory(c), configure, serialization);
 	}
 
 	public static PragueCachesBuilder AddKafka(this PragueCachesBuilder caches, string configsSectionName,
 		Action<KafkaCachesOptions, IServiceProvider>? configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
+		Action<PragueSerializationBuilder>? serialization = null) {
 		ArgumentNullException.ThrowIfNull(caches);
 		var services = caches.Services;
 		// Repeated calls for one section are additive: they share the section's handler state, so every call's
@@ -59,10 +59,10 @@ public static class PragueKafkaCachesBuilderExtensions {
 			services.AddTransient<IConfigureOptions<KafkaCachesOptions>>(sp => new ConfigureNamedOptions<KafkaCachesOptions>(
 				configsSectionName, o => { configsFactory(o, sp); }));
 
-		if (options is not null) {
-			var optsBuilder = new KafkaCachesGlobalOptionsBuilder();
-			options(optsBuilder);
-			PragueMessagePack.Configure(optsBuilder.Build());
+		if (serialization is not null) {
+			var serializationBuilder = new PragueSerializationBuilder();
+			serialization(serializationBuilder);
+			PragueMessagePack.Configure(serializationBuilder.Build());
 		}
 
 		services.Configure<KafkaCachesGlobalOptions>(o => o.ClusterNames.Add(configsSectionName));

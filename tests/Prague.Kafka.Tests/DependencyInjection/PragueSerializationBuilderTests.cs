@@ -6,7 +6,7 @@ using MessagePack;
 using NUnit.Framework;
 
 [TestFixture]
-public class WithMessagePackFormatterFactoryTests {
+public class PragueSerializationBuilderTests {
 	[SetUp]
 	public void Reset() => PragueMessagePack.ResetForTests();
 
@@ -15,7 +15,7 @@ public class WithMessagePackFormatterFactoryTests {
 
 	[Test]
 	public void Build_NoCallback_ReturnsDefaultOptions() {
-		var builder = new KafkaCachesGlobalOptionsBuilder();
+		var builder = new PragueSerializationBuilder();
 		var opts = builder.Build();
 		Assert.That(opts, Is.SameAs(PragueMessagePack.DefaultOptions()));
 	}
@@ -23,7 +23,7 @@ public class WithMessagePackFormatterFactoryTests {
 	[Test]
 	public void WithMessagePackFormatterFactory_ReceivesPragueChain() {
 		MessagePackFormatterFactory? captured = null;
-		var builder = new KafkaCachesGlobalOptionsBuilder();
+		var builder = new PragueSerializationBuilder();
 		builder.WithMessagePackFormatterFactory(defaultFactory => {
 			captured = defaultFactory;
 			return defaultFactory;
@@ -43,7 +43,7 @@ public class WithMessagePackFormatterFactoryTests {
 	[Test]
 	public void WithMessagePackFormatterFactory_ReturnValueBecomesActiveFactory() {
 		var probe = new ProbeFormatterFactory();
-		var builder = new KafkaCachesGlobalOptionsBuilder();
+		var builder = new PragueSerializationBuilder();
 		builder.WithMessagePackFormatterFactory(defaultFactory => MessagePackFormatterFactory.Combine(probe, defaultFactory));
 		var opts = builder.Build();
 
@@ -53,7 +53,7 @@ public class WithMessagePackFormatterFactoryTests {
 
 	[Test]
 	public void Build_ComposeReturnsNull_Throws() {
-		var builder = new KafkaCachesGlobalOptionsBuilder();
+		var builder = new PragueSerializationBuilder();
 		builder.WithMessagePackFormatterFactory(_ => null!);
 
 		var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());

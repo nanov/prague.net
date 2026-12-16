@@ -257,7 +257,7 @@ public class KafkaIntegration {
 		services.AddPragueCaches(caches => caches.AddKafka(
 			o => o.BootstrapServers = "kafka:9092",
 			builder => builder.AddCache<OrderCache, string, Order>(),
-			options => options.WithMessagePackFormatterFactory(defaultFactory =>
+			serialization => serialization.WithMessagePackFormatterFactory(defaultFactory =>
 				MessagePackFormatterFactory.Combine(NativeDateTimeFormatterFactory.Instance, defaultFactory))));   // your formatters first, Prague's defaults after
 		#endregion
 

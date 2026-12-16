@@ -687,8 +687,9 @@ logged; `acks=all` is librdkafka's default, which is why `min.insync.replicas` m
 `*AndProduce` helpers over a bare `Produce` when the local cache must reflect the write.
 
 **MessagePack isolation.** Every SerDe call goes through `PragueMessagePack.Options`; host changes to
-`MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Extend the resolver chain with
-`options.WithMessagePackResolver(defaultResolver => …)` on the third `AddKafka` argument.
+`MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Add formatters with
+`serialization => serialization.WithMessagePackFormatterFactory(defaultFactory => MessagePackFormatterFactory.Combine(mine, defaultFactory))`,
+the last `AddKafka` argument.
 
 Full guide, including the suggested topic configuration and the filter lifecycle:
 [`www/docs/articles/advanced/kafka-integration.md`](www/docs/articles/advanced/kafka-integration.md).
