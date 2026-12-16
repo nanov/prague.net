@@ -60,7 +60,7 @@ public class DualClusterCacheTests {
 
         services.AddSingleton<IConfiguration>(configuration);
         services.AddLogging();
-        services.AddKafkaCaches(configSection, configure);
+        services.AddPragueCaches(caches => caches.AddKafka(configSection, configure));
 
         var sp = services.BuildServiceProvider();
 		_providers.Add(sp);
@@ -90,7 +90,7 @@ public class DualClusterCacheTests {
         producerA.Flush(TimeSpan.FromSeconds(5));
         producerB.Flush(TimeSpan.FromSeconds(5));
 
-        // Single service collection - two AddKafkaCaches calls, each pointing to a different cluster
+        // Single service collection - two AddKafka calls, each pointing to a different cluster
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> {
@@ -108,19 +108,19 @@ public class DualClusterCacheTests {
         services.AddSingleton<IConfiguration>(configuration);
         services.AddLogging();
 
-        services.AddKafkaCaches("ClusterA", (g) => {
+        services.AddPragueCaches(caches => caches.AddKafka("ClusterA", (g) => {
 		        g.BootstrapServers = DualKafkaClusterFixture.BootstrapServersA;
 		        g.Vars["topicSuffix"] = _topicSuffix;
 	        },
 	        b => {
 		        b.AddCache<ProductCache, int, Product>(_productTopic);
-	        });
-        services.AddKafkaCaches("ClusterB", (g) => {
+	        }));
+        services.AddPragueCaches(caches => caches.AddKafka("ClusterB", (g) => {
 	        g.BootstrapServers = DualKafkaClusterFixture.BootstrapServersB;
 	        g.Vars["topicSuffix"] = _topicSuffix;
         },b => {
             b.AddCache<OrderCache, int, Order>(_orderTopic);
-        });
+        }));
 
         using var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

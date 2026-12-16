@@ -134,9 +134,9 @@ public class MessagePackIsolationTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<EntityWithDateTimeCache, int, EntityWithDateTime>(_topic);
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

@@ -186,8 +186,8 @@ var registry = new DataCacheRegistryBuilder()
 var cache = registry.GetCache<OrderCache>();
 
 // Or from Kafka through DI — see "Kafka integration"
-services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092",
-    b => b.AddCache<OrderCache, string, Order>());
+services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092",
+    b => b.AddCache<OrderCache, string, Order>()));
 ```
 
 ### **3. Write**
@@ -411,7 +411,7 @@ using var byAuthor = authorCache.Query()
   chains up to 5 joins. Pooled join results rent one shared buffer and are returned by one `Dispose()`.
 - Lower-level `JoinOne(...)` / `JoinMany(...)` / `CountJoin(...)` extensions exist for the raw cache;
   pass the cache wrapper, not `.Query()`.
-- Caches created through `DataCacheRegistryBuilder` or `AddKafkaCaches` are joined automatically.
+- Caches created through `DataCacheRegistryBuilder` or `AddKafka` are joined automatically.
   Stand-alone instances need `leftCache.AddJoinedCaches(rightCache, …)` once.
 
 ### **Prepared queries — build once, execute on demand**
@@ -635,7 +635,7 @@ OrderCache.TopicNameTemplate                // "orders.[v:env]" — compile-time
 ## 🔥 Kafka integration
 
 ```csharp
-services.AddKafkaCaches(
+services.AddPragueCaches(caches => caches.AddKafka(
     o => {
         o.BootstrapServers = "kafka:9092";
         o.ClientSettings["client.id"] = "my-service";     // forwarded to librdkafka; leave group.id unset
@@ -648,12 +648,12 @@ services.AddKafkaCaches(
             .WithAfterHandler<OrderProjector>();
         b.AddCache<CustomerCache, int, Customer>("customers-[v:env]");  // explicit topic
         b.AddInternalCache<ViewCache, int, View>();                   // in the registry, not consumed
-    });
+    }));
 
 var orders = provider.GetRequiredService<OrderCache>();
 ```
 
-- One `AddKafkaCaches` call per cluster (`configsSectionName` distinguishes them). Each registers a
+- One `AddKafka` call per cluster (`configsSectionName` distinguishes them). Each registers a
   hosted service whose `StartAsync` returns once every cache has reached its initial-load EOF, so an
   ASP.NET Core host does not serve before the caches are loaded. Elsewhere: `await host.DataCachesLoadCompletion()`.
 - Each process consumes under its own `group.id` by default and commits no offsets, so every instance
@@ -688,7 +688,7 @@ logged; `acks=all` is librdkafka's default, which is why `min.insync.replicas` m
 
 **MessagePack isolation.** Every SerDe call goes through `PragueMessagePack.Options`; host changes to
 `MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Extend the resolver chain with
-`options.WithMessagePackResolver(defaultResolver => …)` on the third `AddKafkaCaches` argument.
+`options.WithMessagePackResolver(defaultResolver => …)` on the third `AddKafka` argument.
 
 Full guide, including the suggested topic configuration and the filter lifecycle:
 [`www/docs/articles/advanced/kafka-integration.md`](www/docs/articles/advanced/kafka-integration.md).
@@ -718,7 +718,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions {
 services.Configure<KafkaCachesHealthOptions>(o => {
     o.PollLoopHeartbeatTimeout = TimeSpan.FromSeconds(3);   // default
     o.HandlerProcessingTimeout = TimeSpan.FromSeconds(5);   // default
-    o.MinBrokersUp             = 1;                         // default; needs StatisticsEnabled (default on)
+    o.MinBrokersUp             = 1;                         // default; needs KafkaStatisticsEnabled (default on)
 });
 ```
 

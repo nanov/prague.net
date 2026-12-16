@@ -40,6 +40,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Prague.Attributes\Prague.Attributes.csproj"/>
     <ProjectReference Include="..\Prague.Core\Prague.Core.csproj"/>
+    <ProjectReference Include="..\Prague.DependencyInjection\Prague.DependencyInjection.csproj"/>
   </ItemGroup>
 
 </Project>

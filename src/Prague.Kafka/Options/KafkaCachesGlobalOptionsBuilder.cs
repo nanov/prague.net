@@ -6,7 +6,7 @@ using MessagePack;
 /// <summary>
 ///   Builder for library-wide options. Today carries one option
 ///   (<see cref="WithMessagePackFormatterFactory"/>); future global knobs land here
-///   without growing the AddKafkaCaches signature.
+///   without growing the AddKafka signature.
 /// </summary>
 public sealed class KafkaCachesGlobalOptionsBuilder {
 	private Func<MessagePackFormatterFactory, MessagePackFormatterFactory>? _factoryCompose;

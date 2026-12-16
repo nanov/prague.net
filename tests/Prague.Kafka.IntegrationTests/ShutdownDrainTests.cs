@@ -160,9 +160,9 @@ public class ShutdownDrainTests {
 		services.AddLogging(b => b.AddProvider(logs).SetMinimumLevel(LogLevel.Debug));
 		if (afterHandler is not null)
 			services.AddSingleton(afterHandler);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
-		});
+		}));
 		return services;
 	}
 

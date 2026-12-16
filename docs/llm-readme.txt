@@ -31,7 +31,9 @@ Prague.Core       runtime: InMemoryDataCache<TKey,TValue>, indices, query engine
 Prague.Attributes the attributes, namespace Prague.Core (yes: the attributes live in namespace
                   Prague.Core even though the package is Prague.Attributes).
 Prague.Codegen    source generator, netstandard2.0, referenced as analyzer.
-Prague.Kafka      AddKafkaCaches DI, raw zero-copy consumer/producer on the Nanov.Kafka fork
+Prague.DependencyInjection  services.AddPragueCaches(c => c.AddCache<OrderCache>(), o => o.CollectStatistics = true):
+                  IDataCacheRegistry singleton + one singleton per added cache. Repeated calls add up.
+Prague.Kafka      AddKafka (on the AddPragueCaches builder), raw zero-copy consumer/producer on the Nanov.Kafka fork
                   (namespace Nanov.Kafka), filters, health checks, OpenTelemetry.
 Prague.Api        MapPragueEndpoints(): GET /prague, /prague/{CacheName}, /prague/{CacheName}/{id}.
 Prague.Api.UI     AddPragueUI()/MapPragueUI(): MudBlazor UI over Prague.Api.
@@ -136,7 +138,7 @@ InvoiceNumber (Unique), sort "ByPriority":
     const string TopicNameTemplate; string TopicTemplate
     IQueryParser<Order> QueryParser                 .StringQueryPooled("customerId=42&total>100")
     void AddJoinedCaches(...)                       only when this cache has FK joins; the registry /
-                                                    AddKafkaCaches call it for you
+                                                    AddKafka call it for you
   Query builder extension methods on OrderCache's builder:
     WithOrderId(...) / WithKey(...)                 by primary key
     WithCustomerId(T) | (T? — null skips the lane) | (ReadOnlySpan<T>) | (T[]) | (List<T>)   multi = OR
@@ -262,7 +264,7 @@ The callback gets a NON-executable builder: only WithXxx / UseIndex / Or; no Whe
 Lower level for raw caches: .JoinOne(rightCache, ...) / .InnerJoinOne / .JoinMany / .InnerJoinMany /
 .CountJoin / .InnerCountJoin (+ Collection / CollectionForward variants) —
 pass the cache WRAPPER, not rightCache.Query().
-Wiring: caches built by DataCacheRegistryBuilder or AddKafkaCaches are joined automatically;
+Wiring: caches built by DataCacheRegistryBuilder or AddKafka are joined automatically;
 `new XxxCache()` instances need `left.AddJoinedCaches(right, ...)` once before joining.
 Pooled join results share one rented buffer; one Dispose() on the QueryResults returns everything.
 At most 5 joins per query.
@@ -326,7 +328,7 @@ global indices between the registered caches.
 
 11. KAFKA (Prague.Kafka)
 ------------------------
-  services.AddKafkaCaches(
+  services.AddPragueCaches(caches => caches.AddKafka(
       o => { o.BootstrapServers = "kafka:9092"; o.ClientSettings["client.id"] = "svc" /* leave group.id unset: each process reads the whole topic */; o.Vars["env"] = "prod"; },
       b => {
           b.AddCache<OrderCache, string, Order>()               // topic from [DataCacheTopic] / default
@@ -343,8 +345,10 @@ global indices between the registered caches.
           b.AddCache<X, K, V>(sp => <topic from options>);
           b.AddInternalCache<ViewCache, int, View>();                           // in registry, not consumed
       },
-      opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def)));   // optional
-  AddKafkaCaches(string configsSectionName, ...) overload: one section per cluster.
+      opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def))));   // optional
+  AddKafka(string configsSectionName, ...) overload: one section per cluster.
+  Plain caches sit next to it: caches.AddCache<ViewCache>().AddKafka(...). Kafka client statistics:
+  KafkaCachesGlobalOptions.KafkaStatisticsEnabled; cache counters: PragueCachesOptions.CollectStatistics.
   Repeated calls for one section add up: one consumer, delegates in call order, a cache added
   twice registered once (same builder returned: chained filters stack, WithAfterHandler<T> does not).
   Same cache in two sections: throws at registration. Same cache twice with topics that resolve
@@ -378,7 +382,7 @@ Facts:
   * Every MessagePack call uses PragueMessagePack.Options; MessagePackSerializer.DefaultOptions is ignored.
   * Health: services.AddHealthChecks().AddPragueKafkaLiveness(tags: [...]).AddPragueKafkaReadiness(tags: [...]);
     KafkaCachesHealthOptions { PollLoopHeartbeatTimeout=3s, HandlerProcessingTimeout=5s, MinBrokersUp=1 }.
-    MinBrokersUp needs KafkaCachesGlobalOptions.StatisticsEnabled (default true); set 0 if disabled.
+    MinBrokersUp needs KafkaCachesGlobalOptions.KafkaStatisticsEnabled (default true); set 0 if disabled.
     Default MapHealthChecks returns 200 for Degraded — map Degraded → 503 for k8s readiness, or pass
     failureStatus: HealthStatus.Unhealthy to AddPragueKafkaReadiness (honoured by both checks; readiness
     registered any other way — plain AddCheck, a wrapper's own context — reports Degraded).
@@ -416,7 +420,7 @@ are the floor under slot sizing and are expected to be false / 0.
   `.SortByPriority()`                                      → `.Sort(OrderCache.ByPriorityComparer)` or SortBounded
   `OrderCache.Topic` (static)                              → `OrderCache.TopicNameTemplate`; `orders.Topic` = resolved name
   `[DataCacheTopic("a.{version}")]`                        → `[DataCacheTopic("a.[v:version]")]` + o.Vars["version"]
-  `services.AddPragueKafka(...).AddConsumer(...)`          → `services.AddKafkaCaches(o => ..., b => b.AddCache<..>())`
+  `services.AddPragueKafka(...).AddConsumer(...)`          → `services.AddPragueCaches(caches => caches.AddKafka(o => ..., b => b.AddCache<..>()))`
   `Prepare<MyArgsClass>()`                                 → make TArgs a struct / record struct / tuple
   `.Where((v, a) => ...)` on a prepared builder            → `.Where(static (v, in a) => ...)`
   Match without Default                                    → end with .Default(...) or .Default()
@@ -428,7 +432,7 @@ are the floor under slot sizing and are expected to be false / 0.
   expecting the local cache to see producer.Produce(...)   → use AddOrUpdateAndProduce / RemoveAndProduce
   changing a resident row (query row / TryGet / handler    → var next = row.Clone(); change next; AddOrUpdate(next).
     value) in place, then AddOrUpdate(row)                   In place = Same: index stale, no Update, nothing produced.
-  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackResolver(...) on AddKafkaCaches
+  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackResolver(...) on AddKafka
   editing *.generated.cs or obj/ generated files           → change Prague.Codegen or the .tt template
   MessagePackSerializer.Serialize(...) inside Prague.Kafka without PragueMessagePack.Options → always pass it
 

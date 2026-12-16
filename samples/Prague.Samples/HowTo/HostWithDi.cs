@@ -24,10 +24,10 @@ public static class HostWithDiPrograms {
 		var builder = Host.CreateApplicationBuilder(args);
 
 		// Options come from the "kafkaCaches" section of IConfiguration (appsettings, env vars, ...).
-		builder.Services.AddKafkaCaches(b => {
+		builder.Services.AddPragueCaches(caches => caches.AddKafka(b => {
 			b.AddCache<OrderCache, string, Order>();
 			b.AddCache<CustomerCache, int, Customer>();
-		});
+		}));
 		builder.Services.AddHostedService<OrderReportWorker>();  // starts after the caches are loaded: see below
 
 		return builder.Build();                                  // host.Run(): StartAsync blocks until every topic hit EOF
@@ -38,9 +38,9 @@ public static class HostWithDiPrograms {
 	public static WebApplication BuildApi(string[] args) {
 		var builder = WebApplication.CreateBuilder(args);
 
-		builder.Services.AddKafkaCaches("kafkaCaches",          // explicit section name; same default as above
+		builder.Services.AddPragueCaches(caches => caches.AddKafka("kafkaCaches",          // explicit section name; same default as above
 			(o, sp) => o.ClientSettings["client.id"] = sp.GetRequiredService<IHostEnvironment>().ApplicationName,
-			b => b.AddCache<OrderCache, string, Order>());
+			b => b.AddCache<OrderCache, string, Order>()));
 
 		var app = builder.Build();
 		app.MapPragueEndpoints();                                // GET /prague, /prague/OrderCache?customerId=42
@@ -52,11 +52,11 @@ public static class HostWithDiPrograms {
 
 	#region host-two-clusters
 	public static void TwoClusters(IServiceCollection services) {
-		services.AddKafkaCaches("ordersCluster", b => b.AddCache<OrderCache, string, Order>());
-		services.AddKafkaCaches("catalogCluster", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("ordersCluster", b => b.AddCache<OrderCache, string, Order>()));
+		services.AddPragueCaches(caches => caches.AddKafka("catalogCluster", b => {
 			b.AddCache<ProductCache, int, Product>();
 			b.AddInternalCache<ShipmentCache, string, Shipment>();   // in the registry and joinable, never consumed
-		});
+		}));
 	}
 
 	// One hosted worker drives every cluster; each section owns a producer, a KEYED singleton under the section name.
@@ -111,7 +111,7 @@ public class HostWithDi {
 			("kafkaCaches:ClientSettings:group.id", "order-api"),
 			("kafkaCaches:Vars:env", "staging")));
 
-		services.AddKafkaCaches(b => b.AddCache<OrderCache, string, Order>());   // binds "kafkaCaches" first ...
+		services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<OrderCache, string, Order>()));   // binds "kafkaCaches" first ...
 
 		using var provider = services.BuildServiceProvider();
 		var options = provider.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get("kafkaCaches");
@@ -133,12 +133,12 @@ public class HostWithDi {
 		services.AddSingleton(Config(("kafkaCaches:BootstrapServers", "from-config"), ("kafkaCaches:Vars:env", "staging")));
 
 		#region host-options-code-override
-		services.AddKafkaCaches(
+		services.AddPragueCaches(caches => caches.AddKafka(
 			o => {
 				o.BootstrapServers = "from-code";                   // runs after the IConfiguration bind: code wins
 				o.Vars["env"] = "prod";
 			},
-			b => b.AddCache<OrderCache, string, Order>("orders.[v:env].[e:HOSTNAME]"));   // [e:NAME] = environment variable
+			b => b.AddCache<OrderCache, string, Order>("orders.[v:env].[e:HOSTNAME]")));   // [e:NAME] = environment variable
 		#endregion
 
 		Environment.SetEnvironmentVariable("HOSTNAME", "node-1");
@@ -153,7 +153,7 @@ public class HostWithDi {
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton(Config(("kafkaCaches:BootstrapServers", "kafka:9092")));
-		services.AddKafkaCaches(b => b.AddCache<OrderCache, string, Order>());
+		services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<OrderCache, string, Order>()));
 		using var provider = services.BuildServiceProvider();
 
 		// No Vars["env"]: the template is used verbatim, so the consumer would subscribe to a topic literally named
@@ -166,7 +166,7 @@ public class HostWithDi {
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton(Config(("kafkaCaches:BootstrapServers", "kafka:9092")));
-		services.AddKafkaCaches(b => b.AddCache<OrderCache, string, Order>());
+		services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<OrderCache, string, Order>()));
 		using var provider = services.BuildServiceProvider();
 
 		#region host-registry

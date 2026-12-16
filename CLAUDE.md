@@ -44,7 +44,7 @@ src/
                        filters, health, OTel, background worker → context/kafka.md
   Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI
 tests/        NUnit projects per layer (Core, Generated, Kafka, Kafka.IntegrationTests); Tests.Models = fixtures lib
-              Prague.DI.Tests covers AddPragueCaches; AddKafkaCaches is covered by Kafka.IntegrationTests.
+              Prague.DI.Tests covers AddPragueCaches; AddKafka is covered by Kafka.IntegrationTests.
 benchmarks/   Prague.Benchmarks (BenchmarkDotNet) + RESULTS.MD
 samples/      Prague.Samples — NUnit project that is the single source of every code block on the docs
               site: www/docs articles pull `#region`s out of it with `[!code-csharp[](…#region)]`, so a

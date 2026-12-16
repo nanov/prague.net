@@ -6,7 +6,7 @@ using SerDe;
 /// <summary>
 ///   Carries the MessagePack serializer options used by every internal
 ///   Prague SerDe call site. Designed to be set once at startup (via
-///   AddKafkaCaches) and read on every hot path. MessagePack v4 has no
+///   AddKafka) and read on every hot path. MessagePack v4 has no
 ///   process-wide mutable default, so host code cannot change Prague's wire format.
 /// </summary>
 public static class PragueMessagePack {

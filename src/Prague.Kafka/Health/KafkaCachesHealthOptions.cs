@@ -17,7 +17,7 @@ public sealed class KafkaCachesHealthOptions {
 	/// Minimum number of brokers in "UP" state required for readiness.
 	/// Default: 1.
 	/// <para>
-	/// Requires <c>KafkaCachesGlobalOptions.StatisticsEnabled = true</c> (the
+	/// Requires <c>KafkaCachesGlobalOptions.KafkaStatisticsEnabled = true</c> (the
 	/// default). If you explicitly disable statistics, librdkafka stops
 	/// reporting broker state, so the broker-UP counter stays at 0 and
 	/// readiness will always be Degraded — set this to 0 in that case to

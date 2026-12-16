@@ -13,6 +13,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Options;
+using Prague.DependencyInjection;
 
 public abstract class KafkaCacheHandlerBuilder : KafkaCacheHandlersBuilder {
 	protected KafkaCacheHandlerBuilder(KafkaCacheHandlersBuilder cacheHandlersBuilder) : base(cacheHandlersBuilder) {
@@ -45,7 +46,7 @@ public class KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> : KafkaCacheHa
 
 	public KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> WithAfterHandler<TAfterHandler>()
 		where TAfterHandler : class, ICacheAfterHandler<TKey, TValue> {
-		// TryAddEnumerable: a cache added again by a second AddKafkaCaches call returns this builder, and a repeated
+		// TryAddEnumerable: a cache added again by a second AddKafka call returns this builder, and a repeated
 		// WithAfterHandler<T>() must not run T twice per message.
 		Services.TryAddEnumerable(ServiceDescriptor.Singleton<ICacheAfterHandler<TKey, TValue>, TAfterHandler>());
 		return this;
@@ -330,7 +331,7 @@ public class KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> : KafkaCacheHa
 	/// from <c>Earliest</c>, so a restarted process re-reads each topic in full under the new state.
 	/// <para>
 	/// The predicate runs synchronously on the single consume thread shared by every cache in this
-	/// <c>AddKafkaCaches</c> section. A blocking predicate stalls the initial load and the live tail of every other
+	/// <c>AddKafka</c> section. A blocking predicate stalls the initial load and the live tail of every other
 	/// cache in that section, so it must not block or perform I/O.
 	/// </para>
 	/// <para>
@@ -581,7 +582,7 @@ internal class KafkaCacheHandlers {
 }
 
 /// <summary>
-///   Registration state shared by every <c>AddKafkaCaches</c> call on one <see cref="IServiceCollection" />. Stored
+///   Registration state shared by every <c>AddKafka</c> call on one <see cref="IServiceCollection" />. Stored
 ///   in the collection as a singleton instance so repeated calls find it: one section state per section name, and
 ///   the section that owns each cache type.
 /// </summary>
@@ -672,7 +673,7 @@ public class KafkaCacheHandlersBuilder {
 		OptionsSectionName = builder.OptionsSectionName;
 	}
 
-	/// <summary>Standalone builder with its own registration state — not shared with <c>AddKafkaCaches</c>.</summary>
+	/// <summary>Standalone builder with its own registration state — not shared with <c>AddKafka</c>.</summary>
 	internal KafkaCacheHandlersBuilder(IServiceCollection services, string optionsSectionName)
 		: this(services, new KafkaCachesRegistrations().GetOrAddSection(optionsSectionName, out _)) {
 	}
@@ -765,13 +766,12 @@ public class KafkaCacheHandlersBuilder {
 		var registration = new KafkaCacheRegistration(handler, isInternal, topicNameResolver);
 		// The registry configures every cache, internal or consumed, at startup: the one place all repeated
 		// registrations' topics are resolved and checked against each other.
-		Services.Configure<DataCacheRegistryBuilder>(c => c.Register<TCacheEntity>((sp, ca) => {
+		new PragueCachesBuilder(Services).AddCache<TCacheEntity>((sp, ca) => {
 			var vars = sp
 				.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>()
 				.Get(OptionsSectionName).Vars;
 			TCacheEntity.ConfigureTopic(ca, registration.ResolveTopic(sp, vars, ca.TopicTemplate, OptionsSectionName));
-		}));
-		Services.TryAddSingleton<TCacheEntity>(sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<TCacheEntity>());
+		});
 		_section.Owner.CacheSections[cacheType] = _section.Name;
 		_section.Caches.Add(cacheType, registration);
 		if (!isInternal)
@@ -797,103 +797,7 @@ public class KafkaCacheHandlersBuilder {
 	}
 }
 
-public static class KafkaDataCachesDependencyInjection {
-	public const string DefaultConfigsSectionName = "kafkaCaches";
-
-	public static IServiceCollection AddKafkaCaches(this IServiceCollection services,
-		Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafkaCaches(services, DefaultConfigsSectionName, (Action<KafkaCachesOptions, IServiceProvider>?)null,
-			configure, options);
-	}
-
-	public static IServiceCollection AddKafkaCaches(this IServiceCollection services,
-		Action<KafkaCachesOptions> configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafkaCaches(services, DefaultConfigsSectionName, (c, _) => configsFactory(c), configure, options);
-	}
-
-	public static IServiceCollection AddKafkaCaches(this IServiceCollection services, string configsSectionName,
-		Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafkaCaches(services, configsSectionName, (Action<KafkaCachesOptions, IServiceProvider>?)null,
-			configure, options);
-	}
-
-	public static IServiceCollection AddKafkaCaches(this IServiceCollection services, string configsSectionName,
-		Action<KafkaCachesOptions> configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		return AddKafkaCaches(services, configsSectionName, (c, _) => configsFactory(c), configure, options);
-	}
-
-	public static IServiceCollection AddKafkaCaches(this IServiceCollection services, string configsSectionName,
-		Action<KafkaCachesOptions, IServiceProvider>? configsFactory, Action<KafkaCacheHandlersBuilder> configure,
-		Action<KafkaCachesGlobalOptionsBuilder>? options = null) {
-		// Repeated calls for one section are additive: they share the section's handler state, so every call's
-		// caches are consumed by the section's single consumer.
-		var section = KafkaCachesRegistrations.GetOrAdd(services).GetOrAddSection(configsSectionName, out var isNewSection);
-		var optionsBuilder = services.AddOptions<KafkaCachesOptions>(configsSectionName);
-		// Bind the IConfiguration section first — it acts as the base / defaults. Only once per section: a second
-		// bind would run after earlier calls' delegates and overwrite what they set.
-		if (isNewSection)
-			optionsBuilder.Configure<IConfiguration>((opts, configuration) => {
-				configuration.GetSection(configsSectionName).Bind(opts);
-			});
-		// Then layer the user delegate on top so code overrides/augments the bound config.
-		if (configsFactory is not null)
-			services.AddTransient<IConfigureOptions<KafkaCachesOptions>>(sp => new ConfigureNamedOptions<KafkaCachesOptions>(
-				configsSectionName, o => { configsFactory(o, sp); }));
-
-		if (options is not null) {
-			var optsBuilder = new KafkaCachesGlobalOptionsBuilder();
-			options(optsBuilder);
-			PragueMessagePack.Configure(optsBuilder.Build());
-		}
-
-		services.Configure<KafkaCachesGlobalOptions>(o => o.ClusterNames.Add(configsSectionName));
-		services.Configure<DataCacheRegistryBuilder>(_ => { });
-
-		services.TryAddSingleton<IDataCacheRegistry>(sp => {
-			var opts = sp.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>();
-			var configuration = sp.GetRequiredService<IOptions<DataCacheRegistryBuilder>>();
-			return configuration.Value.Build(opts.Value.StatisticsEnabled, sp);
-		});
-
-		services.TryAddSingleton<KafkaCachesStatistics>(sp => new KafkaCachesStatistics());
-
-		var builder = new KafkaCacheHandlersBuilder(services, section);
-		configure.Invoke(builder);
-		services.TryAddSingleton<IKafkaCacheBuilderProvider, KafkaCacheBuilderProvider>();
-
-		services.TryAddKeyedSingleton<KafkaCacheProducer>(configsSectionName, (sp, _) => new KafkaCacheProducer(
-			sp.GetRequiredService<IKafkaCacheBuilderProvider>(),
-			sp.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get(configsSectionName),
-			sp.GetRequiredService<ILogger<KafkaCacheProducer>>()
-		));
-
-		services.TryAddKeyedSingleton<KafkaCacheHandlers>(configsSectionName, (sp, _) => new KafkaCacheHandlers(sp,
-			sp.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get(configsSectionName), builder));
-		services.TryAddSingleton<KafkaCacheHandlers>(sp =>
-			sp.GetRequiredKeyedService<KafkaCacheHandlers>(configsSectionName));
-
-		services.TryAddKeyedSingleton<KafkaCacheConsumer>(configsSectionName, (sp, _) => {
-			var handlers = sp.GetRequiredKeyedService<KafkaCacheHandlers>(configsSectionName);
-			var consumerStatistics = sp.GetRequiredService<KafkaCachesStatistics>().GetOrAddConsumer(configsSectionName);
-			consumerStatistics.AddCaches(handlers);
-			return new KafkaCacheConsumer(
-				sp.GetRequiredService<IKafkaCacheBuilderProvider>(),
-				sp.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>().Value,
-				sp.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get(configsSectionName),
-				handlers,
-				consumerStatistics,
-				sp.GetRequiredService<ILogger<KafkaCacheConsumer>>());
-		});
-
-		services.TryAddSingleton<KafkaCachesLoader>();
-		services.AddHostedService<KafkaCachesBackgroundWorker>();
-		return services;
-	}
-
+public static class PragueKafkaHostExtensions {
 	public static async Task<T> DataCachesLoadCompletion<T>(this T host) where T : IHost {
 		var loader = host.Services.GetRequiredService<KafkaCachesLoader>();
 		var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();

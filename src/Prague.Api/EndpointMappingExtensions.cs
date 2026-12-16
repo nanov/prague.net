@@ -1,5 +1,7 @@
 namespace Prague.Api;
 
+using System.Runtime.CompilerServices;
+using Prague.DependencyInjection;
 using Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -57,13 +59,16 @@ public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 }
 
 public static class DataCachesEndpointsExtensions {
+	private static readonly ConditionalWeakTable<IServiceProvider, object> Mapped = new();
+	private static readonly object Marker = new();
+
 	public static IEndpointRouteBuilder MapPragueEndpoints(this IEndpointRouteBuilder endpoints) {
-		var opts = endpoints.ServiceProvider.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>();
-		if (opts.Value.EndpointsMapped)
+		// Once per service provider: a second call would map duplicate routes.
+		if (!Mapped.TryAdd(endpoints.ServiceProvider, Marker))
 			return endpoints;
 
-		opts.Value.EndpointsMapped = true;
-		opts.Value.StatisticsEnabled = true;
+		endpoints.ServiceProvider.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics = true;
+		endpoints.ServiceProvider.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>().Value.KafkaStatisticsEnabled = true;
 
 		endpoints.MapGet("/prague", (KafkaCachesStatistics stats) =>
 			Results.Json(stats, KafkaCachesJsonContext.Default.KafkaCachesStatistics));

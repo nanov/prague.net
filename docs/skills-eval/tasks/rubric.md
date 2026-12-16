@@ -9,10 +9,10 @@ Score each item 0 (missing or wrong), 1 (partial), 2 (correct). Quote the file:l
 - `ExecutePooled()` results must be disposed (`using`). `Execute()` allocates and needs no dispose.
 - `Sort`/`SortBounded` break ties by encounter order: a deterministic page needs a TOTAL comparer (ending in the primary key). `SortBounded` is the top-k form for small pages. `[DataCacheSort("Name", "Prop:-1", "Key:1")]` generates `XxxCache.NameComparer`.
 - `Prepare<TArgs>()...BuildFrozen()` plans once; must be built once and stored (field), not per call. Unsorted frozen output has no order guarantee.
-- Joins come from `[DataCacheForeignKey<T>(DataCacheJoinType.ManyToOne)]`; row fields are `Left`, `Right`. Hand-built caches need `AddJoinedCaches`; registry/AddKafkaCaches wire automatically.
+- Joins come from `[DataCacheForeignKey<T>(DataCacheJoinType.ManyToOne)]`; row fields are `Left`, `Right`. Hand-built caches need `AddJoinedCaches`; registry/AddKafka wire automatically.
 - Filters: header filters `WithHeaderEqualsFilter`; a rejected message is SKIPPED by default (resident row stays); `treatAsDelete: true` removes it.
 - After-handlers (`ICacheAfterHandler`) run in the LIVE phase only — NOT during the initial load. `UpdateType.Filtered` carries a default key and null values. `Same` means no change; on `Same` the key is set, `newValue` is the incoming equal copy (not the resident instance) and `oldValue` is null. Handlers run on a single worker; state read from other threads needs thread safety.
-- Gate work on the initial load by awaiting `registry.LoadingCompletion` (with the stopping token) inside `BackgroundService.ExecuteAsync`, or `await host.DataCachesLoadCompletion()`. Waiting in a hosted service's `StartAsync` deadlocks the host when that service is registered before `AddKafkaCaches`; through 0.8.3 `KafkaCachesBackgroundService` waits there.
+- Gate work on the initial load by awaiting `registry.LoadingCompletion` (with the stopping token) inside `BackgroundService.ExecuteAsync`, or `await host.DataCachesLoadCompletion()`. Waiting in a hosted service's `StartAsync` deadlocks the host when that service is registered before `AddKafka`; through 0.8.3 `KafkaCachesBackgroundService` waits there.
 - Unit tests need no broker: `new XxxCache()` / `DataCacheRegistryBuilder`, seed with `AddOrUpdate`.
 
 ## T1 — shipment read model
@@ -35,7 +35,7 @@ Score each item 0 (missing or wrong), 1 (partial), 2 (correct). Quote the file:l
 7. Tests: broker-free, cover order, missing customer, empty customer; join wiring correct (registry or AddJoinedCaches); build+tests pass.
 
 ## T3 — Kafka wiring and projection
-1. AddKafkaCaches registration with topic template using a var (`[v:env]` + `o.Vars["env"]`) or equivalent correct topic.
+1. AddKafka registration with topic template using a var (`[v:env]` + `o.Vars["env"]`) or equivalent correct topic.
 2. Header filter `WithHeaderEqualsFilter("tenant", "acme")`.
 3. Cancelled removal via `WithValueFilter(..., treatAsDelete: true)` (a plain skip filter or an after-handler hack is wrong/partial).
 4. After-handler handles Add/Update/Delete correctly, never changes totals on Same (ignoring it or an idempotent re-set are both fine), and does NOT read key/values on Filtered.

@@ -10,7 +10,7 @@ metadata:
 
 # Prague: filters and after-handlers
 
-Both hang off a cache registered with `AddKafkaCaches` (see `prague-kafka`). Filters decide whether a message enters the cache; after-handlers run once the cache has applied it. Namespaces `Prague.Kafka` and `Prague.Core`.
+Both hang off a cache registered with `AddKafka` (see `prague-kafka`). Filters decide whether a message enters the cache; after-handlers run once the cache has applied it. Namespaces `Prague.Kafka` and `Prague.Core`.
 
 ## Pipeline per message
 
@@ -114,8 +114,8 @@ public sealed class OpenTotalsSeeder(IDataCacheRegistry registry, OrderCache ord
 
 services.AddSingleton<OpenTotals>();
 services.AddHostedService<OpenTotalsSeeder>();
-services.AddKafkaCaches(b => b.AddCache<OrderCache, string, Order>()
-	.WithAfterHandler(sp => sp.GetRequiredService<OpenTotals>()));
+services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<OrderCache, string, Order>()
+	.WithAfterHandler(sp => sp.GetRequiredService<OpenTotals>())));
 ```
 
 A handler whose state nobody else reads can be registered by type, `.WithAfterHandler<OrderAuditLog>()`; Prague creates the singleton.

@@ -167,7 +167,7 @@ public class MultiPartitionLoadTests {
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
 		services.AddSingleton<ICacheAfterHandler<int, FilterEntity>>(recording);
-		services.AddKafkaCaches("KafkaConfig", b => b.AddCache<FilterEntityCache, int, FilterEntity>(_topic));
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => b.AddCache<FilterEntityCache, int, FilterEntity>(_topic)));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

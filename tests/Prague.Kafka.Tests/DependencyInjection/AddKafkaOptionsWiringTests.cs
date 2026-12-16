@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 using NUnit.Framework;
 
 [TestFixture]
-public class AddKafkaCachesOptionsWiringTests {
+public class AddKafkaOptionsWiringTests {
 	[SetUp]
 	public void Reset() => PragueMessagePack.ResetForTests();
 
@@ -17,7 +17,7 @@ public class AddKafkaCachesOptionsWiringTests {
 	public void ResetAfter() => PragueMessagePack.ResetForTests();
 
 	[Test]
-	public void AddKafkaCaches_WithOptionsCallback_ConfiguresPragueMessagePack() {
+	public void AddKafka_WithOptionsCallback_ConfiguresPragueMessagePack() {
 		var probe = new ProbeFormatterFactory();
 		var services = new ServiceCollection();
 		var config = new ConfigurationBuilder()
@@ -27,20 +27,20 @@ public class AddKafkaCachesOptionsWiringTests {
 		services.AddSingleton<IConfiguration>(config);
 		services.AddLogging();
 
-		services.AddKafkaCaches("KafkaConfig",
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig",
 			(Action<KafkaCachesOptions, IServiceProvider>?)null,
 			_ => { /* no caches */ },
-			options: o => o.WithMessagePackFormatterFactory(d => MessagePackFormatterFactory.Combine(probe, d)));
+			options: o => o.WithMessagePackFormatterFactory(d => MessagePackFormatterFactory.Combine(probe, d))));
 
-		// PragueMessagePack.Configure is called inline by AddKafkaCaches when an options callback
+		// PragueMessagePack.Configure is called inline by AddKafka when an options callback
 		// is supplied — no BuildServiceProvider needed.
 		_ = MessagePackSerializer.Serialize(42, PragueMessagePack.Options);
 		Assert.That(probe.Calls, Is.GreaterThan(0),
-			"AddKafkaCaches options callback must configure PragueMessagePack.Options so the user's factory becomes active.");
+			"AddKafka options callback must configure PragueMessagePack.Options so the user's factory becomes active.");
 	}
 
 	[Test]
-	public void AddKafkaCaches_WithDelegate_BindsConfigurationThenAppliesDelegate() {
+	public void AddKafka_WithDelegate_BindsConfigurationThenAppliesDelegate() {
 		var services = new ServiceCollection();
 		var config = new ConfigurationBuilder()
 			.AddInMemoryCollection(new Dictionary<string, string?> {
@@ -50,9 +50,9 @@ public class AddKafkaCachesOptionsWiringTests {
 		services.AddSingleton<IConfiguration>(config);
 		services.AddLogging();
 
-		services.AddKafkaCaches("KafkaConfig",
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig",
 			(o, _) => o.BootstrapServers = "from-code",
-			_ => { });
+			_ => { }));
 
 		var sp = services.BuildServiceProvider();
 		var opts = sp.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get("KafkaConfig");
@@ -64,7 +64,7 @@ public class AddKafkaCachesOptionsWiringTests {
 	}
 
 	[Test]
-	public void AddKafkaCaches_WithoutOptionsCallback_LeavesDefaultOptions() {
+	public void AddKafka_WithoutOptionsCallback_LeavesDefaultOptions() {
 		var services = new ServiceCollection();
 		var config = new ConfigurationBuilder()
 			.AddInMemoryCollection(new Dictionary<string, string?> {
@@ -73,11 +73,11 @@ public class AddKafkaCachesOptionsWiringTests {
 		services.AddSingleton<IConfiguration>(config);
 		services.AddLogging();
 
-		services.AddKafkaCaches("KafkaConfig",
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig",
 			(Action<KafkaCachesOptions, IServiceProvider>?)null,
-			_ => { });
+			_ => { }));
 
 		Assert.That(PragueMessagePack.Options, Is.SameAs(PragueMessagePack.DefaultOptions()),
-			"Without an options callback, AddKafkaCaches must leave PragueMessagePack at the default singleton.");
+			"Without an options callback, AddKafka must leave PragueMessagePack at the default singleton.");
 	}
 }

@@ -131,7 +131,7 @@ internal class KafkaCachesBackgroundWorker : IHostedService, IDisposable {
 
 /// <summary>
 ///   A hosted service whose <see cref="ExecuteAsync" /> runs once every cache has loaded, whatever order it is
-///   registered in relative to <c>AddKafkaCaches</c>.
+///   registered in relative to <c>AddKafka</c>.
 ///   <para>
 ///     <see cref="StartAsync" /> does not wait for the load: the host starts hosted services one after another,
 ///     so a wait there would block the Kafka worker registered after it, which is what completes the load. The

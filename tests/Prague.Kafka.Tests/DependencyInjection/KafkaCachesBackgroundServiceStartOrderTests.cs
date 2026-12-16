@@ -8,7 +8,7 @@ using Prague.Core.Utils;
 /// <summary>
 ///   A <see cref="KafkaCachesBackgroundService" /> must not hold up host start while it waits for the load. The
 ///   host starts hosted services one after another in registration order, so a service registered before
-///   <c>AddKafkaCaches</c> that waits for the load inside <c>StartAsync</c> blocks the Kafka worker that would
+///   <c>AddKafka</c> that waits for the load inside <c>StartAsync</c> blocks the Kafka worker that would
 ///   complete it: the host never starts, and no token can stop the wait.
 /// </summary>
 // The class is obsolete; these tests pin its behaviour until it is removed.

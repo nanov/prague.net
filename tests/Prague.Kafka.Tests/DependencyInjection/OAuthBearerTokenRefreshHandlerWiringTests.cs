@@ -13,7 +13,7 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 	private const string CLUSTER_NAME = "KafkaConfig";
 
 	[Test]
-	public async Task AddKafkaCaches_WithOAuthBearerHandler_AttachesItToTheCacheConsumer() {
+	public async Task AddKafka_WithOAuthBearerHandler_AttachesItToTheCacheConsumer() {
 		Action<IClient, string> handler = (_, _) => { };
 		var provider = new CapturingBuilderProvider();
 		await using var sp = BuildServices(provider, o => o.OAuthBearerTokenRefreshHandler = handler);
@@ -26,7 +26,7 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 	}
 
 	[Test]
-	public async Task AddKafkaCaches_WithoutOAuthBearerHandler_LeavesTheCacheConsumerWithoutOne() {
+	public async Task AddKafka_WithoutOAuthBearerHandler_LeavesTheCacheConsumerWithoutOne() {
 		var provider = new CapturingBuilderProvider();
 		await using var sp = BuildServices(provider, _ => { });
 
@@ -38,7 +38,7 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 	}
 
 	[Test]
-	public async Task AddKafkaCaches_WithOAuthBearerHandler_AttachesItToTheCacheProducer() {
+	public async Task AddKafka_WithOAuthBearerHandler_AttachesItToTheCacheProducer() {
 		Action<IClient, string> handler = (_, _) => { };
 		var provider = new CapturingBuilderProvider();
 		await using var sp = BuildServices(provider, o => o.OAuthBearerTokenRefreshHandler = handler);
@@ -51,7 +51,7 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 	}
 
 	[Test]
-	public async Task AddKafkaCaches_WithoutOAuthBearerHandler_LeavesTheCacheProducerWithoutOne() {
+	public async Task AddKafka_WithoutOAuthBearerHandler_LeavesTheCacheProducerWithoutOne() {
 		var provider = new CapturingBuilderProvider();
 		await using var sp = BuildServices(provider, _ => { });
 
@@ -71,7 +71,7 @@ public class OAuthBearerTokenRefreshHandlerWiringTests {
 		services.AddLogging();
 		services.AddSingleton<IKafkaCacheBuilderProvider>(provider);
 
-		services.AddKafkaCaches(CLUSTER_NAME, configure, _ => { });
+		services.AddPragueCaches(caches => caches.AddKafka(CLUSTER_NAME, configure, _ => { }));
 
 		return services.BuildServiceProvider();
 	}

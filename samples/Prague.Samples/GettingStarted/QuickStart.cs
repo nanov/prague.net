@@ -41,8 +41,8 @@ public class QuickStart {
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());   // a host registers this for you
 
 		#region create-cache-kafka
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092",
-			builder => builder.AddCache<OrderCache, string, Order>());
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092",
+			builder => builder.AddCache<OrderCache, string, Order>()));
 
 		var serviceProvider = services.BuildServiceProvider();   // in an app: the host's provider
 		var cache = serviceProvider.GetRequiredService<OrderCache>();

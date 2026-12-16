@@ -525,7 +525,7 @@ internal class KafkaCacheConsumer : IDisposable {
 			EnableAutoOffsetStore = false,
 			FetchWaitMaxMs = 250,
 			StatisticsIntervalMs =
-				globalOptions is { StatisticsEnabled: true, StatisticsIntervalSeconds: > 1 }
+				globalOptions is { KafkaStatisticsEnabled: true, StatisticsIntervalSeconds: > 1 }
 					? (int)TimeSpan.FromSeconds(globalOptions.StatisticsIntervalSeconds).TotalMilliseconds
 					: 0
 		};

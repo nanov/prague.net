@@ -92,9 +92,13 @@ Steps 4 and 9 are deferred with D1–D3.
    Repeated calls add to one registry. Core's `DataCacheRegistryBuilder.Register<T>(config)` used to drop a config for a
    type already registered; every config now runs, in order, so Kafka can layer its topic setup on a plain registration.
    `Prague.DI.Tests` has real tests and is in `Tests.slnf`.
-6. **Re-point Kafka DI at it.**
-   - `AddKafkaCaches` and `AddCache` call `AddPragueCaches`; lines 767-773 and 853-860 become calls into it.
-   - `StatisticsEnabled` and `EndpointsMapped` leave `KafkaCachesGlobalOptions`; adjust `Prague.Api` lines 61-66.
+6. **Re-point Kafka DI at it.** *Done 2026-12-16.* `AddKafkaCaches` is gone; Kafka plugs into the base builder:
+   `services.AddPragueCaches(c => c.AddCache<ViewCache>().AddKafka("section", k => k.AddOrderCache()))`. `AddKafka`
+   keeps the old overload set and lives in namespace `Microsoft.Extensions.DependencyInjection`. Each Kafka cache
+   registers through `PragueCachesBuilder.AddCache<T>(config)`, whose constructor registers the registry.
+   `KafkaCachesGlobalOptions.StatisticsEnabled` became `KafkaStatisticsEnabled` (Kafka client statistics only);
+   cache counters are `PragueCachesOptions.CollectStatistics`. `EndpointsMapped` is gone: `MapPragueEndpoints` guards
+   itself per service provider.
 7. **Rename the MessagePack options builder** to something that says serialization, e.g. `.WithSerialization(...)`.
    `PragueMessagePack.Configure` stays called at registration time (invariant in `context/kafka-serde.md`).
 8. **Namespaces** (D6, D8).

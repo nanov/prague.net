@@ -17,7 +17,7 @@ Two layers, two kinds of test. Examples use NUnit; the patterns are framework-ne
 
 ## Design for the seam
 
-Code under test takes the generated cache types (`OrderCache`, `CustomerCache`) by constructor and knows nothing about where the data comes from. In production `AddKafkaCaches` fills them; in a test you do.
+Code under test takes the generated cache types (`OrderCache`, `CustomerCache`) by constructor and knows nothing about where the data comes from. In production `AddKafka` fills them; in a test you do.
 
 ## What the suite proves
 
@@ -42,7 +42,7 @@ A `[PragueReadOnly]` cache has no public `AddOrUpdate`. Seed it through the inte
 
 ## Code that writes through the cache
 
-`AddOrUpdateAndProduce` and `RemoveAndProduce` on a cache built with `new OrderCache()` or a registry make the local write, then throw `InvalidOperationException` ("Producer not configured"): no producer is attached outside `AddKafkaCaches`. Put the write behind a seam the test can replace (an `IOrderWriter` whose production implementation calls `AddOrUpdateAndProduce`, whose test implementation calls `AddOrUpdate`), and test what is produced in a broker test.
+`AddOrUpdateAndProduce` and `RemoveAndProduce` on a cache built with `new OrderCache()` or a registry make the local write, then throw `InvalidOperationException` ("Producer not configured"): no producer is attached outside `AddKafka`. Put the write behind a seam the test can replace (an `IOrderWriter` whose production implementation calls `AddOrUpdateAndProduce`, whose test implementation calls `AddOrUpdate`), and test what is produced in a broker test.
 
 ## Several caches, joins, global indexes
 
@@ -101,14 +101,14 @@ For a sequence assertion, build the frozen side with `new FrozenOptions { Preser
 
 ## The real container, not started
 
-`AddKafkaCaches` creates no consumer until the hosted service is resolved. Build the provider, resolve the cache singletons, seed them, and test the services the app would inject. This proves the wiring, not the flow: seeding goes around the consumer, so the handler receives nothing.
+`AddKafka` creates no consumer until the hosted service is resolved. Build the provider, resolve the cache singletons, seed them, and test the services the app would inject. This proves the wiring, not the flow: seeding goes around the consumer, so the handler receives nothing.
 
 ```csharp
 var services = new ServiceCollection();
-services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());   // AddKafkaCaches binds options from it
+services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());   // AddKafka binds options from it
 services.AddSingleton<OpenTotals>();                     // read by an endpoint, fed by the cache
-services.AddKafkaCaches(o => o.BootstrapServers = "unreachable:9092",
-	b => b.AddCache<OrderCache, string, Order>().WithAfterHandler(sp => sp.GetRequiredService<OpenTotals>()));
+services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "unreachable:9092",
+	b => b.AddCache<OrderCache, string, Order>().WithAfterHandler(sp => sp.GetRequiredService<OpenTotals>())));
 services.AddSingleton(sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<CustomerCache>());   // FK-pulled caches are not DI services
 using var provider = services.BuildServiceProvider();    // build and stop: resolving IHostedService creates the Kafka consumer
 provider.GetRequiredService<OrderCache>().AddOrUpdate(order);

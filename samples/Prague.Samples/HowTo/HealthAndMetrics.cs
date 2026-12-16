@@ -26,7 +26,7 @@ public static class HealthAndMetricsWiring {
 		services.Configure<KafkaCachesHealthOptions>(o => {
 			o.PollLoopHeartbeatTimeout = TimeSpan.FromSeconds(3);   // liveness: consumer poll loop silent this long
 			o.HandlerProcessingTimeout = TimeSpan.FromSeconds(5);   // liveness: one message in a handler this long
-			o.MinBrokersUp = 1;                                     // readiness: needs StatisticsEnabled (default); 0 to disable
+			o.MinBrokersUp = 1;                                     // readiness: needs KafkaStatisticsEnabled (default); 0 to disable
 		});
 	}
 
@@ -67,8 +67,8 @@ public class HealthAndMetrics {
 	[Test]
 	public void TheEvaluatorNamesTheFailures() {
 		#region health-verdict
-		var statistics = new KafkaCachesStatistics();           // the singleton AddKafkaCaches registers
-		var consumer = statistics.GetOrAddConsumer("kafkaCaches");   // one per AddKafkaCaches section, never polled yet
+		var statistics = new KafkaCachesStatistics();           // the singleton AddKafka registers
+		var consumer = statistics.GetOrAddConsumer("kafkaCaches");   // one per AddKafka section, never polled yet
 
 		var verdict = KafkaCachesHealthEvaluator.Evaluate(consumer, new KafkaCachesHealthOptions());
 
@@ -100,7 +100,7 @@ public class HealthAndMetrics {
 		#region health-report
 		var health = provider.GetRequiredService<HealthCheckService>();
 
-		var noConsumers = await health.CheckHealthAsync();      // before AddKafkaCaches started anything: nothing to judge
+		var noConsumers = await health.CheckHealthAsync();      // before AddKafka started anything: nothing to judge
 		provider.GetRequiredService<KafkaCachesStatistics>().GetOrAddConsumer("kafkaCaches");
 		var stalled = await health.CheckHealthAsync();
 

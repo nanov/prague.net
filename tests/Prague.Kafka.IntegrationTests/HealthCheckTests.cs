@@ -36,13 +36,13 @@ public class HealthCheckTests {
 		services.AddLogging();
 
 		// Apply global options (statistics etc.) before registering caches so the
-		// Configure<> call merges with whatever AddKafkaCaches also registers.
+		// Configure<> call merges with whatever AddKafka also registers.
 		if (globalOpts is not null)
 			services.Configure<KafkaCachesGlobalOptions>(globalOpts);
 
-		services.AddKafkaCaches(ConfigSection, b => {
+		services.AddPragueCaches(caches => caches.AddKafka(ConfigSection, b => {
 			b.AddCache<ProductCache, int, Product>(topicName);
-		});
+		}));
 
 		services.AddHealthChecks()
 			.AddPragueKafkaLiveness()
@@ -84,7 +84,7 @@ public class HealthCheckTests {
 			bootstrapServers,
 			topic,
 			g => {
-				g.StatisticsEnabled = true;
+				g.KafkaStatisticsEnabled = true;
 				g.StatisticsIntervalSeconds = 2;
 			});
 
@@ -134,7 +134,7 @@ public class HealthCheckTests {
 				bootstrapServers,
 				topic,
 				g => {
-					g.StatisticsEnabled = true;
+					g.KafkaStatisticsEnabled = true;
 					g.StatisticsIntervalSeconds = 2;
 				});
 

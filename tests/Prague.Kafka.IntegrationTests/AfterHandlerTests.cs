@@ -190,9 +190,9 @@ public class AfterHandlerTests {
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
 		services.AddSingleton<ICacheAfterHandler<int, FilterEntity>>(recording);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

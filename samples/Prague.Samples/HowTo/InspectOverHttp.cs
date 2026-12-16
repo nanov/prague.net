@@ -1,7 +1,7 @@
 // docs: every code block of www/docs/articles/how-to/inspect-over-http.md — mounting Prague.Api's endpoints,
 // what they return, and putting them behind authorization. The test runs the real endpoints in-process
 // (TestServer) over a registry built by hand: MapPragueEndpoints needs IDataCacheRegistry,
-// KafkaCachesStatistics and KafkaCachesGlobalOptions, all of which AddKafkaCaches registers in a real host.
+// KafkaCachesStatistics and KafkaCachesGlobalOptions, all of which AddKafka registers in a real host.
 namespace Prague.Samples.HowTo;
 
 using System.Net;
@@ -54,7 +54,7 @@ public class InspectOverHttp {
 
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
-		builder.Services.AddSingleton<IDataCacheRegistry>(registry);   // AddKafkaCaches registers these three for you
+		builder.Services.AddSingleton<IDataCacheRegistry>(registry);   // AddKafka registers these three for you
 		builder.Services.AddSingleton<KafkaCachesStatistics>();
 		builder.Services.AddOptions();
 		_app = builder.Build();

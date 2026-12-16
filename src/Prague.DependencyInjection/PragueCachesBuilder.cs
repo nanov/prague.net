@@ -2,12 +2,21 @@ namespace Prague.DependencyInjection;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Prague.Core;
 
 /// <summary>Adds caches to the registry that <c>AddPragueCaches</c> registers.</summary>
 public sealed class PragueCachesBuilder {
-	internal PragueCachesBuilder(IServiceCollection services) {
+	/// <summary>
+	///   Wraps <paramref name="services"/> and registers the <see cref="IDataCacheRegistry"/> singleton if it is not
+	///   registered yet, so packages that build on this one (Kafka) need no separate setup call.
+	/// </summary>
+	public PragueCachesBuilder(IServiceCollection services) {
+		ArgumentNullException.ThrowIfNull(services);
 		Services = services;
+		services.AddOptions();
+		services.TryAddSingleton<IDataCacheRegistry>(static sp => sp.GetRequiredService<IOptions<DataCacheRegistryBuilder>>()
+			.Value.Build(sp.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics, sp));
 	}
 
 	public IServiceCollection Services { get; }

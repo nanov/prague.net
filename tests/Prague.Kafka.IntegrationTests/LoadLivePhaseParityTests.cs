@@ -209,7 +209,7 @@ public class LoadLivePhaseParityTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			var handler = b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
 			switch (supersede) {
 				case Supersede.KeyFilterDelete:
@@ -228,7 +228,7 @@ public class LoadLivePhaseParityTests {
 				default:
 					break;
 			}
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

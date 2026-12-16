@@ -113,9 +113,9 @@ public class EnrichmentTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<HeaderEnrichEntityCache, int, HeaderEnrichEntity>(_topic);
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);
