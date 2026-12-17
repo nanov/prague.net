@@ -65,11 +65,8 @@ public interface IResolverExecutor {
 	void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver;
 }
 
-/// <summary>Marker interface for resolver chains in forward (flipped) order.</summary>
-public interface IFlippedResolvers { }
-
 [StructLayout(LayoutKind.Sequential)]
-public struct Resolvers<TResolver> : IResolvers, IFlippedResolvers
+public struct Resolvers<TResolver> : IResolvers
 	where TResolver : struct, IJoinResolver {
 	private TResolver _resolver;
 
@@ -103,7 +100,7 @@ public struct Resolvers<TResolver> : IResolvers, IFlippedResolvers
 }
 
 [StructLayout(LayoutKind.Sequential)]
-public struct Resolvers<TPrev, TResolver> : IResolvers, IFlippedResolvers
+public struct Resolvers<TPrev, TResolver> : IResolvers
 	where TPrev: struct, IResolvers
 	where TResolver: struct, IJoinResolver {
 	private TPrev _prev;
@@ -263,10 +260,6 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 		_chainedResolvers.Execute(ref p);
 		if (!p.DidSort && (_skip > 0 || _take < int.MaxValue))
 			_results.Crop(_skip, _take);
-	}
-
-	/// <summary>Finalize results — placeholder for post-execute work; currently a no-op.</summary>
-	public void FinalizeResults() {
 	}
 
 	// ── Bounded top-K path ───────────────────────────────────────────────────────

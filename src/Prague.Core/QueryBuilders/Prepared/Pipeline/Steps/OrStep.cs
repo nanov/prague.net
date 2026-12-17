@@ -142,11 +142,6 @@ internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, T
 	/// <summary>True when the Or must still probe the rows its own seed walked: a branch has more than one active leaf, so the seeded union (first leaves) is a superset.</summary>
 	internal static bool ProbeAfterSeed(in StepBinding binding) => (binding.Int1 & FlagNeedsProbe) != 0;
 
-	/// <summary>The active branch mask, for the last-bind record.</summary>
-	internal static int ActiveMask(in StepBinding binding) => binding.Int0;
-
-	internal static bool IsFirst(in StepBinding binding) => (binding.Int1 & FlagFirst) != 0;
-
 	// ── Signal / seed ────────────────────────────────────────────────────────────────────────────────
 
 	// The sum of the active branches' first-leaf signals — an upper bound on the union. An Or-first

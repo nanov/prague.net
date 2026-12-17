@@ -36,26 +36,6 @@ public class QuickLookupCacheTests {
 	}
 
 	[Test]
-	public void GetOrAddRef_RepeatedCalls_ReturnReferenceEqualValuesAndStableRef() {
-		var cache = new QuickLookupCache<string, object>();
-		var instance = new object();
-
-		ref readonly var first = ref cache.GetOrAddRef("k", (_, state) => state, instance);
-		var firstSnapshot = first;
-		ref readonly var second = ref cache.GetOrAddRef("k", (_, _) => new object(), default(byte));
-		var secondSnapshot = second;
-
-		Assert.That(firstSnapshot, Is.SameAs(instance));
-		Assert.That(secondSnapshot, Is.SameAs(instance));
-
-		// The frozen dictionary backing store is stable across reads (no mutation between the calls),
-		// so the ref returned by GetValueRefOrNullRef must point to the same slot.
-		ref readonly var slotA = ref cache.Snapshot.GetValueRefOrNullRef("k");
-		ref readonly var slotB = ref cache.Snapshot.GetValueRefOrNullRef("k");
-		Assert.That(Unsafe.AreSame(in slotA, in slotB), Is.True);
-	}
-
-	[Test]
 	public async Task GetOrAdd_ConcurrentSameKey_AllCallersReceiveSameInstance() {
 		const int n = 32;
 		var cache = new QuickLookupCache<string, object>();

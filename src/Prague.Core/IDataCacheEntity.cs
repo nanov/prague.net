@@ -8,9 +8,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 
-public interface IDataCacheEntity {
-}
-
 public interface ICacheClonable<out T> : IInternalClonable<T> {
 	T Clone();
 
@@ -18,12 +15,6 @@ public interface ICacheClonable<out T> : IInternalClonable<T> {
 	T IInternalClonable<T>.CloneInternal() {
 		return Clone();
 	}
-}
-
-public interface ICacheEqualityComparer<in T> {
-	bool Equals(T x, T y);
-
-	int GetHashCode(T obj);
 }
 
 public interface ICacheEquatable<in T> {
@@ -137,10 +128,6 @@ public interface IDataCacheRegistry {
 public interface IInternalClonable<out T> {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal T CloneInternal();
-}
-
-public interface IJoinQueryResultDisposer {
-	void Dispose();
 }
 
 public interface IMapper<in TIn, out TOut> {
@@ -387,12 +374,6 @@ public readonly record struct QueryableFieldInfo(
 	string TypeDisplayName,
 	bool IsIndexed,
 	QueryOperations SupportedOperations);
-
-// From EmptyDisposer.cs
-public struct EmptyDisposer : IJoinQueryResultDisposer {
-	public void Dispose() {
-	}
-}
 
 public interface IJoinedKeyedResultContainerInitializer<in TForeignKey> {
 	void Init(TForeignKey key, int maxCount);

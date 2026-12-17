@@ -90,7 +90,6 @@ internal struct ValueSet<T, TKeyComparer> : IDisposable
 			Initialize(capacity);
 	}
 
-
 	public int Count { get; private set; }
 
 	// Slots ever handed out (removals leave holes, so this is the set's high-water mark, not its
@@ -99,27 +98,6 @@ internal struct ValueSet<T, TKeyComparer> : IDisposable
 	internal int HighWaterMark => _lastIndex;
 
 	private readonly TKeyComparer _comparer;
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public ref T GetSingle() {
-		Debug.Assert(Count == 1);
-		var valuesArr = _valuesArray;
-		var metasArr = _slotMetasArray;
-		ref var metaStart = ref metasArr is null
-			? ref Unsafe.AsRef(in _inlineSlotMetas.Value)
-			: ref MemoryMarshal.GetArrayDataReference(metasArr);
-		ref var valueStart = ref valuesArr is null
-			? ref Unsafe.AsRef(in _inlineValues.Value)
-			: ref MemoryMarshal.GetArrayDataReference(valuesArr);
-
-		var lastIndex = _lastIndex;
-		for (var i = 0; i < lastIndex; i++) {
-			if (Unsafe.Add(ref metaStart, i).HashCode >= 0)
-				return ref Unsafe.Add(ref valueStart, i);
-		}
-
-		return ref Unsafe.Add(ref valueStart, 0); // unreachable
-	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Dispose() {
@@ -1207,7 +1185,6 @@ internal struct ValueSet<T, TKeyComparer> : IDisposable
 		}
 	}
 
-
 	private void IntersectWithEnumerable<TOther, TInto>(TInto into, IEnumerable<TOther> other)
 		where TInto : struct, IInto<TOther, T> {
 		var originalLastIndex = _lastIndex;
@@ -1522,7 +1499,6 @@ internal struct ValueSet<T, TKeyComparer> : IDisposable
 		[UnscopedRef]
 		public ValueSet<T, TKeyComparer>.IncrementalIntersecter CreateChild(Span<int> helperBuffer)
 			=> new ValueSet<T, TKeyComparer>.IncrementalIntersecter(ref _self, helperBuffer);
-
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public void IntersectWith(T prop) {

@@ -35,7 +35,6 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 	public TValue[] ValuesArray { get; private set; }
 	public readonly Span<TValue> ValuesMutable => _values.Span.Slice(0, Count);
 
-
 	public ValueDictionary(bool shouldPool, int expectedCount, TKeyComparer comparer = default) {
 		var powerOf2Capacity = GetPowerOf2Capacity(expectedCount);
 		_capacityMask = powerOf2Capacity - 1;
@@ -256,10 +255,6 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 				slot = (slot + 1) & capacityMask;
 			Unsafe.Add(ref metaRef, slot) = i;
 		}
-	}
-
-	internal void TrimCount(int newCount) {
-		if (newCount < Count) Count = newCount;
 	}
 
 	internal void Crop(int skip, int take) {

@@ -17,19 +17,19 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | todo | |
 | C6 | Codegen: 9 uncalled private generator methods | ok | 9 methods + 3 helpers they orphaned (`GeneratePredicateBuilder`, `GetSortFieldType`, pre-dead `GetConstructorArgumentValue`); 330 lines; 462 generated files byte-identical |
 | C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | todo | public surface: check |
-| C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | todo | check |
+| C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | ok | 4 internal members, 0 callers |
 | C9 | `Internal/AliceInChains.cs` | ok | comment-only file, 0 refs |
-| C10 | `Indexing.GetKeysForSources` + `TryGetValuesWithSource` | todo | check |
-| C11 | Unreferenced internal helpers (ValueSet, ValueDictionary, QueryResults, OrStep, ResolverChain) | todo | |
-| C12 | Dead markers in `IDataCacheEntity.cs` + `QueryDiscriminatorPOC.cs` | todo | |
-| C13 | Unused cloners in `Utils/Cloners.cs` | todo | |
-| C14 | `QuickLookupCache.GetOrAddRef` / `Snapshot` | todo | |
-| C15 | `Internal/Extensions.TryGetFirstBytes` + NET9 `#if` | todo | |
+| C10 | `Indexing.GetKeysForSources` + `TryGetValuesWithSource` | ok | 2 internal members, 0 callers |
+| C11 | Unreferenced internal helpers (ValueSet, ValueDictionary, QueryResults, OrStep, ResolverChain) | ok | GetSingle, TrimCount, UnsafeGetRef, DisposeInPlace, OrStep.ActiveMask/IsFirst, FinalizeResults, IFlippedResolvers (dropped from 2 base lists); FlagFirst stays, still written/read |
+| C12 | Dead markers in `IDataCacheEntity.cs` + `QueryDiscriminatorPOC.cs` | ok | 4 public types + QueryDiscriminatorPOC.cs; undocumented |
+| C13 | Unused cloners in `Utils/Cloners.cs` | ok | 5 cloners |
+| C14 | `QuickLookupCache.GetOrAddRef` / `Snapshot` | ok | `GetOrAddRef` + its test deleted; `Snapshot` KEPT: observation hook of 4 concurrency tests |
+| C15 | `Internal/Extensions.TryGetFirstBytes` + NET9 `#if` | ok | class + NET9 #if + unused usings |
 | C16 | `SharedMemoryStreamPool` + `RecyclableMemoryStream` package | todo | public |
-| C17 | `SortedNoResolver` | todo | |
-| C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | todo | |
+| C17 | `SortedNoResolver` | ok |  |
+| C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | ok | 3 loggers with attributes |
 | C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | todo | public |
-| C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | todo | |
+| C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | ok | field + trait struct |
 | C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | todo | |
 
 ## Prose

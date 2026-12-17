@@ -747,10 +747,6 @@ internal class KafkaCacheConsumer : IDisposable {
 
 internal static partial class KafkaCacheConsumerLog {
 
-	[LoggerMessage(Level = LogLevel.Warning,
-		Message = "[Prague] Key ring buffer for {CacheName} calculated size {CalculatedSize} exceeds max {MaxSize}, large keys will fall back to heap allocation")]
-	public static partial void KeyRingBufferExceedsMax(this ILogger logger, string cacheName, int calculatedSize, int maxSize);
-
 	[LoggerMessage(Level = LogLevel.Error,
 		Message = "[Prague] Error applying a live message to {CacheName}")]
 	public static partial void LiveApplyError(this ILogger logger, Exception exception, string cacheName);
@@ -796,10 +792,6 @@ internal static partial class KafkaCacheConsumerLog {
 		Message = "[Prague] {Service} failed; stopping the host")]
 	public static partial void BackgroundServiceFailed(this ILogger logger, Exception exception, string service);
 
-	[LoggerMessage(Level = LogLevel.Critical,
-		Message = "[Prague] {Handler} channel consumption error")]
-	public static partial void ChannelConsumptionError(this ILogger logger, Exception exception, string handler);
-
 	// KafkaCacheConsumer logs
 
 	[LoggerMessage(Level = LogLevel.Information,
@@ -823,10 +815,6 @@ internal static partial class KafkaCacheConsumerLog {
 	[LoggerMessage(Level = LogLevel.Critical,
 		Message = "Fatal error occured in Kafka Caches Consumer")]
 	public static partial void FatalKafkaError(this ILogger logger, Exception exception);
-
-	[LoggerMessage(Level = LogLevel.Warning,
-		Message = "[Prague] Error deserializing to bytes {Topic} - {Offset}")]
-	public static partial void DeserializationError(this ILogger logger, Exception exception, string topic, long offset);
 
 	[LoggerMessage(Level = LogLevel.Critical,
 		Message = "[Prague] App-fatal Kafka error: {Code}")]

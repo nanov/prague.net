@@ -23,7 +23,6 @@ public readonly struct RangeValue<TIndexKey> where TIndexKey : IComparable<TInde
 	public void Deconstruct(out RangeValueType t, out TIndexKey v) => (t, v) = (Type, Value);
 }
 
-
 public interface IJoinResolver {
 	static abstract bool IsSorter { get; }
 	bool Inner { get; }
@@ -76,7 +75,6 @@ public interface IJoinResolver {
 	internal void UnsafeSortResults<TKey, TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
 		where TFullResult: struct, IJoinResult
 		where TKey : notnull, IEquatable<TKey> => throw new InvalidOperationException("Join resolver is not sortable");
-
 
 	/// <summary>
 	/// Whether this resolver supports narrow-only inner execution
@@ -220,8 +218,6 @@ public interface IJoinResolver {
 public interface IJoinResolver<TLeftKey, TLeftValue> : IJoinResolver
 	where TLeftKey : notnull, IEquatable<TLeftKey> {
 
-
-
 }
 
 /// <summary>
@@ -315,7 +311,6 @@ public interface IUnsafeValueAccessor<TLeftKey> : IUnsafeValueAccessor
 	ref TRightValue GetValueRefOrAddDefault<TRightValue>(TLeftKey key, out bool exists);
 }
 
-
 internal static class JoinedKeyPair {
 	public static JoinedKeyPair<TJoinedKey, TKey> Create<TJoinedKey, TKey>(TJoinedKey joinedKey, TKey key)
 		where TJoinedKey : notnull where TKey : notnull =>
@@ -351,18 +346,6 @@ internal struct JoinedKeyPair<TJoinedKey, TKey> : IEquatable<JoinedKeyPair<TJoin
 	public static IntoTrait Into = new();
 
 	public static IntoTrait IntoKeyed(TJoinedKey key) => new(key);
-
-	public static IntoJoinKeyTrait IntoJoinKey = new ();
-
-	public struct IntoJoinKeyTrait : IInto<JoinedKeyPair<TJoinedKey, TKey>, TJoinedKey> {
-
-		public IntoJoinKeyTrait() {
-		}
-
-		public TJoinedKey Into(JoinedKeyPair<TJoinedKey, TKey> i) => i.JoinedKey;
-
-		public JoinedKeyPair<TJoinedKey, TKey> From(TJoinedKey into) => throw new InvalidOperationException();
-	}
 
 	public struct IntoTrait : IInto<TKey, JoinedKeyPair<TJoinedKey, TKey>> {
 		private readonly TJoinedKey _key = default!;

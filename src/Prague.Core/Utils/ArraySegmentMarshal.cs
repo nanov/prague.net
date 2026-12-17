@@ -84,7 +84,6 @@ internal static class QueryResultMarshal {
 			Unsafe.Add(ref destStart, i) = Unsafe.Add(ref sourceStart, i).Clone();
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 	private static void CloneInPlaceValueType<T, TCloner>(Span<T> source, TCloner cloner) where TCloner : ICloner<T> {
 		var count = (nuint)source.Length;
@@ -161,13 +160,6 @@ internal static class QueryResultMarshal {
 			ref var s = ref Unsafe.Add(ref sourceStart, i);
 			if (s is not null) cloner.Clone(ref s);// Unsafe.Add(ref destStart, i) = s.Clone();
 		}
-	}
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void DisposeInPlace<T>(Span<T> source) where T : IDisposable {
-		if (typeof(T).IsValueType)
-			DisposeInPlaceValueType(source);
-		else
-			DisposeInPlaceRefType(source);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]

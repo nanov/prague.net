@@ -74,7 +74,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		target.IntersectWith(JoinedKeyPair.Create<TJoinedKey, TKey>(value));
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValue(TIndexKey key, ref ValueSet<TKey, DefaultKeyComparer<TKey>> target, bool add) {
 		if (!TryGetValue(key, out var value)) {
@@ -181,7 +180,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal virtual void IntersectValues<TOtherKey>(ReadOnlySpan<TOtherKey> values, Func<TOtherKey, TIndexKey> keySelector,
 		ref ValueSet<JoinedKeyPair<TOtherKey, TIndexKey>, DefaultKeyComparer<JoinedKeyPair<TOtherKey, TIndexKey>>> target,
@@ -273,7 +271,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValues(ReadOnlySpan<TIndexKey> keys, ref ValueSet<JoinedKeyPair<TIndexKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TIndexKey, TKey>>> target,
 		bool add) {
@@ -341,7 +338,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValue(TIndexKey key, ref ValueSet<TKey, DefaultKeyComparer<TKey>>.IncrementalIntersecter intersecter) {
 		if (!TryGetValue(key, out var value)) {
@@ -363,7 +359,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 
 		intersecter.RetainOnly(value);
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValues<TJoinKey>(ReadOnlySpan<TIndexKey> keys,
@@ -488,7 +483,6 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		}
 	}
 
-
 	/// <summary>
 	///   Checks if the index contains a value for the given key.
 	/// </summary>
@@ -505,7 +499,6 @@ public sealed class CachePrimaryKeyIndex<TKey, TValue> : CacheKeyValueIndex<TKey
 		_cache = cache;
 	}
 
-
 	public override bool TryGetValue(TKey key, [MaybeNullWhen(false)] out TKey value) {
 		// For primary key index, if the key exists in cache, return the key itself
 		if (_cache.TryGet(key, out _)) {
@@ -517,8 +510,6 @@ public sealed class CachePrimaryKeyIndex<TKey, TValue> : CacheKeyValueIndex<TKey
 		return false;
 	}
 }
-
-
 
 public sealed class CacheRangeIndex<TKey, TValue, TIndexKey> : ICacheIndex<TKey, TValue>, ICountableCacheIndex
 	where TIndexKey : IComparable<TIndexKey>
@@ -847,7 +838,6 @@ public sealed class LastUpdatedIndex<TKey> where TKey : IEquatable<TKey> {
 				return;
 		}
 	}
-
 
 	public void Update(TKey key, long timestampMs) {
 		Update(key, timestampMs, timestampMs);
@@ -1377,8 +1367,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 			: _cache.TryGetValues(ref container, ref keys, predicate);
 	}
 
-
-
 	internal int TryGetJoined<TForeignKey, TContainer>(ref TContainer container,
 		ref ValueSet<JoinedKeyPair<TForeignKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TForeignKey, TKey>>> keys, Predicate<TValue>? predicate = null)
 		where TForeignKey : notnull
@@ -1410,19 +1398,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 			_cache.GetValuesInit(ref container);
 		else
 			_cache.GetValuesInit(ref container, predicate);
-	}
-
-	internal int TryGetMapWhere<TMapped, TMapper, TContainer>(ref TContainer container,
-		ref ValueSet<TKey, DefaultKeyComparer<TKey>> keys, TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IJoinedResultContainer<TKey, TMapped>, allows ref struct {
-		return _cache.TryGetValuesMapWhere<TMapped, TMapper, TContainer>(ref container, ref keys, mapper);
-	}
-
-	internal void EnumerateAllValuesInitMapWhere<TMapped, TMapper, TContainer>(ref TContainer container, TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IResultContainerInitializer<TKey, TMapped>, allows ref struct {
-		_cache.GetValuesInitMapWhere<TMapped, TMapper, TContainer>(ref container, mapper);
 	}
 
 	internal void EnumerateAllValues<TContainer>(ref TContainer container, Predicate<TValue>? predicate)
@@ -1693,7 +1668,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 		_indeces[len] = index;
 		return index;
 	}
-
 
 	public LastUpdatedIndexAdapter<TKey, TValue, TGroupKey> CacheLastUpdatedIndex<TGroupKey>(
 		LastUpdatedIndex<TGroupKey> index,
