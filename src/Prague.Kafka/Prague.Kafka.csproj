@@ -33,7 +33,6 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.Options" Version="$(MicrosoftRuntimeVersion)"/>
-    <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1"/>
     <PackageReference Include="OpenTelemetry.Api" Version="$(OpenTelemetryVersion)" />
   </ItemGroup>
 

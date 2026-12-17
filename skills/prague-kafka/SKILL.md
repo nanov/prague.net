@@ -126,7 +126,6 @@ Query and handler logic needs no broker; Kafka paths need Testcontainers with on
 | `[v:env]` in `BootstrapServers` or `ClientSettings` | a plain value; placeholders expand in topic templates only |
 | relying on registration order to run after the load | `await registry.LoadingCompletion.WaitAsync(stoppingToken)` first in `ExecuteAsync` |
 | waiting for the load in a hosted service's `StartAsync` | wait in `ExecuteAsync`; `StartAsync` must return |
-| deriving from `KafkaCachesBackgroundService` (obsolete) | a `BackgroundService` that waits in `ExecuteAsync`, as above |
 | expecting the local cache to see `producer.Produce(...)` | `AddOrUpdateAndProduce` / `RemoveAndProduce` |
 | `ticket.State = x; tickets.AddOrUpdateAndProduce(ticket);` on a resident row | `var next = ticket.Clone(); next.State = x; tickets.AddOrUpdateAndProduce(next);` |
 | a shared `group.id` across instances | leave the default, or one id per instance |

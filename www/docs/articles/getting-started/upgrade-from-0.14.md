@@ -94,6 +94,7 @@ Message counts, broker metrics and fetch-queue state are no longer in the body. 
 
 ## Other removals
 
+- `KafkaCachesBackgroundService` (obsolete in 0.14) is removed. Derive from `BackgroundService` and start `ExecuteAsync` with `await registry.LoadingCompletion.WaitAsync(stoppingToken);`, as in [Host with DI](../how-to/host-with-di.md).
 - `[DataCacheJsonSerializables]` is removed; the generator never read it. Delete the attribute.
 - `[DataCacheStringIntern]` on a non-string property is now reported as CACHE054; 0.14 reported it as CACHE052, which also named an unrelated error.
 - New warning CACHE055: MessagePack's source generator ignores a `[DataCacheStringIntern(false)]` opt-out. See [Generator Diagnostics](../reference/diagnostics.md).

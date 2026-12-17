@@ -359,7 +359,6 @@ global indices between the registered caches.
   Elsewhere: await host.DataCachesLoadCompletion();
   A job that reads loaded caches: a BackgroundService whose ExecuteAsync opens with
     await registry.LoadingCompletion.WaitAsync(stoppingToken);   // never wait in StartAsync: deadlocks the host
-  KafkaCachesBackgroundService is [Obsolete]: use the BackgroundService form above.
 Facts:
   * Any partition count; the load ends when every partition reaches its EOF. Per-key order needs every
     write for a key on one partition (default keyed partitioner). Adding partitions to a live topic is
@@ -417,7 +416,6 @@ are the floor under slot sizing and are expected to be false / 0.
   `q => q.Between(a, b)` / `q.Eq(x)` / `q.Gt(a).Or.Lt(b)`  → `q => q.Gte(a).Lt(b)`; disjunction via .Or(...)
   `.Map(...)` on the builder before Execute                → execute first, then `results.Map(...)`
   `results.Items`                                          → QueryResults IS the list: Count / indexer / AsSpan()
-  deriving from KafkaCachesBackgroundService (obsolete)    → BackgroundService + `await registry.LoadingCompletion.WaitAsync(stoppingToken)`
   `cache.Cache.TryGetValues(...)`                          → `cache.Cache.TryGet(keys, span)` / `TryGet(keys)`
   `.SortByPriority()`                                      → `.Sort(OrderCache.ByPriorityComparer)` or SortBounded
   `OrderCache.Topic` (static)                              → `OrderCache.TopicNameTemplate`; `orders.Topic` = resolved name

@@ -14,7 +14,7 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C2 | `JoinQueryBuilders.cs:38–369` commented-out builders | ok | comment-only; 336 lines |
 | C3 | `ResolverChain.cs:706–858` commented-out inner processors | ok | comment-only; 157 lines |
 | C4 | `CacheQueryBuilder.Or.Extensions.cs:96`, `Statistics.cs:57` commented code | ok | comment-only; 11 lines |
-| C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | todo | |
+| C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | ok | class, its log, 6 tests pinning it; docs + upgrade-page line |
 | C6 | Codegen: 9 uncalled private generator methods | ok | 9 methods + 3 helpers they orphaned (`GeneratePredicateBuilder`, `GetSortFieldType`, pre-dead `GetConstructorArgumentValue`); 330 lines; 462 generated files byte-identical |
 | C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | todo | public surface: check |
 | C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | ok | 4 internal members, 0 callers |
@@ -25,10 +25,10 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C13 | Unused cloners in `Utils/Cloners.cs` | ok | 5 cloners |
 | C14 | `QuickLookupCache.GetOrAddRef` / `Snapshot` | ok | `GetOrAddRef` + its test deleted; `Snapshot` KEPT: observation hook of 4 concurrency tests |
 | C15 | `Internal/Extensions.TryGetFirstBytes` + NET9 `#if` | ok | class + NET9 #if + unused usings |
-| C16 | `SharedMemoryStreamPool` + `RecyclableMemoryStream` package | todo | public |
+| C16 | `SharedMemoryStreamPool` + `RecyclableMemoryStream` package | ok | class + `Microsoft.IO.RecyclableMemoryStream` package |
 | C17 | `SortedNoResolver` | ok |  |
 | C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | ok | 3 loggers with attributes |
-| C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | todo | public |
+| C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | keep | deliberate public API: producer side of the numeric header filters (`context/kafka-serde.md`: do not delete) |
 | C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | ok | field + trait struct |
 | C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | todo | |
 
