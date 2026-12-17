@@ -52,11 +52,11 @@ public partial class CacheGenerator : IIncrementalGenerator {
 		context.RegisterSourceOutput(compilationAndNamespace,
 			static (spc, source) => ExecuteJsonContextGeneration(source.Left.Left, source.Left.Right!, source.Right, spc));
 
-		// Derived indexes: what this project's Prepare()…BuildFrozen() chains use (CacheGenerator.DerivedIndexes.cs).
+		// Derived indexes: every WithX call this project makes (CacheGenerator.DerivedIndexes.cs).
 		var indexUses = context.SyntaxProvider
 			.CreateSyntaxProvider(
-				static (s, _) => IsBuildFrozenCall(s),
-				static (ctx, ct) => GetIndexUses(ctx, ct))
+				static (s, _) => IsWithCall(s),
+				static (ctx, ct) => GetIndexUse(ctx, ct))
 			.SelectMany(static (uses, _) => uses);
 
 		context.RegisterSourceOutput(compilationAndClasses.Combine(indexUses.Collect()),

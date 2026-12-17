@@ -3,6 +3,7 @@ namespace Prague.Codegen;
 using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 /// <summary>
@@ -131,57 +132,181 @@ public partial class CacheGenerator {
 			keyTypeName, documentTypeName, collectionOverloads, $"{cacheClassName}DerivedPreparedQueryExtensions");
 	}
 
-	// ---- 2. every project: find the chains -----------------------------------------------------------------------
+	// ---- 2. every project: find every WithX call ------------------------------------------------------------------
 
-	private static bool IsBuildFrozenCall(SyntaxNode node)
-		=> node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "BuildFrozen" } };
+	private const int SiteExact = 0;   // Cache is the cache class's full name
+	private const int SiteByName = 1;  // Cache is the name as written; Scope holds what C# lookup would search
+	private const int SiteUnknown = 2; // the receiver could not be traced to a cache
+	private const string DerivedExtensionsSuffix = "DerivedPreparedQueryExtensions";
+	private static readonly HashSet<string> BranchMethods = new(StringComparer.Ordinal) { "Or", "If", "IfElse", "Match", "Case", "Default" };
+
+	private static bool IsWithCall(SyntaxNode node)
+		=> node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
+			&& name.Length > 4 && name.StartsWith("With", StringComparison.Ordinal) && char.IsUpper(name[4]);
 
 	/// <summary>
-	///   The uses of one <c>…Prepare()…BuildFrozen()</c> chain: (cache type name, resolved, member, use). A cache
-	///   generated in this same run does not bind yet, so its receiver is an error type and only its name is kept;
-	///   <see cref="ExecuteDerivedIndexes" /> matches it against the caches this run generates.
+	///   One <c>WithX</c> call, wherever it is: in a chain, through a local, in a helper, in an <c>Or</c> / <c>If</c> /
+	///   <c>Match</c> branch. A call on a cache from another assembly binds, and the extension class that holds the
+	///   method names the cache. A call on a cache this run generates cannot bind (the generator cannot see its own
+	///   output), so the receiver is traced back to a type written in source and its name is kept with the scope C#
+	///   would look it up in; <see cref="ExecuteDerivedIndexes" /> resolves it against the caches this run generates.
 	/// </summary>
-	private static ImmutableArray<(string CacheType, bool Resolved, string Member, int Use)> GetIndexUses(
+	private static ImmutableArray<(string Cache, int Kind, string Member, int Use, string Scope, Location? Location)> GetIndexUse(
 		GeneratorSyntaxContext context, CancellationToken ct) {
-		var build = (InvocationExpressionSyntax)context.Node;
-		ExpressionSyntax? root = null;
-		var expression = ((MemberAccessExpressionSyntax)build.Expression).Expression;
-		while (expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }) {
-			if (access.Name.Identifier.ValueText == "Prepare") {
-				root = access.Expression;
-				break;
-			}
-			expression = access.Expression;
-		}
-		if (root is null)
-			return ImmutableArray<(string, bool, string, int)>.Empty;
+		var call = (InvocationExpressionSyntax)context.Node;
+		var access = (MemberAccessExpressionSyntax)call.Expression;
+		var member = access.Name.Identifier.ValueText.Substring(4);
+		var model = context.SemanticModel;
 
-		var type = context.SemanticModel.GetTypeInfo(root, ct).Type;
-		if (type is null)
-			return ImmutableArray<(string, bool, string, int)>.Empty;
-		var resolved = type.TypeKind != TypeKind.Error;
-		var cacheType = resolved ? type.ToDisplayString() : type.Name;
-
-		var uses = ImmutableArray.CreateBuilder<(string, bool, string, int)>();
-		foreach (var call in build.DescendantNodes().OfType<InvocationExpressionSyntax>()) {
-			if (call.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } || name.Length <= 4
-			    || !name.StartsWith("With", StringComparison.Ordinal) || !char.IsUpper(name[4]))
-				continue;
-			uses.Add((cacheType, resolved, name.Substring(4), ClassifyUse(context.SemanticModel, call, ct)));
+		var info = model.GetSymbolInfo(call, ct);
+		var method = info.Symbol as IMethodSymbol ?? info.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
+		if (method is not null) {
+			var host = method.ContainingType;
+			if (host is null || !host.Name.EndsWith(DerivedExtensionsSuffix, StringComparison.Ordinal))
+				return ImmutableArray<(string, int, string, int, string, Location?)>.Empty;
+			var cache = $"{host.ContainingNamespace.ToDisplayString()}.{host.Name.Substring(0, host.Name.Length - DerivedExtensionsSuffix.Length)}";
+			var use = method.ReturnType.ToDisplayString().Contains("Range") ? UseRange : UseEquality;
+			return ImmutableArray.Create((cache, SiteExact, member, use, "", (Location?)null));
 		}
-		return uses.ToImmutable();
+
+		var classified = ClassifyUse(call);
+		var found = TraceCache(model, access.Expression, ct, 0);
+		if (found is null)
+			return ImmutableArray.Create(("", SiteUnknown, member, classified, "", (Location?)access.Name.GetLocation()));
+		var (name, exact) = found.Value;
+		return ImmutableArray.Create(exact
+			? (name, SiteExact, member, classified, "", (Location?)null)
+			: (name, SiteByName, member, classified, LookupScope(model, call, name, ct), (Location?)access.Name.GetLocation()));
 	}
 
 	/// <summary>
-	///   Range or equality. A bound call says it by its narrower; an unbound one (a cache generated in this run) by
-	///   shape: two or more arguments are the optional-bounds form, and a lambda whose body calls a method on its
-	///   first parameter is a range builder (<c>rb =&gt; rb.Gte(1)</c>). Anything else is an equality use.
+	///   The cache a builder expression narrows: (full name, exact) or (name as written, not exact). An unresolved
+	///   type's name is trusted only where the type is written in source (a parameter, field, property or an
+	///   explicitly typed local): the result of an unresolved call is an error type too, with a meaningless name.
 	/// </summary>
-	private static int ClassifyUse(SemanticModel model, InvocationExpressionSyntax call, CancellationToken ct) {
-		var symbol = model.GetSymbolInfo(call, ct).Symbol as IMethodSymbol;
-		if (symbol is not null)
-			return symbol.ReturnType.ToDisplayString().Contains("Range") ? UseRange : UseEquality;
+	private static (string Name, bool Exact)? TraceCache(SemanticModel model, ExpressionSyntax expression, CancellationToken ct, int depth) {
+		if (depth > 32)
+			return null;
+		if (model.GetTypeInfo(expression, ct).Type is { TypeKind: not TypeKind.Error } bound && CacheFromType(bound) is { } fromType)
+			return fromType;
+		switch (expression) {
+			case ParenthesizedExpressionSyntax parenthesized:
+				return TraceCache(model, parenthesized.Expression, ct, depth + 1);
+			case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol called:
+				// A method that binds declares its return type in source (Tickets(), GetRequiredService<TicketCache>()).
+				return CacheFromType(called.ReturnType);
+			case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax step }:
+				// An unbound builder step: Prepare()'s receiver is the cache itself; any other keeps the builder's cache.
+				return TraceCache(model, step.Expression, ct, depth + 1);
+			case ObjectCreationExpressionSyntax creation:
+				return CacheFromType(model.GetTypeInfo(creation, ct).Type);
+			case IdentifierNameSyntax or MemberAccessExpressionSyntax:
+				return model.GetSymbolInfo(expression, ct).Symbol switch {
+					ILocalSymbol local => TraceLocal(model, local, ct, depth),
+					IParameterSymbol parameter => TraceParameter(model, parameter, ct, depth),
+					IFieldSymbol field => CacheFromType(field.Type),
+					IPropertySymbol property => CacheFromType(property.Type),
+					_ => null
+				};
+		}
+		return null;
+	}
 
+	/// <summary>An explicitly typed local names its cache; a <c>var</c> one is traced through its initializer.</summary>
+	private static (string Name, bool Exact)? TraceLocal(SemanticModel model, ILocalSymbol local, CancellationToken ct, int depth) {
+		foreach (var reference in local.DeclaringSyntaxReferences)
+			if (reference.GetSyntax(ct) is VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } declarator)
+				return declaration.Type.IsVar
+					? declarator.Initializer is { Value: var value } ? TraceCache(model, value, ct, depth + 1) : null
+					: CacheFromType(local.Type);
+		return null;
+	}
+
+	/// <summary>
+	///   A declared parameter names its cache. An implicitly typed lambda parameter (<c>b =&gt; b.WithX(..)</c>) is a
+	///   builder over the same cache as the <c>Or</c> / <c>If</c> / <c>Match</c> / <c>Case</c> it is passed to; a
+	///   join's filter lambda narrows the other cache and is not traced.
+	/// </summary>
+	private static (string Name, bool Exact)? TraceParameter(SemanticModel model, IParameterSymbol parameter, CancellationToken ct, int depth) {
+		foreach (var reference in parameter.DeclaringSyntaxReferences) {
+			if (reference.GetSyntax(ct) is not ParameterSyntax syntax)
+				continue;
+			if (syntax.Type is not null)
+				return CacheFromType(parameter.Type);
+			var lambda = syntax.Parent as LambdaExpressionSyntax ?? syntax.Parent?.Parent as LambdaExpressionSyntax;
+			if (lambda is { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax branch } } }
+			    && BranchMethods.Contains(branch.Name.Identifier.ValueText))
+				return TraceCache(model, branch.Expression, ct, depth + 1);
+		}
+		return null;
+	}
+
+	/// <summary>
+	///   A cache named by a type: a compiled cache class, a partial shell of one, or a type written in source that
+	///   does not resolve yet because this run generates it. Builder types carry their cache as a type argument
+	///   (<c>CacheQueryBuilderCombined&lt;PreparedQueryDiscriminator&lt;ShowCache&gt;, …&gt;</c>), so those are searched.
+	/// </summary>
+	private static (string Name, bool Exact)? CacheFromType(ITypeSymbol? type) {
+		if (type is null)
+			return null;
+		if (type.TypeKind == TypeKind.Error)
+			return type.Name.Length > 0 && SyntaxFacts.IsValidIdentifier(type.Name) ? (type.Name, false) : null;
+		if (type is not INamedTypeSymbol named)
+			return null;
+		if (DocumentTypeOf(named) is not null || (named.DeclaringSyntaxReferences.Length > 0 && named.Name.EndsWith("Cache", StringComparison.Ordinal)))
+			return (named.ToDisplayString(), true);
+		foreach (var argument in named.TypeArguments)
+			if (CacheFromType(argument) is { } inner)
+				return inner;
+		return null;
+	}
+
+	/// <summary>
+	///   Where C# would look a simple type name up from <paramref name="node" />: each enclosing namespace and its
+	///   parents, and the namespaces the file and the enclosing namespace declarations import, as "N.Space";
+	///   an alias of <paramref name="name" /> as "=Target". Global usings are added by
+	///   <see cref="ExecuteDerivedIndexes" />, which sees every file.
+	/// </summary>
+	private static string LookupScope(SemanticModel model, SyntaxNode node, string name, CancellationToken ct) {
+		var scope = new List<string>();
+		foreach (var container in node.Ancestors()) {
+			SyntaxList<UsingDirectiveSyntax> usings;
+			switch (container) {
+				case BaseNamespaceDeclarationSyntax ns:
+					var parts = ns.Name.ToString().Split('.');
+					for (var i = parts.Length; i > 0; i--)
+						scope.Add(string.Join(".", parts.Take(i)));
+					for (var parent = ns.Parent as BaseNamespaceDeclarationSyntax; parent is not null; parent = parent.Parent as BaseNamespaceDeclarationSyntax)
+						scope.Add(parent.Name.ToString());
+					usings = ns.Usings;
+					break;
+				case CompilationUnitSyntax unit:
+					usings = unit.Usings;
+					break;
+				default:
+					continue;
+			}
+			foreach (var directive in usings) {
+				if (directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) || directive.Name is null)
+					continue;
+				// A using inside a namespace is relative to it; the namespace exists, so let the model resolve it.
+				var target = model.GetSymbolInfo(directive.Name, ct).Symbol?.ToDisplayString()
+					?? directive.Name.ToString().Replace("global::", "");
+				if (directive.Alias is null)
+					scope.Add(target);
+				else if (directive.Alias.Name.Identifier.ValueText == name)
+					scope.Add("=" + target);
+			}
+		}
+		return string.Join("|", scope);
+	}
+
+	/// <summary>
+	///   Range or equality from the call's shape (it does not bind): two or more arguments are the optional-bounds
+	///   form, and a lambda whose body calls a method on its first parameter is a range builder (<c>rb =&gt; rb.Gte(1)</c>).
+	///   Anything else is an equality use.
+	/// </summary>
+	private static int ClassifyUse(InvocationExpressionSyntax call) {
 		var arguments = call.ArgumentList.Arguments;
 		if (arguments.Count >= 2)
 			return UseRange;
@@ -201,12 +326,20 @@ public partial class CacheGenerator {
 		return UseEquality;
 	}
 
+	private static readonly DiagnosticDescriptor UntracedWithCall = new(
+		"CACHE056",
+		"Derived index: cannot tell which cache this call narrows",
+		"'{0}' narrows a cache this project generates, but its builder could not be traced to a cache type written in source, so no index was recorded for it; building the query throws if no other query uses {1}. Name the builder's cache in a variable, parameter or field type.",
+		"CacheGenerator",
+		DiagnosticSeverity.Warning,
+		true);
+
 	// ---- 2 + 3. record the uses; in an executable, register the index sets ---------------------------------------
 
 	private static void ExecuteDerivedIndexes(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
-		ImmutableArray<(string CacheType, bool Resolved, string Member, int Use)> sites, SourceProductionContext context) {
-		// The derived caches this run generates, by simple and full name.
-		var own = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>();
+		ImmutableArray<(string Cache, int Kind, string Member, int Use, string Scope, Location? Location)> sites, SourceProductionContext context) {
+		// The derived caches this run generates, by full name.
+		var own = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>(StringComparer.Ordinal);
 		foreach (var type in types) {
 			if (compilation.GetSemanticModel(type.SyntaxTree).GetDeclaredSymbol(type) is not INamedTypeSymbol document)
 				continue;
@@ -215,9 +348,9 @@ public partial class CacheGenerator {
 				continue;
 			var cacheName = GetCacheClassNameFromAttribute(attribute) ?? $"{document.Name}Cache";
 			var fullName = $"{document.ContainingNamespace.ToDisplayString()}.{cacheName}";
-			own[cacheName] = (fullName, document);
 			own[fullName] = (fullName, document);
 		}
+		var globalUsings = own.Count == 0 ? new List<string>() : GlobalUsings(compilation);
 
 		// cache full name -> (document, member -> uses)
 		var uses = new Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)>();
@@ -229,10 +362,18 @@ public partial class CacheGenerator {
 			set.Add(use);
 		}
 
-		foreach (var (cacheType, resolved, member, use) in sites) {
-			var target = ResolveDerivedCache(compilation, own, cacheType, resolved);
-			if (target is { } t && IsDerivedMember(t.Document, member))
-				Add(t.FullName, t.Document, member, use);
+		foreach (var (cache, kind, member, use, scope, location) in sites) {
+			var target = kind switch {
+				SiteExact => ResolveExactCache(compilation, own, cache),
+				SiteByName => ResolveByScope(own, cache, scope, globalUsings),
+				_ => null
+			};
+			if (target is { } t) {
+				if (IsDerivedMember(t.Document, member))
+					Add(t.FullName, t.Document, member, use);
+			} else if (location is not null && own.Values.Any(o => IsDerivedMember(o.Document, member))) {
+				context.ReportDiagnostic(Diagnostic.Create(UntracedWithCall, location, "With" + member, member));
+			}
 		}
 
 		if (uses.Count > 0)
@@ -259,15 +400,51 @@ public partial class CacheGenerator {
 			context.AddSource("PragueDerivedIndexRegistrations.g.cs", EmitRegistrations(uses));
 	}
 
-	private static (string FullName, INamedTypeSymbol Document)? ResolveDerivedCache(Compilation compilation,
-		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string cacheType, bool resolved) {
+	private static (string FullName, INamedTypeSymbol Document)? ResolveExactCache(Compilation compilation,
+		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string cacheType) {
 		if (own.TryGetValue(cacheType, out var local))
-			return local; // generated in this run, or a hand-written partial shell of one
-		if (!resolved)
-			return null;
+			return local; // generated in this run (a hand-written partial shell of it binds by full name)
 		var symbol = compilation.GetTypeByMetadataName(cacheType);
 		var document = symbol is null ? null : DocumentTypeOf(symbol);
 		return document is not null && IsDeriveIndexes(document) ? (cacheType, document) : null;
+	}
+
+	/// <summary>
+	///   A cache name as written, resolved the way C# will once the cache class exists: an alias of the name first,
+	///   else the one generated cache of that name in a namespace the call site can see. None or more than one is
+	///   untraceable, which the compiler would reject too.
+	/// </summary>
+	private static (string FullName, INamedTypeSymbol Document)? ResolveByScope(
+		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string name, string scope, List<string> globalUsings) {
+		var namespaces = new HashSet<string>(globalUsings, StringComparer.Ordinal);
+		foreach (var entry in scope.Split('|')) {
+			if (entry.StartsWith("=", StringComparison.Ordinal))
+				return own.TryGetValue(entry.Substring(1), out var aliased) ? aliased : null;
+			if (entry.Length > 0)
+				namespaces.Add(entry);
+		}
+		(string, INamedTypeSymbol)? match = null;
+		foreach (var candidate in own.Values) {
+			var dot = candidate.FullName.LastIndexOf('.');
+			var candidateName = dot < 0 ? candidate.FullName : candidate.FullName.Substring(dot + 1);
+			var candidateNamespace = dot < 0 ? "" : candidate.FullName.Substring(0, dot);
+			if (candidateName != name || !(candidateNamespace.Length == 0 || namespaces.Contains(candidateNamespace)))
+				continue;
+			if (match is not null)
+				return null;
+			match = candidate;
+		}
+		return match;
+	}
+
+	private static List<string> GlobalUsings(Compilation compilation) {
+		var namespaces = new List<string>();
+		foreach (var tree in compilation.SyntaxTrees)
+		foreach (var directive in ((CompilationUnitSyntax)tree.GetRoot()).Usings)
+			if (directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is null
+			    && directive.Name is not null && !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
+				namespaces.Add(directive.Name.ToString().Replace("global::", ""));
+		return namespaces;
 	}
 
 	/// <summary>The <c>TValue</c> of a compiled cache class, from its <c>IDataCache&lt;TCache, TKey, TValue&gt;</c>.</summary>

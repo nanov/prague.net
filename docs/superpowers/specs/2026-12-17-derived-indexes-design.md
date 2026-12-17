@@ -18,15 +18,24 @@ the consumer's choice moves from the view into its queries.
 
 ## How it works
 
-1. **Every project records its usage.** The generator finds each query chain that starts at a cache's
-   `Prepare()` / `Prepare<TArgs>()` and ends in `BuildFrozen()`, and records every member the chain
-   narrows and how, as an assembly attribute the user never sees:
+1. **Every project records its usage.** The generator finds every `WithX` call, wherever it is (a chain,
+   a local, a helper method, an `Or` / `If` / `Match` branch), works out which cache it narrows, and records
+   the member and how, as an assembly attribute the user never sees:
 
    ```csharp
-   [assembly: PragueIndexUse(typeof(Common.Caches.ShowCache), "Status", IndexUse.Equality)]
+   [assembly: PragueIndexUse(typeof(Common.Caches.ShowCache), "Status", DerivedIndexUse.Equality)]
    ```
 
-   The project also gets the `WithX` overloads its chains call (below).
+   Which cache a call narrows:
+   - **A cache from another assembly:** the call binds to a compiled `WithX`, and the
+     `{Cache}DerivedPreparedQueryExtensions` class that holds it names the cache. Exact, any shape.
+   - **A cache generated in the same project:** the call does not bind (a generator cannot see its own
+     output). Its receiver is traced back to where the cache's type is written in source: a parameter,
+     field, property, typed local or method return type; through `var` locals, builder steps and branch
+     lambdas. That name is resolved the way C# will resolve it once the class exists: aliases, enclosing
+     namespaces, file, namespace and global usings, matched against the caches this run generates.
+   - **Untraceable** (a builder whose type is never written along the way): warning CACHE056 at the call.
+     No index is guessed.
 2. **The main project generates the indexes.** In an executable (`OutputType=Exe`, which test projects
    are too), the generator reads `PragueIndexUse` from every referenced assembly, transitive ones included,
    adds its own chains' uses, and emits per cache an index set: the index fields and one sealed method that
@@ -79,30 +88,29 @@ Per member, the uses decide the index:
 
 | Uses of the member | Index |
 |---|---|
-| any range use | range; an equality use as well adds a unique or many index beside it (MVP; see open questions) |
+| any range use | range; an equality use as well adds a unique or many index beside it |
 | equality only, member `[DataCacheUnique]` | unique |
 | equality only | many |
 | none | none |
 
 ## Step 1 scope
 
-- Frozen queries only: `Prepare()` / `Prepare<TArgs>()` chains ending in `BuildFrozen()`, written as one
-  expression. Equality, `In` and range narrowers, inside `Or` / `If` / `Match` branches too.
+- Prepared `WithX` calls in any shape: chains, locals, helper methods, `Or` / `If` / `Match` branches.
+  Equality, `In` and range narrowers.
 - Unique, many and range indexes.
-- Not yet: the eager `Query()`, `Build()` without `Freeze`, chains split across variables or helper methods,
-  joins, key-set and value indexes.
+- Not yet: the eager `Query()`, joins, key-set and value indexes.
 
 ## Later
 
 1. Joins: a detected `JoinWith{T}()` / `JoinMany` adds the many index on the foreign key it looks up.
 2. The eager `Query()` surface.
-3. Chains split across locals and helper methods.
-4. The index set as one array entry (see Write cost).
-5. praguec drops `[index]` from views.
+3. The index set as one array entry (see Write cost).
+4. praguec drops `[index]` from views.
 
 ## Open questions
 
-- A member used both ways gets both indexes in the MVP. A range index alone could serve equality as `[v, v]` with less memory; measure before switching.
+- A member used both ways gets both indexes: a unique or many index for equality, a range index for ranges.
+  (Decided: no single range index serving equality as `[v, v]`.)
 - Two executables in one compilation graph (a test project referencing the app) both register a set for
   the same cache: the registry has to merge them, deduplicated by member and kind, rather than let one win.
 - Whether `DeriveIndexes` becomes the default once the eager surface is covered.
@@ -112,10 +120,10 @@ Per member, the uses decide the index:
 Built: the attributes; `InMemoryDataCache` derived-index table (`TryAddDerivedIndex` / `GetDerivedIndex`, cold path)
 and the `DerivedIndexes<TCache>` registry; in the generator (`CacheGenerator.DerivedIndexes.cs`) the per-member
 lookup properties and `{Cache}DerivedPreparedQueryExtensions` (the existing prepared emitter, fed derived members),
-the chain finder, `[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing
+the `WithX` call finder with same-project name resolution and CACHE056, `[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing
 caches' generated output is byte-identical (462 files). Fixture: `tests/Prague.DerivedIndexes.{Caches,Queries,Tests}`
-— a cache library, a query-only library and the hosting test executable; 5 tests.
+— a cache library, a query-only library and the hosting test executable with its own derived cache; 8 tests.
 
-Not yet: the diagnostics above; derived indexes in the cache's statistics; `[DataCache<T>]` external caches;
+Not yet: an info diagnostic listing the derived indexes; a test for CACHE056; derived indexes in the cache's statistics; `[DataCache<T>]` external caches;
 nullable members; members compared by a foreign-key `JoinWith`; the eager surface; generator unit tests over
-single compilations (chain shapes, `Or` / `If` branches, a partial shell of the cache class).
+single compilations (aliases, nested namespaces, global usings, a partial shell of the cache class).

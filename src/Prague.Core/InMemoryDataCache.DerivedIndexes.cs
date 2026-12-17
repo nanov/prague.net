@@ -38,8 +38,8 @@ public sealed partial class InMemoryDataCache<TKey, TValue> {
 
 	private static InvalidOperationException MissingDerivedIndex(string member, DerivedIndexUse use, string cacheName)
 		=> new($"{cacheName} has no {use} index on {member}. Its indexes are generated in the executable from the "
-			+ "prepared queries it sees: write the query as one Prepare()...BuildFrozen() expression, in a project the "
-			+ "executable references, or declare the index with [DataCacheIndex].");
+			+ $"With{member} calls it sees at compile time: call it from a project the executable references, or declare "
+			+ "the index with [DataCacheIndex].");
 }
 
 /// <summary>

@@ -12,4 +12,13 @@ public static class BoxOfficeQueries {
 			.WithStatus(ShowStatus.OnSale)
 			.WithStarts(static (rb, a) => rb.Gte(a.From).Lt(a.To))
 			.BuildFrozen();
+
+	/// <summary>Split across a local, with the venue inside an Or branch: each WithX is found on its own.</summary>
+	public static FrozenQuery<NoArgs, Show> SoldOutOrAt(ShowCache shows, string venue) {
+		var builder = shows.Prepare();
+		return builder
+			.Or(b => b.WithStatus(ShowStatus.SoldOut),
+				b => b.WithVenue(venue))
+			.BuildFrozen();
+	}
 }
