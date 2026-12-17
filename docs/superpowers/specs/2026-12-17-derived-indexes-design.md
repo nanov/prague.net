@@ -70,19 +70,22 @@ write instead of one per index, cheaper than today for a cache with two or more 
 Existing attributes under `DeriveIndexes`:
 
 - `[DataCacheKey]`, `[DataCacheForeignKey]`, `[DataCacheSort]`, `[DataCacheGlobalLastUpdateIndex<T>]` stay:
-  they state facts, name a comparer, or tie several caches to one shared index.
+  they state facts, name a comparer, or tie several caches to one shared index. A direct-form foreign key
+  keeps declaring the relation and its join methods, but its index is derived like any other (see Joins).
 - `[DataCacheIndex]` is not needed. It is still honoured and adds to the derived set; its `InitialCapacity`
   hint cannot be derived and may return later as a hint attribute.
-- `[DataCacheHasValueIndex]` / `[DataCacheHasNotValueIndex]` become derivable from the parameterless
-  `WithX()` / `WithoutX()` forms, and `[DataCacheValueIndex]` / `[DataCacheNoValueIndex]` from a comparison
-  against a constant. Neither is in step 1.
+- `[DataCacheHasValueIndex]` / `[DataCacheHasNotValueIndex]` are derived from the parameterless `WithX()` /
+  `WithoutX()` of a nullable member. `[DataCacheValueIndex]` / `[DataCacheNoValueIndex]` (a comparison
+  against a constant) are not derived yet.
 
 ## The query surface
 
 Without `DeriveIndexes`, `WithX` exists only for an indexed member. With it, every member of a supported
-type (scalars, strings, enums, `DateTime`, their nullable forms) gets the prepared `WithX` overloads that
-exist today for indexed members: equality and `In` for every member, the range family for an orderable one.
-They are emitted in the project whose chains call them, as extensions on that cache's prepared builder.
+type (scalars, strings, enums, `DateTime`, their nullable forms) gets the `WithX` overloads that exist today
+for indexed members, prepared (`{Cache}DerivedPreparedQueryExtensions`) and eager
+(`{Cache}DerivedQueryExtensions`, which `Query()` and a join's filter callback bind to): equality and `In`
+for every member, the range family for an orderable one, `WithX()` / `WithoutX()` for a nullable one. They
+are emitted in the cache's project, by the existing emitters fed the derived members.
 
 Per member, the uses decide the index:
 
@@ -91,21 +94,42 @@ Per member, the uses decide the index:
 | any range use | range; an equality use as well adds a unique or many index beside it |
 | equality only, member `[DataCacheUnique]` | unique |
 | equality only | many |
+| `WithX()` on a nullable member | key set of the rows with a value |
+| `WithoutX()` on a nullable member | key set of the null rows |
 | none | none |
 
-## Step 1 scope
+### Nullable members
 
-- Prepared `WithX` calls in any shape: chains, locals, helper methods, `Or` / `If` / `Match` branches.
-  Equality, `In` and range narrowers.
-- Unique, many and range indexes.
-- Not yet: the eager `Query()`, joins, key-set and value indexes.
+An index over a nullable member is keyed by the underlying type (`long?` → `long`) and holds only the rows
+with a value. Writes go through `OptionalMemberIndex`, which hands a row to the inner index only when the
+member has a value, so existing indexes' write paths are unchanged. Queries: the unique step already probes
+by key; a list index over a nullable member is marked `IsOptional`, so its step probes the bucket instead of
+reading the selector (a null row cannot read as `0`); a range index carries `HasKey`, and the plan builds an
+`OptionalRangeStep` that checks it before comparing. All three are decided when the plan is built.
+
+### Joins
+
+A direct-form `[DataCacheForeignKey<T>]` on a derived cache gets no index until something uses it: a
+`JoinWith{T}` / `InnerJoinWith{T}` / `CountJoinWith{T}` (forward on the declaring cache or reverse on the
+target), or a `With{FkMember}` filter. The cache's project emits the index field as a lazy property and its
+creation as a static `CreateDerivedForeignKeyIndex{Member}` factory; the executable's registration calls the
+factory, so the foreign key's shape (symmetric, unique, collection, selector) is decided where it is declared.
+A call is matched to its foreign key by the join's name (`{T}[By{Prop}]`) in both directions; a bound call's
+return type supplies the documents a reverse join needs from metadata. A `WithX` inside a join's filter
+narrows the far side of the join. Dual-form foreign keys keep their always-built index.
+
+## Scope
+
+- `WithX` / `WithoutX` calls in any shape, prepared and eager: chains, locals, helper methods, `Or` / `If` /
+  `Match` branches, join filters. Equality, `In`, range and has-value narrowers.
+- Unique, many, range and key-set indexes; nullable members; direct-form foreign keys.
+- Not yet: value indexes, dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
+  directly, `[DataCache<T>]` external caches.
 
 ## Later
 
-1. Joins: a detected `JoinWith{T}()` / `JoinMany` adds the many index on the foreign key it looks up.
-2. The eager `Query()` surface.
-3. The index set as one array entry (see Write cost).
-4. praguec drops `[index]` from views.
+1. The index set as one array entry (see Write cost).
+2. praguec drops `[index]` from views.
 
 ## Open questions
 
@@ -113,17 +137,19 @@ Per member, the uses decide the index:
   (Decided: no single range index serving equality as `[v, v]`.)
 - Two executables in one compilation graph (a test project referencing the app) both register a set for
   the same cache: the registry has to merge them, deduplicated by member and kind, rather than let one win.
-- Whether `DeriveIndexes` becomes the default once the eager surface is covered.
+- Whether `DeriveIndexes` becomes the default.
 
-## MVP state
+## State
 
-Built: the attributes; `InMemoryDataCache` derived-index table (`TryAddDerivedIndex` / `GetDerivedIndex`, cold path)
-and the `DerivedIndexes<TCache>` registry; in the generator (`CacheGenerator.DerivedIndexes.cs`) the per-member
-lookup properties and `{Cache}DerivedPreparedQueryExtensions` (the existing prepared emitter, fed derived members),
-the `WithX` call finder with same-project name resolution and CACHE056, `[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing
-caches' generated output is byte-identical (462 files). Fixture: `tests/Prague.DerivedIndexes.{Caches,Queries,Tests}`
-— a cache library, a query-only library and the hosting test executable with its own derived cache; 8 tests.
+Built: the attributes; `InMemoryDataCache` derived-index table (`TryAddDerivedIndex` / `GetDerivedIndex`, cold path),
+the `Optional*Index` factories and `OptionalMemberIndex`, and the `DerivedIndexes<TCache>` registry; in the
+generator (`CacheGenerator.DerivedIndexes.cs`) the per-member lookup properties, the derived prepared and
+eager extension classes, the lazy foreign-key index properties and factories, the call finder (`WithX`,
+`WithoutX`, joins and their filters, with same-project name resolution and CACHE056),
+`[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing caches' generated
+output is byte-identical (462 files). Fixture: `tests/Prague.DerivedIndexes.{Caches,Queries,Tests}` — a cache
+library, a query-only library and the hosting test executable with its own derived cache; 18 tests.
 
-Not yet: an info diagnostic listing the derived indexes; a test for CACHE056; derived indexes in the cache's statistics; `[DataCache<T>]` external caches;
-nullable members; members compared by a foreign-key `JoinWith`; the eager surface; generator unit tests over
-single compilations (aliases, nested namespaces, global usings, a partial shell of the cache class).
+Not yet: an info diagnostic listing the derived indexes; a test for CACHE056; derived indexes in the cache's
+statistics; generator unit tests over single compilations (aliases, nested namespaces, global usings, a
+partial shell of the cache class, every foreign-key shape).

@@ -547,6 +547,12 @@ public sealed class CacheRangeIndex<TKey, TValue, TIndexKey> : ICacheIndex<TKey,
 		_index.Update(oldIndexKey, newIndexKey, key, keyHash);
 	}
 
+	/// <summary>
+	///   Set for an index over a nullable member (<see cref="InMemoryDataCache{TKey,TValue}.OptionalRangeIndex{TIndexKey}" />):
+	///   whether a value has a key at all. A frozen plan over such an index probes through it first.
+	/// </summary>
+	internal Func<TKey, TValue, bool>? HasKey { get; init; }
+
 	/// <summary>The index key of a fetched value — the value-side twin of a tree walk: the frozen pipeline compares it to the range bounds instead of walking the window.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal TIndexKey KeyOf(TKey key, TValue value) => _keySelector(key, value);

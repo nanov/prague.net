@@ -11,18 +11,18 @@ using Queries;
 public class DerivedIndexesTests {
 	private static ShowCache Shows() {
 		var shows = new ShowCache();
-		shows.AddOrUpdate(new Show { Id = 1, Code = "A-1", Status = ShowStatus.OnSale, Starts = 100, Venue = "Hall", Seats = 10 });
+		shows.AddOrUpdate(new Show { Id = 1, Code = "A-1", Status = ShowStatus.OnSale, Starts = 100, Venue = "Hall", Seats = 10, Promoter = "Live" });
 		shows.AddOrUpdate(new Show { Id = 2, Code = "A-2", Status = ShowStatus.OnSale, Starts = 200, Venue = "Hall", Seats = 20 });
-		shows.AddOrUpdate(new Show { Id = 3, Code = "B-1", Status = ShowStatus.SoldOut, Starts = 150, Venue = "Club", Seats = 30 });
-		shows.AddOrUpdate(new Show { Id = 4, Code = "B-2", Status = ShowStatus.OnSale, Starts = 900, Venue = "Club", Seats = 40 });
+		shows.AddOrUpdate(new Show { Id = 3, Code = "B-1", Status = ShowStatus.SoldOut, Starts = 150, Venue = "Club", Seats = 30, CancelledAt = 50 });
+		shows.AddOrUpdate(new Show { Id = 4, Code = "B-2", Status = ShowStatus.OnSale, Starts = 900, Venue = "Club", Seats = 40, CancelledAt = 0, Promoter = "Live" });
 		return shows;
 	}
 
 	private static TicketCache Tickets() {
 		var tickets = new TicketCache();
 		tickets.AddOrUpdate(new Ticket { Id = 1, Row = 3, Section = "A", SoldAt = 5, Holder = "x" });
-		tickets.AddOrUpdate(new Ticket { Id = 2, Row = 3, Section = "B", SoldAt = 15, Holder = "y" });
-		tickets.AddOrUpdate(new Ticket { Id = 3, Row = 7, Section = "C", SoldAt = 25, Holder = "z" });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Row = 3, Section = "B", SoldAt = 15, Holder = "y", Discount = 0 });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Row = 7, Section = "C", SoldAt = 25, Holder = "z", Discount = 5 });
 		return tickets;
 	}
 
@@ -68,7 +68,74 @@ public class DerivedIndexesTests {
 			.Order()
 			.ToArray();
 
-		Assert.That(uses, Is.EqualTo(new[] { "ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Venue:Equality" }));
+		Assert.That(uses, Is.EqualTo(new[] {
+			"BookingCache.ShowId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality",
+			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Venue:Equality"
+		}));
+	}
+
+	// ---- nullable members: null rows are in no equality or range index ----
+
+	[Test]
+	public void NullableRange_LeavesNullRowsOut_EvenWhenTheWindowHoldsTheDefault() {
+		var shows = Shows();
+
+		using var rows = BoxOfficeQueries.CancelledIn(shows).ExecutePooled(new BoxOfficeQueries.Window(-10, 100));
+
+		Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 3, 4 }));
+	}
+
+	[Test]
+	public void NullableMember_WithoutX_IsTheNullRows() {
+		var shows = Shows();
+
+		using var rows = BoxOfficeQueries.Running(shows).ExecutePooled(default);
+
+		Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 1, 2 }));
+	}
+
+	[Test]
+	public void NullableReferenceMember_Equality() {
+		var shows = Shows();
+
+		using var rows = BoxOfficeQueries.PromotedBy(shows, "Live").ExecutePooled(default);
+
+		Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 1, 4 }));
+	}
+
+	[Test]
+	public void NullableMember_Updates_MoveRowsInAndOutOfItsIndexes() {
+		var shows = Shows();
+		var cancelled = BoxOfficeQueries.CancelledIn(shows);
+		var running = BoxOfficeQueries.Running(shows);
+		var window = new BoxOfficeQueries.Window(0, 1000);
+
+		shows.AddOrUpdate(new Show { Id = 1, Code = "A-1", Status = ShowStatus.OnSale, Starts = 100, Venue = "Hall", CancelledAt = 70 });
+		shows.AddOrUpdate(new Show { Id = 3, Code = "B-1", Status = ShowStatus.SoldOut, Starts = 150, Venue = "Club" });
+		shows.AddOrUpdate(new Show { Id = 4, Code = "B-2", Status = ShowStatus.OnSale, Starts = 900, Venue = "Club", CancelledAt = 80 });
+
+		using (var rows = cancelled.ExecutePooled(window))
+			Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 1, 4 }));
+		using (var rows = running.ExecutePooled(default))
+			Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 2, 3 }));
+
+		shows.Cache.Remove(4, out _);
+		using (var rows = cancelled.ExecutePooled(window))
+			Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new long[] { 1 }));
+	}
+
+	[Test]
+	public void SameProject_NullableValueMember_NullNeverMatchesTheDefault() {
+		var tickets = Tickets();
+
+		// Row narrows first or second depending on the plan; either way the null-discount row must not read as 0.
+		using var equal = tickets.Prepare().WithRow(3).WithDiscount(0).BuildFrozen().ExecutePooled(default);
+		using var range = tickets.Prepare().WithRow(3).WithDiscount(rb => rb.Lte(0)).BuildFrozen().ExecutePooled(default);
+		using var present = tickets.Prepare().WithDiscount().BuildFrozen().ExecutePooled(default);
+
+		Assert.That(Ids(equal, r => r.Id), Is.EqualTo(new long[] { 2 }));
+		Assert.That(Ids(range, r => r.Id), Is.EqualTo(new long[] { 2 }));
+		Assert.That(Ids(present, r => r.Id), Is.EqualTo(new long[] { 2, 3 }));
 	}
 
 	// ---- a cache generated in this project: no WithX binds, each receiver is traced to a type name ----
@@ -116,9 +183,85 @@ public class DerivedIndexesTests {
 		var shows = Shows();
 		var tickets = Tickets();
 
-		Assert.That(shows.Cache.HasDerivedIndex("Seats", DerivedIndexUse.Equality), Is.False);
+		Assert.That(shows.Cache.HasDerivedIndex("Rating", DerivedIndexUse.Equality), Is.False);
 		Assert.That(tickets.Cache.HasDerivedIndex("Holder", DerivedIndexUse.Equality), Is.False);
-		var error = Assert.Throws<InvalidOperationException>(() => _ = shows.SeatsDerivedIndex);
-		Assert.That(error!.Message, Does.Contain("ShowCache").And.Contain("Seats"));
+		var error = Assert.Throws<InvalidOperationException>(() => _ = shows.RatingDerivedIndex);
+		Assert.That(error!.Message, Does.Contain("ShowCache").And.Contain("Rating"));
+	}
+
+	// ---- joins: a foreign key's index exists only when a join or a filter goes through it ----
+
+	[Test]
+	public void LibraryReverseJoin_GetsTheDeclaringCachesForeignKeyIndex() {
+		var shows = Shows();
+		var bookings = new BookingCache();
+		bookings.AddOrUpdate(new Booking { Id = 10, ShowId = 1, ReplacesShowId = 3, Seats = 2 });
+		bookings.AddOrUpdate(new Booking { Id = 11, ShowId = 1, ReplacesShowId = 3, Seats = 4 });
+		bookings.AddOrUpdate(new Booking { Id = 12, ShowId = 2, ReplacesShowId = 3, Seats = 1 });
+		shows.AddJoinedCaches(bookings);
+
+		using var rows = BoxOfficeQueries.OnSaleWithBookings(shows).ExecutePooled(default);
+
+		var seats = rows.ToDictionary(r => r.Left.Id, r => r.Right!.Sum(b => b.Seats));
+		Assert.That(seats, Is.EqualTo(new Dictionary<long, int> { [1] = 6, [2] = 1, [4] = 0 }));
+		Assert.That(bookings.Cache.HasDerivedIndex("ShowId", DerivedIndexUse.ForeignKey), Is.True);
+	}
+
+	[Test]
+	public void ForeignKeyNothingUses_GetsNoIndex() {
+		var bookings = new BookingCache();
+
+		Assert.That(bookings.Cache.HasDerivedIndex("ReplacesShowId", DerivedIndexUse.ForeignKey), Is.False);
+		var error = Assert.Throws<InvalidOperationException>(() => _ = bookings.ReplacesShowIdIndex);
+		Assert.That(error!.Message, Does.Contain("BookingCache").And.Contain("ReplacesShowId"));
+	}
+
+	[Test]
+	public void SameProject_ForwardJoin_AndForeignKeyFilter_AreIndexed() {
+		var shows = Shows();
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Row = 3, ShowId = 1 });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Row = 3, ShowId = 3 });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Row = 7, ShowId = 3 });
+		tickets.AddJoinedCaches(shows);
+
+		using var joined = tickets.Prepare().WithRow(3).JoinWithShow().BuildFrozen().ExecutePooled(default);
+		using var forShow = tickets.Prepare().WithShowId(3).BuildFrozen().ExecutePooled(default);
+
+		Assert.That(joined.Select(r => (r.Left.Id, r.Right!.Code)).Order(), Is.EqualTo(new[] { (1L, "A-1"), (2L, "B-1") }));
+		Assert.That(Ids(forShow, r => r.Id), Is.EqualTo(new long[] { 2, 3 }));
+		Assert.That(tickets.Cache.HasDerivedIndex("ShowId", DerivedIndexUse.ForeignKey), Is.True);
+	}
+
+	[Test]
+	public void JoinFilter_NarrowsTheJoinedCacheThroughItsDerivedIndex() {
+		var shows = Shows();
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Row = 3, ShowId = 1 });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Row = 3, ShowId = 3 });
+		tickets.AddJoinedCaches(shows);
+
+		// Seats is narrowed nowhere else: its index exists only if this filter, on the joined cache, was found.
+		using var joined = tickets.Prepare().WithRow(3).InnerJoinWithShow(q => q.WithSeats(30)).BuildFrozen().ExecutePooled(default);
+
+		Assert.That(joined.Select(r => r.Left.Id), Is.EqualTo(new[] { 2L }));
+		Assert.That(shows.Cache.HasDerivedIndex("Seats", DerivedIndexUse.Equality), Is.True);
+	}
+
+	// ---- the eager surface ----
+
+	[Test]
+	public void EagerQuery_FromTheLibrary_AndInTheSameProject_AreIndexed() {
+		var shows = Shows();
+		shows.AddOrUpdate(new Show { Id = 9, Code = "C-1", Venue = "Hall", Genre = "Jazz" });
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Gate = "North" });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Gate = "South" });
+
+		var jazz = BoxOfficeQueries.OfGenre(shows, "Jazz");
+		using var north = tickets.Query().WithGate("North").ExecutePooled();
+
+		Assert.That(jazz, Is.EqualTo(new[] { 9L }));
+		Assert.That(north.Select(t => t.Id), Is.EqualTo(new[] { 1L }));
 	}
 }

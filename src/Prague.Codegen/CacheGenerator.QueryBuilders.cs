@@ -41,7 +41,10 @@ public partial class CacheGenerator {
 		bool isKeyValueType,
 		string keyTypeName,
 		string documentTypeName,
-		bool collectionOverloads)
+		bool collectionOverloads,
+		string? extensionClassName = null,
+		bool unwrapNullable = false,
+		string? preparedExtensionClassName = null)
 	{
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, TExecutor, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
 		var builderReturn = builderType;
@@ -52,7 +55,7 @@ public partial class CacheGenerator {
 
 		sb.AppendLine();
 		sb.AppendLine($"    /// <summary>Query extension methods for {cacheClassName}.</summary>");
-		sb.AppendLine($"    public static class {cacheClassName}QueryExtensions");
+		sb.AppendLine($"    public static class {extensionClassName ?? cacheClassName + "QueryExtensions"}");
 		sb.AppendLine("    {");
 
 		// Helper: emit a standard With method (single value, span, list)
@@ -115,7 +118,8 @@ public partial class CacheGenerator {
 			var prop = indexed.Property;
 			var indexType = indexed.IndexType;
 			var indexName = indexed.IndexName;
-			var propertyType = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			// A derived index over a nullable member is keyed by the underlying type: null rows are not in it.
+			var propertyType = (unwrapNullable ? UnwrapNullable(prop.Type) : prop.Type).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			var methodName = $"With{indexed.CustomIndexName ?? prop.Name}";
 			var isValueType = prop.Type.IsValueType;
 
@@ -819,7 +823,8 @@ public partial class CacheGenerator {
 
 		GeneratePreparedBuilderExtensions(sb, cacheClassName, indexedProperties, foreignKeyIndexes,
 			hasValueIndexProperties, hasNotValueIndexProperties, valueIndexProperties, noValueIndexProperties,
-			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed, hasGlobalKeyIndex, keyTypeName, documentTypeName, collectionOverloads);
+			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed, hasGlobalKeyIndex, keyTypeName, documentTypeName, collectionOverloads,
+			preparedExtensionClassName, unwrapNullable);
 	}
 
 	/// <summary>
@@ -857,7 +862,8 @@ public partial class CacheGenerator {
 		string keyTypeName,
 		string documentTypeName,
 		bool collectionOverloads,
-		string? extensionClassName = null)
+		string? extensionClassName = null,
+		bool unwrapNullable = false)
 	{
 		var recorder = $"PreparedNarrowers<{keyTypeName}, {documentTypeName}, TArgs, TChain>";
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, {recorder}, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
@@ -924,7 +930,8 @@ public partial class CacheGenerator {
 			var prop = indexed.Property;
 			var indexType = indexed.IndexType;
 			var indexName = indexed.IndexName;
-			var propertyType = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			// A derived index over a nullable member is keyed by the underlying type: null rows are not in it.
+			var propertyType = (unwrapNullable ? UnwrapNullable(prop.Type) : prop.Type).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			var methodName = $"With{indexed.CustomIndexName ?? prop.Name}";
 
 			if (indexType == "Many" && IsCollectionType(prop.Type, out var withElementType)) {

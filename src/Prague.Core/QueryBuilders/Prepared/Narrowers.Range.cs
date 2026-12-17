@@ -30,7 +30,7 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var rangeBuilder = _rangeBuilder;
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, _ => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, _ => {
 			rangeBuilder(new RangeQueryBuilder<TIndexKey>()).Deconstruct(out var from, out var to);
 			return (from, to);
 		});
@@ -66,7 +66,7 @@ public readonly struct RangeArgNarrower<TKey, TValue, TIndexKey, TQueryBuilder, 
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var rangeBuilder = _rangeBuilder;
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			rangeBuilder(new RangeQueryBuilder<TIndexKey>(), args).Deconstruct(out var from, out var to);
 			return (from, to);
 		});
@@ -139,7 +139,7 @@ public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : I
 			return null;
 		_range.Deconstruct(out var from, out var to);
 		var bounds = (from, to);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, _ => bounds);
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, _ => bounds);
 	}
 }
 
@@ -183,7 +183,7 @@ public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> 
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var (fromSelector, toSelector, fromInclusive, toInclusive) = (_from, _to, _fromInclusive, _toInclusive);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			var from = fromSelector(args);
 			var to = toSelector(args);
 			return (OptionalRange<TIndexKey>.Bound(from.HasValue, from.GetValueOrDefault(), fromInclusive), OptionalRange<TIndexKey>.Bound(to.HasValue, to.GetValueOrDefault(), toInclusive));
@@ -227,7 +227,7 @@ public readonly struct RangeOptionalRefArgNarrower<TKey, TValue, TIndexKey, TArg
 		if (options.IndexSideProbes)
 			return null;
 		var (fromSelector, toSelector, fromInclusive, toInclusive) = (_from, _to, _fromInclusive, _toInclusive);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			var from = fromSelector(args);
 			var to = toSelector(args);
 			return (OptionalRange<TIndexKey>.Bound(from is not null, from!, fromInclusive), OptionalRange<TIndexKey>.Bound(to is not null, to!, toInclusive));

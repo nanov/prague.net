@@ -13,6 +13,28 @@ public static class BoxOfficeQueries {
 			.WithStarts(static (rb, a) => rb.Gte(a.From).Lt(a.To))
 			.BuildFrozen();
 
+	/// <summary>Range over a nullable member: shows that never got cancelled are not in the index.</summary>
+	public static FrozenQuery<Window, Show> CancelledIn(ShowCache shows)
+		=> shows.Prepare<Window>().WithCancelledAt(static (rb, a) => rb.Gte(a.From).Lt(a.To)).BuildFrozen();
+
+	/// <summary>A nullable member that is null.</summary>
+	public static FrozenQuery<NoArgs, Show> Running(ShowCache shows)
+		=> shows.Prepare().WithoutCancelledAt().BuildFrozen();
+
+	/// <summary>Equality on a nullable reference member.</summary>
+	public static FrozenQuery<NoArgs, Show> PromotedBy(ShowCache shows, string promoter)
+		=> shows.Prepare().WithPromoter(promoter).BuildFrozen();
+
+	/// <summary>A reverse join: on-sale shows with their bookings, through Booking.ShowId's derived index.</summary>
+	public static FrozenQuery<NoArgs, JoinResult<Show, QueryResults<Booking>>> OnSaleWithBookings(ShowCache shows)
+		=> shows.Prepare().WithStatus(ShowStatus.OnSale).JoinWithBookingByShowId().BuildFrozen();
+
+	/// <summary>The eager surface: a derived WithX on Query().</summary>
+	public static long[] OfGenre(ShowCache shows, string genre) {
+		using var rows = shows.Query().WithGenre(genre).ExecutePooled();
+		return rows.Select(s => s.Id).ToArray();
+	}
+
 	/// <summary>Split across a local, with the venue inside an Or branch: each WithX is found on its own.</summary>
 	public static FrozenQuery<NoArgs, Show> SoldOutOrAt(ShowCache shows, string venue) {
 		var builder = shows.Prepare();

@@ -22,6 +22,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 public partial class CacheGenerator {
 	private const int UseEquality = 0;
 	private const int UseRange = 1;
+	private const int UseHasValue = 2;
+	private const int UseNoValue = 3;
+	private const int UseForeignKey = 4;
+	private const int UseJoin = 5; // a JoinWith{T} call before it is resolved to a foreign key; never recorded
+	private static readonly string[] UseNames = { "Equality", "Range", "HasValue", "NoValue", "ForeignKey" };
+	private static readonly string[] JoinPrefixes = { "InnerCountJoinWith", "CountJoinWith", "InnerJoinWith", "JoinWith" };
 	private const string DataCacheUniqueName = "Prague.Core.DataCacheUniqueAttribute";
 	private const string PragueIndexUseName = "Prague.Core.PragueIndexUseAttribute";
 	private const string DataCacheItemPrefix = "Prague.Core.IDataCache<";
@@ -31,8 +37,16 @@ public partial class CacheGenerator {
 		public IPropertySymbol Property { get; set; } = null!;
 		public bool IsUnique { get; set; }
 		public bool IsOrderable { get; set; }
+
+		/// <summary>Declared nullable: null rows are left out of its indexes, which are keyed by <see cref="KeyType" />.</summary>
+		public bool IsOptional { get; set; }
+
+		public ITypeSymbol KeyType { get; set; } = null!;
+		public string KeyTypeName => KeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		public string EqualityIndexName => Property.Name + "DerivedIndex";
 		public string RangeIndexName => Property.Name + "DerivedRangeIndex";
+		public string HasValueIndexName => Property.Name + "DerivedHasValueIndex";
+		public string NoValueIndexName => Property.Name + "DerivedNoValueIndex";
 	}
 
 	private static bool IsDeriveIndexes(INamedTypeSymbol documentType) {
@@ -60,20 +74,30 @@ public partial class CacheGenerator {
 				continue;
 			if (property.Name == keyPropertyName || alreadyIndexed.Contains(property.Name))
 				continue;
-			if (!IsDerivableEqualityType(property.Type))
+			var keyType = UnwrapNullable(property.Type);
+			if (!IsDerivableEqualityType(keyType))
 				continue;
 			members.Add(new DerivedMember {
 				Property = property,
 				IsUnique = FindAttribute(property, DataCacheUniqueName) is not null,
-				IsOrderable = property.Type.TypeKind != TypeKind.Enum && IsBuiltInComparable(property.Type)
+				IsOrderable = keyType.TypeKind != TypeKind.Enum && IsBuiltInComparable(keyType),
+				IsOptional = IsNullableMember(property.Type),
+				KeyType = keyType
 			});
 		}
 		return members;
 	}
 
+	private static bool IsNullableMember(ITypeSymbol type)
+		=> type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || type.NullableAnnotation == NullableAnnotation.Annotated;
+
+	/// <summary><c>long?</c> → <c>long</c>, <c>string?</c> → <c>string</c>; anything else unchanged.</summary>
+	private static ITypeSymbol UnwrapNullable(ITypeSymbol type)
+		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+			? nullable.TypeArguments[0]
+			: type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+
 	private static bool IsDerivableEqualityType(ITypeSymbol type) {
-		if (type.NullableAnnotation == NullableAnnotation.Annotated)
-			return false; // a null key cannot be indexed; nullable members are out of step 1
 		if (type.TypeKind == TypeKind.Enum)
 			return true;
 		return type.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Int64
@@ -84,7 +108,7 @@ public partial class CacheGenerator {
 	}
 
 	private static string EqualityIndexType(DerivedMember member, string keyTypeName, string documentTypeName) {
-		var propertyType = member.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		var propertyType = member.KeyTypeName;
 		return member.IsUnique
 			? $"CacheUniqueIndex<{keyTypeName}, {documentTypeName}, {propertyType}>"
 			: $"CacheKeyValueListIndex<{keyTypeName}, {documentTypeName}, {propertyType}>";
@@ -101,8 +125,13 @@ public partial class CacheGenerator {
 				name, "Equality", cacheClassName);
 			if (member.IsOrderable)
 				EmitDerivedIndexProperty(sb,
-					$"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>",
+					$"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>",
 					member.RangeIndexName, name, "Range", cacheClassName);
+			if (member.IsOptional) {
+				var keySet = $"CacheKeySetIndex<{keyTypeName}, {documentTypeName}>";
+				EmitDerivedIndexProperty(sb, keySet, member.HasValueIndexName, name, "HasValue", cacheClassName);
+				EmitDerivedIndexProperty(sb, keySet, member.NoValueIndexName, name, "NoValue", cacheClassName);
+			}
 		}
 	}
 
@@ -115,21 +144,111 @@ public partial class CacheGenerator {
 		sb.AppendLine($"        public {indexType} {propertyName} => {field} ??= Cache.GetDerivedIndex<{indexType}>(\"{member}\", global::Prague.Core.DerivedIndexUse.{use}, \"{cacheClassName}\");");
 	}
 
-	/// <summary>The prepared <c>WithX</c> families of the derived members, over the existing emitter.</summary>
+	/// <summary>
+	///   The foreign-key indexes of a derived cache that are derived too, index name → member: those of direct-form
+	///   foreign keys. A dual-form one is declared on the other entity and keeps its always-built index.
+	/// </summary>
+	private static Dictionary<string, string> DerivedForeignKeyIndexes(INamedTypeSymbol documentType,
+		List<(IPropertySymbol Property, string IndexType, string IndexName, bool IsSymmetric, INamedTypeSymbol? SelectorType, bool FkOnPk)> foreignKeyIndexes) {
+		var derived = new Dictionary<string, string>(StringComparer.Ordinal);
+		if (!IsDeriveIndexes(documentType))
+			return derived;
+		var direct = new HashSet<string>(DerivedForeignKeyMembers(documentType), StringComparer.Ordinal);
+		foreach (var index in foreignKeyIndexes)
+			if (direct.Contains(index.Property.Name))
+				derived[index.IndexName] = index.Property.Name;
+		return derived;
+	}
+
+	/// <summary>The members of a derived document whose foreign-key index is derived: its direct-form foreign keys.</summary>
+	private static IEnumerable<string> DerivedForeignKeyMembers(INamedTypeSymbol documentType)
+		=> ExtractForeignKeyProperties(documentType).Select(fk => fk.Property.Name);
+
+	private static readonly System.Text.RegularExpressions.Regex ReadonlyIndexField =
+		new(@"^        public readonly (?<type>.+) (?<name>\w+);\r?$", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+	private static readonly System.Text.RegularExpressions.Regex IndexInitializer =
+		new(@"^            (?<name>\w+) = (?<create>Cache\..+);\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+	private static readonly System.Text.RegularExpressions.Regex IndexStatistics =
+		new(@"^            DataCacheStatisticsMarshall\.AddIndex\(_statistics, ""(?<name>\w+)"",.*\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+	/// <summary>
+	///   Turns the derived foreign-key index fields emitted since <paramref name="start" /> into properties that read
+	///   the derived index, once, the first time a join or filter needs it. Every join reads the index by that name,
+	///   so none of them changes.
+	/// </summary>
+	private static void RewriteDerivedForeignKeyFields(StringBuilder sb, int start, Dictionary<string, string> derived, string cacheClassName) {
+		var emitted = sb.ToString(start, sb.Length - start);
+		var rewritten = ReadonlyIndexField.Replace(emitted, match => {
+			var name = match.Groups["name"].Value;
+			if (!derived.TryGetValue(name, out var member))
+				return match.Value;
+			var type = match.Groups["type"].Value;
+			var field = "_" + char.ToLowerInvariant(name[0]) + name.Substring(1);
+			return $"        private {type}? {field};\n"
+				+ $"        public {type} {name} => {field} ??= Cache.GetDerivedIndex<{type}>(\"{member}\", global::Prague.Core.DerivedIndexUse.ForeignKey, \"{cacheClassName}\");";
+		});
+		sb.Length = start;
+		sb.Append(rewritten);
+	}
+
+	/// <summary>
+	///   Takes the derived foreign-key indexes' initializers (and statistics lines) out of the constructor text emitted
+	///   since <paramref name="start" />; each becomes a factory the executable's registration calls.
+	/// </summary>
+	private static List<(string Member, string Create)> TakeDerivedForeignKeyInitializers(StringBuilder sb, int start,
+		Dictionary<string, string> derived) {
+		var factories = new List<(string Member, string Create)>();
+		var emitted = sb.ToString(start, sb.Length - start);
+		emitted = IndexInitializer.Replace(emitted, match => {
+			if (!derived.TryGetValue(match.Groups["name"].Value, out var member))
+				return match.Value;
+			factories.Add((member, match.Groups["create"].Value));
+			return "";
+		});
+		emitted = IndexStatistics.Replace(emitted, match => derived.ContainsKey(match.Groups["name"].Value) ? "" : match.Value);
+		sb.Length = start;
+		sb.Append(emitted);
+		return factories;
+	}
+
+	private static string DerivedForeignKeyFactoryName(string member) => "CreateDerivedForeignKeyIndex" + member;
+
+	private static void EmitDerivedForeignKeyFactories(StringBuilder sb, List<(string Member, string Create)> factories,
+		string keyTypeName, string documentTypeName) {
+		foreach (var (member, create) in factories) {
+			sb.AppendLine();
+			sb.AppendLine("        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]");
+			sb.AppendLine($"        public static object {DerivedForeignKeyFactoryName(member)}(global::Prague.Core.InMemoryDataCache<{keyTypeName}, {documentTypeName}> Cache) => {create};");
+		}
+	}
+
+	/// <summary>
+	///   The <c>WithX</c> families of the derived members, prepared and eager (<c>Query()</c>, and the builder a
+	///   join's filter callback gets), over the existing emitters.
+	/// </summary>
 	private static void EmitDerivedPreparedExtensions(StringBuilder sb, List<DerivedMember> members, string cacheClassName,
 		string keyTypeName, string documentTypeName, bool collectionOverloads) {
 		if (members.Count == 0)
 			return;
 		var indexes = new List<(IPropertySymbol Property, AttributeData IndexAttribute, string IndexType, string IndexName, string? CustomIndexName)>();
+		var hasValue = new List<(IPropertySymbol Property, AttributeData Attribute, string IndexName)>();
+		var noValue = new List<(IPropertySymbol Property, AttributeData Attribute, string IndexName)>();
 		foreach (var member in members) {
 			indexes.Add((member.Property, null!, member.IsUnique ? "Unique" : "Many", member.EqualityIndexName, null));
 			if (member.IsOrderable)
 				indexes.Add((member.Property, null!, "Range", member.RangeIndexName, null));
+			if (member.IsOptional) {
+				hasValue.Add((member.Property, null!, member.HasValueIndexName));
+				noValue.Add((member.Property, null!, member.NoValueIndexName));
+			}
 		}
-		GeneratePreparedBuilderExtensions(sb, cacheClassName, indexes,
-			new(), new(), new(), new(), new(),
-			hasKeyProperty: true, keyPropertyName: null, keyPropertyAlreadyIndexed: true, hasGlobalKeyIndex: false,
-			keyTypeName, documentTypeName, collectionOverloads, $"{cacheClassName}DerivedPreparedQueryExtensions");
+		GenerateCombinedBuilderExtensions(sb, cacheClassName, indexes,
+			new(), hasValue, noValue, new(), new(), new(), new(), new(),
+			hasKeyProperty: true, keyPropertyName: null, keyPropertyAlreadyIndexed: true, hasGlobalKeyIndex: false, isKeyValueType: false,
+			keyTypeName, documentTypeName, collectionOverloads, $"{cacheClassName}{DerivedEagerExtensionsSuffix}", unwrapNullable: true,
+			preparedExtensionClassName: $"{cacheClassName}{DerivedExtensionsSuffix}");
 	}
 
 	// ---- 2. every project: find every WithX call ------------------------------------------------------------------
@@ -138,11 +257,50 @@ public partial class CacheGenerator {
 	private const int SiteByName = 1;  // Cache is the name as written; Scope holds what C# lookup would search
 	private const int SiteUnknown = 2; // the receiver could not be traced to a cache
 	private const string DerivedExtensionsSuffix = "DerivedPreparedQueryExtensions";
+	private const string DerivedEagerExtensionsSuffix = "DerivedQueryExtensions";
+
+	/// <summary>The cache a derived <c>WithX</c>'s extension class belongs to, or null for any other class.</summary>
+	private static string? DerivedHostCache(INamedTypeSymbol host) {
+		foreach (var suffix in new[] { DerivedExtensionsSuffix, DerivedEagerExtensionsSuffix })
+			if (host.Name.EndsWith(suffix, StringComparison.Ordinal))
+				return $"{host.ContainingNamespace.ToDisplayString()}.{host.Name.Substring(0, host.Name.Length - suffix.Length)}";
+		return null;
+	}
+	private static readonly string[] ForeignKeyExtensionsSuffixes = { "PreparedQueryExtensions", "QueryExtensions" };
+
+	/// <summary>The <c>[DataCache]</c> documents a bound join's return type names, by metadata name.</summary>
+	private static void CollectDocuments(ITypeSymbol type, SortedSet<string> documents, int depth) {
+		if (depth > 16 || type is not INamedTypeSymbol named)
+			return;
+		if (FindAttribute(named, AttributeNames.DataCache) is not null)
+			documents.Add(MetadataName(named));
+		foreach (var argument in named.TypeArguments)
+			CollectDocuments(argument, documents, depth + 1);
+	}
+
+	private static string MetadataName(INamedTypeSymbol type)
+		=> type.ContainingType is { } outer ? MetadataName(outer) + "+" + type.MetadataName
+			: type.ContainingNamespace.IsGlobalNamespace ? type.MetadataName
+			: type.ContainingNamespace.ToDisplayString() + "." + type.MetadataName;
 	private static readonly HashSet<string> BranchMethods = new(StringComparer.Ordinal) { "Or", "If", "IfElse", "Match", "Case", "Default" };
 
 	private static bool IsWithCall(SyntaxNode node)
 		=> node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
-			&& name.Length > 4 && name.StartsWith("With", StringComparison.Ordinal) && char.IsUpper(name[4]);
+			&& (MemberOf(name) is not null || JoinTargetOf(name) is not null);
+
+	/// <summary>The <c>{T}[By{Prop}]</c> part of a <c>JoinWith</c> / <c>InnerJoinWith</c> / <c>CountJoinWith</c> name, or null.</summary>
+	private static string? JoinTargetOf(string name) {
+		foreach (var prefix in JoinPrefixes)
+			if (name.Length > prefix.Length && name.StartsWith(prefix, StringComparison.Ordinal) && char.IsUpper(name[prefix.Length]))
+				return name.Substring(prefix.Length);
+		return null;
+	}
+
+	/// <summary>The member a <c>WithX</c> / <c>WithoutX</c> name narrows, or null.</summary>
+	private static string? MemberOf(string name)
+		=> name.Length > 7 && name.StartsWith("Without", StringComparison.Ordinal) && char.IsUpper(name[7]) ? name.Substring(7)
+			: name.Length > 4 && name.StartsWith("With", StringComparison.Ordinal) && char.IsUpper(name[4]) ? name.Substring(4)
+			: null;
 
 	/// <summary>
 	///   One <c>WithX</c> call, wherever it is: in a chain, through a local, in a helper, in an <c>Or</c> / <c>If</c> /
@@ -155,28 +313,70 @@ public partial class CacheGenerator {
 		GeneratorSyntaxContext context, CancellationToken ct) {
 		var call = (InvocationExpressionSyntax)context.Node;
 		var access = (MemberAccessExpressionSyntax)call.Expression;
-		var member = access.Name.Identifier.ValueText.Substring(4);
+		var methodName = access.Name.Identifier.ValueText;
 		var model = context.SemanticModel;
-
 		var info = model.GetSymbolInfo(call, ct);
 		var method = info.Symbol as IMethodSymbol ?? info.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
+
+		// A join: the receiver's cache and the name are resolved against the foreign keys later. A bound one also
+		// names, in its return type, the documents on both sides, which a reverse join needs from metadata.
+		if (JoinTargetOf(methodName) is { } target) {
+			var joined = TraceCache(model, access.Expression, ct, 0);
+			if (joined is null)
+				return ImmutableArray<(string, int, string, int, string, Location?)>.Empty;
+			var documents = new SortedSet<string>(StringComparer.Ordinal);
+			if (method is not null)
+				CollectDocuments(method.ReturnType, documents, 0);
+			var encoded = target + (documents.Count > 0 ? "|" + string.Join("|", documents) : "");
+			return ImmutableArray.Create(joined.Value.Exact
+				? (joined.Value.Name, SiteExact, encoded, UseJoin, "", (Location?)null)
+				: (joined.Value.Name, SiteByName, encoded, UseJoin, LookupScope(model, call, BaseCacheName(joined.Value.Name), ct), (Location?)null));
+		}
+
+		var member = MemberOf(methodName)!;
+		var without = methodName.StartsWith("Without", StringComparison.Ordinal);
 		if (method is not null) {
 			var host = method.ContainingType;
-			if (host is null || !host.Name.EndsWith(DerivedExtensionsSuffix, StringComparison.Ordinal))
+			if (host is null)
 				return ImmutableArray<(string, int, string, int, string, Location?)>.Empty;
-			var cache = $"{host.ContainingNamespace.ToDisplayString()}.{host.Name.Substring(0, host.Name.Length - DerivedExtensionsSuffix.Length)}";
-			var use = method.ReturnType.ToDisplayString().Contains("Range") ? UseRange : UseEquality;
+			// A foreign key's own WithX lives with the cache's other extensions: a candidate foreign-key use, kept
+			// only if the member is a derived foreign key of that cache.
+			var cache = DerivedHostCache(host);
+			if (cache is null) {
+				foreach (var suffix in ForeignKeyExtensionsSuffixes)
+					if (host.Name.EndsWith(suffix, StringComparison.Ordinal))
+						return ImmutableArray.Create(($"{host.ContainingNamespace.ToDisplayString()}.{host.Name.Substring(0, host.Name.Length - suffix.Length)}",
+							SiteExact, member, UseForeignKey, "", (Location?)null));
+				return ImmutableArray<(string, int, string, int, string, Location?)>.Empty;
+			}
+			// The prepared family names its narrower in the return type; the eager one returns the builder, so its
+			// parameters tell: a range builder, or two bounds or more.
+			var returnType = method.ReturnType.ToDisplayString();
+			var parameters = method.ReducedFrom is not null ? method.Parameters.Length : method.Parameters.Length - 1; // less the builder
+			var use = without ? UseNoValue
+				: returnType.Contains("KeySetNarrower") || parameters == 0 ? UseHasValue
+				: returnType.Contains("Range") || parameters >= 2
+				  || method.Parameters.Any(p => p.Type.ToDisplayString().Contains("RangeQueryBuilder")) ? UseRange
+				: UseEquality;
 			return ImmutableArray.Create((cache, SiteExact, member, use, "", (Location?)null));
 		}
 
-		var classified = ClassifyUse(call);
+		var classified = without ? UseNoValue : call.ArgumentList.Arguments.Count == 0 ? UseHasValue : ClassifyUse(call);
 		var found = TraceCache(model, access.Expression, ct, 0);
 		if (found is null)
 			return ImmutableArray.Create(("", SiteUnknown, member, classified, "", (Location?)access.Name.GetLocation()));
 		var (name, exact) = found.Value;
 		return ImmutableArray.Create(exact
 			? (name, SiteExact, member, classified, "", (Location?)null)
-			: (name, SiteByName, member, classified, LookupScope(model, call, name, ct), (Location?)access.Name.GetLocation()));
+			: (name, SiteByName, member, classified, LookupScope(model, call, BaseCacheName(name), ct), (Location?)access.Name.GetLocation()));
+	}
+
+	/// <summary>Separates a traced cache from the joins its builder went through: <c>"TicketCache&gt;Show"</c>.</summary>
+	private const char JoinStep = '>';
+
+	private static string BaseCacheName(string traced) {
+		var step = traced.IndexOf(JoinStep);
+		return step < 0 ? traced : traced.Substring(0, step);
 	}
 
 	/// <summary>
@@ -234,9 +434,15 @@ public partial class CacheGenerator {
 			if (syntax.Type is not null)
 				return CacheFromType(parameter.Type);
 			var lambda = syntax.Parent as LambdaExpressionSyntax ?? syntax.Parent?.Parent as LambdaExpressionSyntax;
-			if (lambda is { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax branch } } }
-			    && BranchMethods.Contains(branch.Name.Identifier.ValueText))
+			if (lambda is not { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax branch } } })
+				continue;
+			var branchName = branch.Name.Identifier.ValueText;
+			if (BranchMethods.Contains(branchName))
 				return TraceCache(model, branch.Expression, ct, depth + 1);
+			// A join's filter narrows the joined cache: the receiver's cache, then the join's far side, which
+			// ExecuteDerivedIndexes resolves through the foreign keys ("Receiver>Target").
+			if (JoinTargetOf(branchName) is { } joinTarget && TraceCache(model, branch.Expression, ct, depth + 1) is { } receiver)
+				return (receiver.Name + JoinStep + joinTarget, receiver.Exact);
 		}
 		return null;
 	}
@@ -338,19 +544,17 @@ public partial class CacheGenerator {
 
 	private static void ExecuteDerivedIndexes(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
 		ImmutableArray<(string Cache, int Kind, string Member, int Use, string Scope, Location? Location)> sites, SourceProductionContext context) {
-		// The derived caches this run generates, by full name.
+		// The caches this run generates, by full name; derived or not (a reverse join from a plain cache can need a
+		// derived cache's foreign-key index).
 		var own = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>(StringComparer.Ordinal);
 		foreach (var type in types) {
 			if (compilation.GetSemanticModel(type.SyntaxTree).GetDeclaredSymbol(type) is not INamedTypeSymbol document)
 				continue;
-			var attribute = FindAttribute(document, AttributeNames.DataCache);
-			if (attribute is null || !IsDeriveIndexes(document))
-				continue;
-			var cacheName = GetCacheClassNameFromAttribute(attribute) ?? $"{document.Name}Cache";
-			var fullName = $"{document.ContainingNamespace.ToDisplayString()}.{cacheName}";
-			own[fullName] = (fullName, document);
+			if (CacheFullNameOf(document) is { } fullName)
+				own[fullName] = (fullName, document);
 		}
-		var globalUsings = own.Count == 0 ? new List<string>() : GlobalUsings(compilation);
+		var anyDerived = own.Values.Any(o => IsDeriveIndexes(o.Document));
+		var globalUsings = anyDerived ? GlobalUsings(compilation) : new List<string>();
 
 		// cache full name -> (document, member -> uses)
 		var uses = new Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)>();
@@ -363,16 +567,31 @@ public partial class CacheGenerator {
 		}
 
 		foreach (var (cache, kind, member, use, scope, location) in sites) {
-			var target = kind switch {
-				SiteExact => ResolveExactCache(compilation, own, cache),
-				SiteByName => ResolveByScope(own, cache, scope, globalUsings),
+			var steps = cache.Split(JoinStep);
+			var receiver = kind switch {
+				SiteExact => ResolveExactCache(compilation, own, steps[0]),
+				SiteByName => ResolveByScope(own, steps[0], scope, globalUsings),
 				_ => null
 			};
-			if (target is { } t) {
-				if (IsDerivedMember(t.Document, member))
+			var targets = new List<(string FullName, INamedTypeSymbol Document)>();
+			if (receiver is { } r)
+				targets.Add(r);
+			for (var i = 1; i < steps.Length; i++)
+				targets = targets.SelectMany(t => JoinedDocuments(own, t.Document, steps[i]))
+					.Select(d => (CacheFullNameOf(d)!, d))
+					.ToList();
+			foreach (var t in targets) {
+				if (use == UseJoin) {
+					foreach (var (cacheFullName, document, foreignKey) in ResolveJoin(compilation, own, t, member))
+						Add(cacheFullName, document, foreignKey, UseForeignKey);
+				} else if (IsDerivedForeignKeyMember(t.Document, member)) {
+					Add(t.FullName, t.Document, member, UseForeignKey);
+				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, member)) {
 					Add(t.FullName, t.Document, member, use);
-			} else if (location is not null && own.Values.Any(o => IsDerivedMember(o.Document, member))) {
-				context.ReportDiagnostic(Diagnostic.Create(UntracedWithCall, location, "With" + member, member));
+				}
+			}
+			if (targets.Count == 0 && location is not null && own.Values.Any(o => IsDeriveIndexes(o.Document) && IsDerivedMember(o.Document, member))) {
+				context.ReportDiagnostic(Diagnostic.Create(UntracedWithCall, location, (use == UseNoValue ? "Without" : "With") + member, member));
 			}
 		}
 
@@ -392,7 +611,7 @@ public partial class CacheGenerator {
 			    || attribute.ConstructorArguments[2].Value is not int use)
 				continue;
 			var document = DocumentTypeOf(cache);
-			if (document is not null && IsDerivedMember(document, member))
+			if (document is not null && (use == UseForeignKey ? IsDerivedForeignKeyMember(document, member) : IsDerivedMember(document, member)))
 				Add(cache.ToDisplayString(), document, member, use);
 		}
 
@@ -406,7 +625,70 @@ public partial class CacheGenerator {
 			return local; // generated in this run (a hand-written partial shell of it binds by full name)
 		var symbol = compilation.GetTypeByMetadataName(cacheType);
 		var document = symbol is null ? null : DocumentTypeOf(symbol);
-		return document is not null && IsDeriveIndexes(document) ? (cacheType, document) : null;
+		return document is not null ? (cacheType, document) : null;
+	}
+
+	/// <summary>The full name of the cache class generated for a <c>[DataCache]</c> document, or null.</summary>
+	private static string? CacheFullNameOf(INamedTypeSymbol document) {
+		var attribute = FindAttribute(document, AttributeNames.DataCache);
+		if (attribute is null)
+			return null;
+		var cacheName = GetCacheClassNameFromAttribute(attribute) ?? $"{document.Name}Cache";
+		return document.ContainingNamespace.IsGlobalNamespace ? cacheName : $"{document.ContainingNamespace.ToDisplayString()}.{cacheName}";
+	}
+
+	private static bool IsDerivedForeignKeyMember(INamedTypeSymbol document, string member)
+		=> IsDeriveIndexes(document) && DerivedForeignKeyMembers(document).Contains(member);
+
+	/// <summary>
+	///   The documents on the far side of a <c>JoinWith{T}[By{Prop}]</c> from <paramref name="receiver" />: the target
+	///   of a matching forward foreign key, the declaring document of a matching reverse one.
+	/// </summary>
+	private static IEnumerable<INamedTypeSymbol> JoinedDocuments(Dictionary<string, (string FullName, INamedTypeSymbol Document)> own,
+		INamedTypeSymbol receiver, string target) {
+		foreach (var fk in ExtractForeignKeyProperties(receiver))
+			if (fk.ReferencedType is { } referenced && target == referenced.Name + ForeignKeyJoinSuffix(receiver, fk.Property, referenced))
+				yield return referenced;
+		foreach (var entry in own.Values)
+		foreach (var fk in ExtractForeignKeyProperties(entry.Document))
+			if (SymbolEqualityComparer.Default.Equals(fk.ReferencedType, receiver)
+			    && target == entry.Document.Name + ForeignKeyJoinSuffix(entry.Document, fk.Property, receiver))
+				yield return entry.Document;
+	}
+
+	/// <summary>
+	///   The derived foreign keys a <c>JoinWith{T}[By{Prop}]</c> call on <paramref name="receiver" /> joins through,
+	///   named the way the generator names the join: forward, a foreign key of the receiver's document whose target is
+	///   <c>T</c>; reverse, a foreign key of document <c>T</c> whose target is the receiver's document. The candidates
+	///   for <c>T</c> are the documents this run generates and those the bound call's type named.
+	/// </summary>
+	private static IEnumerable<(string CacheFullName, INamedTypeSymbol Document, string Member)> ResolveJoin(Compilation compilation,
+		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, (string FullName, INamedTypeSymbol Document) receiver,
+		string encoded) {
+		var parts = encoded.Split('|');
+		var target = parts[0];
+		var receiverDocument = receiver.Document;
+
+		if (IsDeriveIndexes(receiverDocument))
+			foreach (var fk in ExtractForeignKeyProperties(receiverDocument))
+				if (fk.ReferencedType is { } referenced
+				    && target == referenced.Name + ForeignKeyJoinSuffix(receiverDocument, fk.Property, referenced))
+					yield return (receiver.FullName, receiverDocument, fk.Property.Name);
+
+		var candidates = new List<INamedTypeSymbol>();
+		foreach (var entry in own.Values)
+			candidates.Add(entry.Document);
+		for (var i = 1; i < parts.Length; i++)
+			if (compilation.GetTypeByMetadataName(parts[i]) is { } named && !candidates.Contains(named, SymbolEqualityComparer.Default))
+				candidates.Add(named);
+		foreach (var declaring in candidates) {
+			if (!IsDeriveIndexes(declaring) || CacheFullNameOf(declaring) is not { } declaringCache)
+				continue;
+			foreach (var fk in ExtractForeignKeyProperties(declaring))
+				if (SymbolEqualityComparer.Default.Equals(fk.ReferencedType, receiverDocument)
+				    && target == declaring.Name + ForeignKeyJoinSuffix(declaring, fk.Property, receiverDocument))
+					yield return (declaringCache, declaring, fk.Property.Name);
+		}
 	}
 
 	/// <summary>
@@ -487,7 +769,7 @@ public partial class CacheGenerator {
 		foreach (var cache in uses.Keys.OrderBy(k => k, StringComparer.Ordinal))
 		foreach (var member in uses[cache].Members)
 		foreach (var use in member.Value)
-			sb.AppendLine($"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{member.Key}\", global::Prague.Core.DerivedIndexUse.{(use == UseRange ? "Range" : "Equality")})]");
+			sb.AppendLine($"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]})]");
 		return sb.ToString();
 	}
 
@@ -507,13 +789,35 @@ public partial class CacheGenerator {
 				.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
 			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<global::{cache}>.Register(static cache => {{");
 			foreach (var member in members) {
+				if (member.Value.Contains(UseForeignKey)) {
+					// The cache's project emitted the factory: the foreign key's shape decides the index, not the use.
+					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.ForeignKey, static c => global::{cache}.{DerivedForeignKeyFactoryName(member.Key)}(c));");
+					continue;
+				}
 				var info = derived[member.Key];
+				// A nullable member's index skips null rows: its selector reads only present values.
+				var selector = !info.IsOptional ? $"doc.{member.Key}"
+					: info.Property.Type.IsValueType ? $"doc.{member.Key}.GetValueOrDefault()" : $"doc.{member.Key}!";
+				var hasValue = info.Property.Type.IsValueType ? $"doc.{member.Key}.HasValue" : $"doc.{member.Key} is not null";
 				foreach (var use in member.Value) {
-					var create = use == UseRange
-						? "CacheRangeIndex"
-						: info.IsUnique ? "AddKeyValueIndex" : "CacheKeyValueListIndex";
-					var useName = use == UseRange ? "Range" : "Equality";
-					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.{useName}, static c => c.{create}(static (key, doc) => doc.{member.Key}));");
+					if (use is UseHasValue or UseNoValue) {
+						var predicate = use == UseHasValue ? hasValue : $"!({hasValue})";
+						sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]}, static c => c.AddKeySetIndex(static (key, doc) => {predicate}));");
+						continue;
+					}
+					var create = (use == UseRange, info.IsUnique, info.IsOptional) switch {
+						(true, _, false) => "CacheRangeIndex",
+						(true, _, true) => "OptionalRangeIndex",
+						(false, true, false) => "AddKeyValueIndex",
+						(false, true, true) => "OptionalKeyValueIndex",
+						(false, false, false) => "CacheKeyValueListIndex",
+						(false, false, true) => "OptionalKeyValueListIndex"
+					};
+					var arguments = info.IsOptional
+						? $"static (key, doc) => {selector}, static (key, doc) => {hasValue}"
+						: $"static (key, doc) => {selector}";
+					var useName = UseNames[use];
+					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.{useName}, static c => c.{create}({arguments}));");
 				}
 			}
 			sb.AppendLine("            });");

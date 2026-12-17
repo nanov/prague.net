@@ -3,10 +3,22 @@ namespace Prague.Core;
 
 using System.ComponentModel;
 
-/// <summary>How a prepared query narrows a property: by value (equality or membership) or by a range.</summary>
+/// <summary>How a prepared query narrows a property.</summary>
 public enum DerivedIndexUse {
+	/// <summary>By value or membership: <c>WithX(v)</c>, <c>WithX([a, b])</c>.</summary>
 	Equality = 0,
-	Range = 1
+
+	/// <summary>By a range: <c>WithX(rb =&gt; rb.Gte(v))</c>.</summary>
+	Range = 1,
+
+	/// <summary>A nullable member has a value: <c>WithX()</c>.</summary>
+	HasValue = 2,
+
+	/// <summary>A nullable member is null: <c>WithoutX()</c>.</summary>
+	NoValue = 3,
+
+	/// <summary>A foreign key is joined on (<c>JoinWith{T}()</c>, either direction) or filtered by (<c>WithX(v)</c>).</summary>
+	ForeignKey = 4
 }
 
 /// <summary>
