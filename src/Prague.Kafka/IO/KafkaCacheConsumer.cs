@@ -15,7 +15,6 @@ using SerDe;
 using Utils;
 
 internal abstract class KafkaCacheHandler {
-	internal const int COMPACTING_BUFFER_CAPACITY = 50;
 
 	public readonly KafkaHeaderFilters HeadersFilters;
 
@@ -190,8 +189,7 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 	where TVlaue : class, IDataCacheItem<TKey, TVlaue>, IEnrichable<TVlaue>, ICacheEquatable<TVlaue>, IPragueMetadataSettable,
 	ICacheClonable<TVlaue>
 	where TCacheEntity : IDataCache<TKey, TVlaue> {
-	private readonly ICacheAfterHandler<TKey, TVlaue>[] _afterHandlers;
-	private readonly TCacheEntity _cache;
+	private readonly CacheFeedApplier<TCacheEntity, TKey, TVlaue> _applier;
 	private readonly Enricher<TVlaue> _enricher;
 	private readonly KafkaKeyFilters<TKey> _keyFilters;
 	private readonly KafkaValueFilters<TVlaue> _valueFilters;
@@ -207,13 +205,12 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		IEnumerable<ICacheAfterHandler<TKey, TVlaue>> afterHandlers,
 		ILogger logger,
 		Action<int>? partitionCountResolved = null) : base(filtes, partitionCountResolved) {
-		_cache = cache;
+		_applier = new CacheFeedApplier<TCacheEntity, TKey, TVlaue>(cache, afterHandlers, logger);
 		_statistics = statistics;
 		_keyFilters = keyFilters;
 		_valueFilters = valueFilters;
 		_logger = logger;
 		_enricher = TVlaue.GetEnricher();
-		_afterHandlers = afterHandlers.ToArray();
 	}
 
 	public override KafkaDataCacheStatistics Statistics => _statistics;
@@ -230,7 +227,6 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 	private const int RAW_WORKER_CAPACITY = 64;
 
 	private AsyncValueSpWorker<RawWorkItem, RawLiveHandler>? _rawWorker;
-	private ValueCompactingBuffer<TKey, TVlaue>? _rawLoadBuffer;
 
 	internal override void DispatchRaw(in RawMessage raw, bool isLoading) {
 		var offset = raw.Offset.Value;
@@ -251,7 +247,7 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		// message, including consumers with no key filters at all.
 		if (raw.Value.IsEmpty) {
 			if (isLoading)
-				RemoveDuringLoad(key, raw.Timestamp.UnixTimestampMs);
+				_applier.LoadRemove(key, raw.Timestamp.UnixTimestampMs);
 			else
 				PublishRaw(RAW_KIND_DELETE, key, null, raw.Timestamp.UnixTimestampMs);
 
@@ -269,7 +265,7 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 			if (decision != FilterDecision.Accept) {
 				if (isLoading) {
 					if (decision == FilterDecision.Delete)
-						RemoveDuringLoad(key, raw.Timestamp.UnixTimestampMs);
+						_applier.LoadRemove(key, raw.Timestamp.UnixTimestampMs);
 				} else if (decision == FilterDecision.Delete) {
 					PublishRaw(RAW_KIND_DELETE, key, null, raw.Timestamp.UnixTimestampMs);
 				} else {
@@ -302,17 +298,14 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 				}
 				if (decision != FilterDecision.Accept) {
 					if (decision == FilterDecision.Delete)
-						RemoveDuringLoad(key, timestamp.UnixTimestampMs);
+						_applier.LoadRemove(key, timestamp.UnixTimestampMs);
 					return;
 				}
 			}
 
 			value.SetPragueMetadata(timestamp.UnixTimestampMs, offset, raw.Partition.Value);
 			_enricher.Enrich(value, raw.Headers, timestamp);
-			var buffer = _rawLoadBuffer ??= new ValueCompactingBuffer<TKey, TVlaue>(COMPACTING_BUFFER_CAPACITY);
-			buffer.AddOrReplace(key, value, timestamp.UnixTimestampMs);
-			if (buffer.IsFull(COMPACTING_BUFFER_CAPACITY))
-				FlushRawLoadBufferToCache();
+			_applier.LoadUpsert(key, value, timestamp.UnixTimestampMs);
 			return;
 		}
 
@@ -363,36 +356,9 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		slot.TimestampMs = timestampMs;
 	}
 
-	/// <summary>
-	///   Load-phase delete: cancel any buffered value for the key and remove an already-flushed one from the cache.
-	/// </summary>
-	private void RemoveDuringLoad(TKey key, long timestampMs) {
-		_rawLoadBuffer?.Remove(key);
-		_cache.Remove(key, timestampMs, out _);
-	}
-
-	/// <summary>
-	///   Drain the load-phase compaction buffer into the cache.
-	///   Cache mutation failures are deliberately NOT caught. Bad <i>input</i> is skippable and is
-	///   already handled upstream (a failed deserialization logs and drops that one message); a failed
-	///   <i>state mutation</i> is not: <c>InMemoryDataCache.AddOrUpdate</c> mutates the store before
-	///   walking the indexes, so a throw mid-walk leaves the store and the not-yet-visited indexes
-	///   permanently divergent. Continuing past that would go live on a knowingly corrupt cache, so the
-	///   exception is allowed to reach <c>ConsumeRawLoop</c>, which latches fatal and faults the load.
-	/// </summary>
-	private void FlushRawLoadBufferToCache() {
-		if (_rawLoadBuffer is null)
-			return;
-		foreach (var (value, ts) in _rawLoadBuffer)
-			_cache.AddOrUpdate(value, ts);
-
-		_rawLoadBuffer.Clear();
-	}
-
 	internal override void FlushRawLoadBufferAndGoLive(AsyncCountdownEvent countdownEvent, long offset, CancellationToken ct) {
 		var loadTime = Stopwatch.GetElapsedTime(LoadStartTimestamp);
-		FlushRawLoadBufferToCache();
-		_rawLoadBuffer = null;
+		_applier.EndLoad();
 		_logger.CacheLoaded(Name, offset, loadTime.TotalMilliseconds);
 		_statistics.SetInitialLoad(loadTime);
 		countdownEvent.Signal(loadTime);
@@ -405,25 +371,10 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 
 	private ValueTask ApplyRawLiveAsync(byte kind, TKey key, TVlaue? value, long timestampMs)
 		=> kind switch {
-			RAW_KIND_UPDATE => HandleRawLiveUpdate(key, value!, timestampMs),
-			RAW_KIND_DELETE => HandleRawLiveDelete(key, timestampMs),
-			_ => ExecuteAfterHandlers(UpdateType.Filtered, default!, null, null)
+			RAW_KIND_UPDATE => _applier.LiveUpsert(key, value!, timestampMs),
+			RAW_KIND_DELETE => _applier.LiveDelete(key, timestampMs),
+			_ => _applier.LiveFiltered()
 		};
-
-	private ValueTask HandleRawLiveUpdate(TKey key, TVlaue value, long timestampMs) {
-		var updateResult = _cache.AddOrUpdate(value, timestampMs, out var old);
-		return (updateResult, old) switch {
-			(false, _) => ExecuteAfterHandlers(UpdateType.Same, key, value, null),
-			(_, null) => ExecuteAfterHandlers(UpdateType.Add, key, value, null),
-			_ => ExecuteAfterHandlers(UpdateType.Update, key, value, old)
-		};
-	}
-
-	private ValueTask HandleRawLiveDelete(TKey key, long timestampMs) {
-		if (!_cache.Remove(key, timestampMs, out var old))
-			return ValueTask.CompletedTask;
-		return ExecuteAfterHandlers(UpdateType.Delete, key, null, old);
-	}
 
 	private struct RawWorkItem {
 		public byte Kind;
@@ -457,18 +408,6 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 
 		public ValueTask OnCompletedAsync(Exception? error) => default;
 	}
-
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private async ValueTask ExecuteAfterHandlers(UpdateType type, TKey key, TVlaue? value, TVlaue? old) {
-		foreach (var handler in _afterHandlers)
-			try {
-				await handler.Handle(type, key, value, old);
-			}
-			catch (Exception e) {
-				_logger.AfterHandlerError(e);
-			}
-	}
-
 }
 
 internal class KafkaCacheConsumer : IDisposable {

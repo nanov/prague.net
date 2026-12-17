@@ -164,7 +164,7 @@ public class KeyFilterTests {
 
 	[Test]
 	public async Task WithKeyFilter_TreatAsDelete_AfterBufferFlush_RemovesKey_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "present");
 
@@ -240,7 +240,7 @@ public class KeyFilterTests {
 	/// </summary>
 	[Test]
 	public async Task WithKeyFilter_Skip_DoesNotSwallowTombstone_AfterBufferFlush_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "present");
 

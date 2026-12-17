@@ -87,7 +87,7 @@ public class LoadLivePhaseParityTests {
 	[TestCase(Supersede.KeyFilterSkip)]
 	[TestCase(Supersede.ValueFilterSkip)]
 	public async Task LoadPhase(Supersede supersede) {
-		var lastSpacer = SpacerFirstKey + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = SpacerFirstKey + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			ProduceValue(seeder, Key, KeptName);
 

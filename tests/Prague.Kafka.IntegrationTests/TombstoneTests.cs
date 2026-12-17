@@ -114,7 +114,7 @@ public class TombstoneTests {
 
 	[Test]
 	public async Task TombstoneAfterBufferFlushDuringInitialLoad_LeavesKeyAbsent() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "present");
 

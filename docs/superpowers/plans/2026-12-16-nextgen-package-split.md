@@ -140,7 +140,12 @@ Steps 4 and 9 are deferred with D1–D3.
     - Api maps `/prague` only when that model is registered, and `EndpointsMapped` moves to Api's own options.
     - The dashboard binds to the generic model. Kafka-only columns become optional fields or leave the main table.
     - Result: `Prague.Api` → Core + DI. Kafka never references ASP.NET.
-13. *Optional:* inside Kafka, extract the apply half of `KafkaCacheHandler`
+13. **Extract the apply half.** *Done 2026-12-17.* `IO/CacheFeedApplier.cs`: `CacheFeedApplier<TCache, TKey, TValue>`
+    (sealed, no Kafka types) owns the load-phase compacting buffer (`LoadUpsert`/`LoadRemove`/`EndLoad`) and the live
+    apply (`LiveUpsert`/`LiveDelete`/`LiveFiltered`) with the after-handlers; zero after-handlers skip the async method.
+    `KafkaCacheHandler` keeps decode, filters, enrich and the live ring. A/B on full-real (net10, 2 alternating rounds,
+    machine at load 7–16): ingest ~19k ent/s and query p50 97–98 µs on both sides, within noise.
+    Original plan: inside Kafka, extract the apply half of `KafkaCacheHandler`
     (`KafkaCacheConsumer.cs:345-470`) into an internal `CacheFeedApplier<,,>`, with an A/B run of the production
     shapes. This keeps option B a mechanical step if a second feed ever appears.
 

@@ -158,7 +158,7 @@ public class ValueFilterTests {
 
 	[Test]
 	public async Task WithValueFilter_TreatAsDelete_AfterBufferFlush_RemovesKey_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "active", 1);
 
