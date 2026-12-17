@@ -454,7 +454,6 @@ internal class KafkaCacheConsumer : IDisposable {
 		clientSettings.TryGetValue("group.id", out var configuredGroupId);
 
 		var config = new ConsumerConfig(clientSettings) {
-			BootstrapServers = configuration.BootstrapServers,
 			PartitionAssignmentStrategy = PartitionAssignmentStrategy.CooperativeSticky, // better safe then sorry
 			AllowAutoCreateTopics = false,
 			EnablePartitionEof = true,
@@ -468,6 +467,7 @@ internal class KafkaCacheConsumer : IDisposable {
 					? (int)TimeSpan.FromSeconds(globalOptions.StatisticsIntervalSeconds).TotalMilliseconds
 					: 0
 		};
+		configuration.ApplyBootstrapServers(config);
 
 		_handlersByName = _handlers
 			.ToFrozenDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)

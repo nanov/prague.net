@@ -61,10 +61,12 @@ Per-cluster options live in `KafkaCachesOptions` (namespace `Prague.Kafka.Option
 
 | Property | Meaning |
 | --- | --- |
-| `BootstrapServers` | Required. Comma-separated broker list. |
-| `ClientSettings` | Forwarded to librdkafka (`group.id`, `auto.offset.reset`, SASL settings, etc.). |
+| `BootstrapServers` | Required. Comma-separated broker list. A `bootstrap.servers` (or `metadata.broker.list`) entry in `ClientSettings` overrides it. |
+| `ClientSettings` | Forwarded to librdkafka (`group.id`, `client.id`, SASL settings, etc.). |
 | `Vars` | String-string map; values are substituted into topic names as `[v:key]`. |
 | `OAuthBearerTokenRefreshHandler` | Optional. SASL/OAUTHBEARER token refresh callback, attached to the cluster's consumer and producer. |
+
+The cache consumer needs to read every topic from the start under its own control, so it sets these over `ClientSettings`: `auto.offset.reset=earliest`, `enable.auto.commit=false`, `enable.auto.offset.store=false`, `enable.partition.eof=true`, `partition.assignment.strategy=cooperative-sticky`, `allow.auto.create.topics=false`, `fetch.wait.max.ms=250` and the statistics interval. `group.id` defaults to a per-process id when `ClientSettings` sets none.
 
 Brokers that authenticate clients with SASL/OAUTHBEARER need a token refresh callback, which `ClientSettings` cannot carry. librdkafka invokes the handler whenever it needs a token, passing the client and the `sasl.oauthbearer.config` value. The handler must call `OAuthBearerSetToken` or `OAuthBearerSetTokenFailure` on the client.
 

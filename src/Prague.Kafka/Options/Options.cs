@@ -13,6 +13,15 @@ public sealed record KafkaCachesOptions {
 	///   <see cref="ClientExtensions.OAuthBearerSetToken" /> or <see cref="ClientExtensions.OAuthBearerSetTokenFailure" />.
 	/// </summary>
 	public Action<IClient, string>? OAuthBearerTokenRefreshHandler { get; set; }
+
+	/// <summary>
+	///   Sets <see cref="BootstrapServers" /> on a client config unless <see cref="ClientSettings" /> names the brokers
+	///   itself (<c>bootstrap.servers</c>, or librdkafka's alias <c>metadata.broker.list</c>), which then wins.
+	/// </summary>
+	internal void ApplyBootstrapServers(ClientConfig config) {
+		if (!ClientSettings.ContainsKey("bootstrap.servers") && !ClientSettings.ContainsKey("metadata.broker.list"))
+			config.BootstrapServers = BootstrapServers;
+	}
 }
 
 public sealed record KafkaCachesGlobalOptions {

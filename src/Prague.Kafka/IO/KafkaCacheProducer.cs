@@ -23,9 +23,9 @@ public class KafkaCacheProducer : IDisposable {
 		ILogger<KafkaCacheProducer> logger) {
 		_logger = logger;
 		var config = new ProducerConfig(configuration.ClientSettings.ToDictionary(kv => kv.Key, kv => kv.Value)) {
-			BootstrapServers = configuration.BootstrapServers,
 			AllowAutoCreateTopics = false
 		};
+		configuration.ApplyBootstrapServers(config);
 		// gzip by default; a codec in ClientSettings wins ("compression.codec" is librdkafka's alias)
 		if (!configuration.ClientSettings.ContainsKey("compression.type") && !configuration.ClientSettings.ContainsKey("compression.codec"))
 			config.CompressionType = CompressionType.Gzip;
