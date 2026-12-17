@@ -30,13 +30,13 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | ok | 3 loggers with attributes |
 | C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | keep | deliberate public API: producer side of the numeric header filters (`context/kafka-serde.md`: do not delete) |
 | C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | ok | field + trait struct |
-| C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | ok | deleted (vague; producer error handler already set). Found: producer initializer forces `CompressionType = Gzip` after `ClientSettings`, overriding a user's `compression.type` — open |
+| C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | ok | deleted (vague; producer error handler already set). Found: producer initializer forces `CompressionType = Gzip` after `ClientSettings`, overriding a user's `compression.type` — fixed: gzip only when ClientSettings sets no codec |
 
 ## Prose
 
 | # | Task | Status | Notes |
 |---|---|---|---|
-| P1 | README Core Concepts…Concurrency duplicates www (~500 lines) | owner | ~500-line README cut: owner's call |
+| P1 | README Core Concepts…Concurrency duplicates www (~500 lines) | ok | Core Concepts…HTTP inspection (~540 lines) → one Learn-more list of docs links; Concurrency contract kept |
 | P2 | README Architecture/commands/Testing duplicates CLAUDE.md, stale | ok | tree gains DI package + samples; Testing → one line + link |
 | P3 | `llm-readme.txt` §13 duplicates skills anti-patterns | keep | llm-readme is the standalone file for assistants without the skills; duplication is its job |
 | P4 | Removal-history notes in `context/`, `llm-readme.txt` | ok | 5 history notes trimmed; joins.md keeps the why |
