@@ -17,6 +17,7 @@ public sealed class PragueCachesBuilder {
 		services.AddOptions();
 		services.TryAddSingleton<IDataCacheRegistry>(static sp => sp.GetRequiredService<IOptions<DataCacheRegistryBuilder>>()
 			.Value.Build(sp.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics, sp));
+		services.TryAddSingleton<PragueFeedsStatistics>();
 	}
 
 	public IServiceCollection Services { get; }

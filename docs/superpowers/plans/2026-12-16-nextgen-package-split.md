@@ -125,7 +125,14 @@ Steps 4 and 9 are deferred with D1–D3.
     `AddCache(Func<IServiceProvider, string>)` is public, and the flag lives on a private `AddCacheCore`.
     Bug fixed on the way: `AddInternal{X}()` passed the topic `"Prague..Internal"`, because the template it
     interpolated was never set. It now forwards to `AddInternalCache<X, K, V>()`, which uses the cache's own template.
-12. **Make Api Kafka-free** (D4), after steps 5–6. Kafka appears in two places
+12. **Make Api Kafka-free** (D4). *Done 2026-12-17.* `Prague.DependencyInjection` has `PragueFeedsStatistics`, which
+    collects `PragueFeedStatistics` (name, kind, initial load time, caches) from every registered
+    `IPragueFeedStatisticsSource`; each cache entry is a `Source` (the topic) over the cache's live Core statistics.
+    `AddKafka` registers a source that reports one feed per consumer. `/prague` serves `{ "feeds": [...] }` in camelCase,
+    always mapped (an empty list without a feed). Broker metrics, message counts and fetch-queue state stay in
+    `KafkaCachesStatistics`, OpenTelemetry and the health checks. The dashboard binds to `PragueFeedsStatistics`.
+    `Prague.Api` → Core + DI; `MapPragueEndpoints` no longer touches `KafkaStatisticsEnabled`.
+    Original plan: Kafka appears in two places
     only: the `/prague` statistics endpoint (`EndpointMappingExtensions.cs:61-69`) and `CacheDashboard.razor`
     (`KafkaCachesStatistics`, `KafkaDataCacheStatistics`), plus `_Imports.razor:6`.
     - `Prague.DependencyInjection` gets a small statistics model (feeds → caches: counts, lag, state), which Kafka

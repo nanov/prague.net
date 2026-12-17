@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prague.Core\Prague.Core.csproj"/>
-    <ProjectReference Include="..\Prague.Kafka\Prague.Kafka.csproj"/>
+    <ProjectReference Include="..\Prague.DependencyInjection\Prague.DependencyInjection.csproj"/>
   </ItemGroup>
 
   <ItemGroup>

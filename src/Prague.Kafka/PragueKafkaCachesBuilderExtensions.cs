@@ -68,6 +68,7 @@ public static class PragueKafkaCachesBuilderExtensions {
 		services.Configure<KafkaCachesGlobalOptions>(o => o.ClusterNames.Add(configsSectionName));
 
 		services.TryAddSingleton<KafkaCachesStatistics>(sp => new KafkaCachesStatistics());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IPragueFeedStatisticsSource, KafkaFeedStatisticsSource>());
 
 		var builder = new KafkaCacheHandlersBuilder(services, section);
 		configure.Invoke(builder);

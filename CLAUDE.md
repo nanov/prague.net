@@ -38,11 +38,12 @@ src/
   Prague.Codegen/      Roslyn source generator              → context/generated.md
   Prague.Core/         Runtime: InMemoryDataCache, indexing, query execution,
                        prepared/frozen queries, joins, T4 templates → context/core.md, query.md, joins.md
-  Prague.DependencyInjection/  AddPragueCaches: IDataCacheRegistry + cache singletons (Core + M.E.DI/Options)
+  Prague.DependencyInjection/  AddPragueCaches: IDataCacheRegistry + cache singletons, PragueFeedsStatistics
+                       (feeds report via IPragueFeedStatisticsSource) (Core + M.E.DI/Options)
   Prague/              Top-level package facade
   Prague.Kafka/        Raw zero-copy consumer/producer, SerDe,
                        filters, health, OTel, background worker → context/kafka.md
-  Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI
+  Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI (Core + DI only; statistics via PragueFeedsStatistics)
 tests/        NUnit projects per layer (Core, Generated, Kafka, Kafka.IntegrationTests); Tests.Models = fixtures lib
               Prague.DI.Tests covers AddPragueCaches; AddKafka is covered by Kafka.IntegrationTests.
 benchmarks/   Prague.Benchmarks (BenchmarkDotNet) + RESULTS.MD

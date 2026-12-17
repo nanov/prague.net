@@ -1,6 +1,8 @@
 namespace Prague.Api;
 
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Prague.DependencyInjection;
 using Core;
 using Microsoft.AspNetCore.Builder;
@@ -9,8 +11,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Kafka;
-using Kafka.Options;
 
 public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 	public static IEndpointRouteBuilder CacheMap<TCache, TKey, TValue>(IEndpointRouteBuilder endpoints)
@@ -68,10 +68,9 @@ public static class DataCachesEndpointsExtensions {
 			return endpoints;
 
 		endpoints.ServiceProvider.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics = true;
-		endpoints.ServiceProvider.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>().Value.KafkaStatisticsEnabled = true;
 
-		endpoints.MapGet("/prague", (KafkaCachesStatistics stats) =>
-			Results.Json(stats, KafkaCachesJsonContext.Default.KafkaCachesStatistics));
+		endpoints.MapGet("/prague", (PragueFeedsStatistics stats) =>
+			Results.Json(new PragueStatisticsResponse(stats.Collect()), PragueApiJsonContext.Default.PragueStatisticsResponse));
 
 		var registry = endpoints.ServiceProvider.GetRequiredService<IDataCacheRegistry>();
 		var builder = endpoints.MapGroup("/prague");
@@ -79,3 +78,10 @@ public static class DataCachesEndpointsExtensions {
 		return endpoints;
 	}
 }
+
+/// <summary>The <c>GET /prague</c> body: the feeds that fill the caches.</summary>
+public sealed record PragueStatisticsResponse(IReadOnlyList<PragueFeedStatistics> Feeds);
+
+[JsonSerializable(typeof(PragueStatisticsResponse))]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, IncludeFields = true)]
+internal sealed partial class PragueApiJsonContext : JsonSerializerContext;

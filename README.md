@@ -772,7 +772,7 @@ min by (consumer) (prague_kafka_consumer_health) == 0
 ## 🔎 HTTP inspection (`Prague.Api`, `Prague.Api.UI`)
 
 ```csharp
-app.MapPragueEndpoints();     // GET /prague (statistics), GET /prague/{CacheName}, GET /prague/{CacheName}/{id}
+app.MapPragueEndpoints();     // GET /prague (feed and cache statistics), GET /prague/{CacheName}, GET /prague/{CacheName}/{id}
 builder.AddPragueUI();        // + app.MapPragueUI() — a MudBlazor front end over the same registry
 ```
 

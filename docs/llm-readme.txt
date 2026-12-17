@@ -35,7 +35,8 @@ Prague.DependencyInjection  services.AddPragueCaches(c => c.AddCache<OrderCache>
                   IDataCacheRegistry singleton + one singleton per added cache. Repeated calls add up.
 Prague.Kafka      AddKafka (on the AddPragueCaches builder), raw zero-copy consumer/producer on the Nanov.Kafka fork
                   (namespace Nanov.Kafka), filters, health checks, OpenTelemetry.
-Prague.Api        MapPragueEndpoints(): GET /prague, /prague/{CacheName}, /prague/{CacheName}/{id}.
+Prague.Api        MapPragueEndpoints(): GET /prague (feeds -> caches statistics, from PragueFeedsStatistics),
+                  /prague/{CacheName}, /prague/{CacheName}/{id}. Depends on Core + DependencyInjection, not Kafka.
 Prague.Api.UI     AddPragueUI()/MapPragueUI(): MudBlazor UI over Prague.Api.
 
 Consumer projects: `using Prague.Core;` for everything (attributes, cache types, query extensions).

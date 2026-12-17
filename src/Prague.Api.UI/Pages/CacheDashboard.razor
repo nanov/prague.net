@@ -1,5 +1,5 @@
 @page "/prague/dashboard"
-@inject KafkaCachesStatistics Statistics
+@inject PragueFeedsStatistics Statistics
 
 <PageTitle>@AppName - Prague - Dashboard</PageTitle>
 
@@ -8,18 +8,18 @@
         <MudText Typo="Typo.h4" Class="mb-1">Cache Statistics</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">Real-time monitoring of your data caches</MudText>
     </div>
-    <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => StateHasChanged())"/>
+    <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Primary" Variant="Variant.Filled" OnClick="@Refresh"/>
 </div>
 
-@if (Statistics != null && Statistics.Consumers.Any()) {
+@if (_feeds.Count > 0) {
     <MudGrid Spacing="3" Class="mb-6">
         <MudItem xs="12" sm="6" md="3">
             <MudCard Elevation="2">
                 <MudCardContent>
                     <div class="d-flex justify-space-between align-center">
                         <div>
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">Consumers</MudText>
-                            <MudText Typo="Typo.h4" Class="mt-2">@Statistics.Consumers.Count</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Feeds</MudText>
+                            <MudText Typo="Typo.h4" Class="mt-2">@_feeds.Count</MudText>
                         </div>
                         <MudIcon Icon="@Icons.Material.Filled.Groups" Color="Color.Primary" Size="Size.Large"/>
                     </div>
@@ -33,7 +33,7 @@
                         <div>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Caches</MudText>
                             <MudText Typo="Typo.h4"
-                                     Class="mt-2">@Statistics.Consumers.Sum(c => c.Value.Caches.Count)</MudText>
+                                     Class="mt-2">@_feeds.Sum(f => f.Caches.Count)</MudText>
                         </div>
                         <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Success" Size="Size.Large"/>
                     </div>
@@ -47,7 +47,7 @@
                         <div>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Total Items (Live)</MudText>
                             <MudText Typo="Typo.h4"
-                                     Class="mt-2">@Statistics.Consumers.SelectMany(c => c.Value.Caches).Sum(cache => (long)cache.Value.LiveSize)</MudText>
+                                     Class="mt-2">@_feeds.SelectMany(f => f.Caches).Sum(cache => (long)cache.LiveSize)</MudText>
                         </div>
                         <MudIcon Icon="@Icons.Material.Filled.Inventory" Color="Color.Info" Size="Size.Large"/>
                     </div>
@@ -61,7 +61,7 @@
                         <div>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Total Index Keys (Live)</MudText>
                             <MudText Typo="Typo.h4"
-                                     Class="mt-2">@Statistics.Consumers.SelectMany(c => c.Value.Caches).SelectMany(c => c.Value.Indexes).Sum(i => (long)i.Value.LiveKeysSize)</MudText>
+                                     Class="mt-2">@_feeds.SelectMany(f => f.Caches).SelectMany(c => c.Indexes).Sum(i => (long)i.Value.LiveKeysSize)</MudText>
                         </div>
                         <MudIcon Icon="@Icons.Material.Filled.Key" Color="Color.Warning" Size="Size.Large"/>
                     </div>
@@ -70,21 +70,21 @@
         </MudItem>
     </MudGrid>
 
-    @foreach (var consumer in Statistics.Consumers) {
+    @foreach (var feed in _feeds) {
         <MudCard Elevation="2" Class="mb-4">
             <MudCardHeader>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">@consumer.Key</MudText>
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">Initial Load: @consumer.Value.InitialLoadTime.TotalMilliseconds.ToString("N0") ms</MudText>
+                    <MudText Typo="Typo.h6">@feed.Name <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@feed.Kind</MudChip></MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Initial Load: @feed.InitialLoadTime.TotalMilliseconds.ToString("N0") ms</MudText>
                 </CardHeaderContent>
                 <CardHeaderActions>
                     <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Default"/>
                 </CardHeaderActions>
             </MudCardHeader>
             <MudCardContent Class="pa-0">
-                <MudTable Items="@consumer.Value.Caches.Values" Hover="true" Elevation="0" Striped="true" @bind-SelectedItem="_selectedCache" OnRowClick="@OnRowClick" T="KafkaDataCacheStatistics">
+                <MudTable Items="@feed.Caches" Hover="true" Elevation="0" Striped="true" @bind-SelectedItem="_selectedCache" OnRowClick="@OnRowClick" T="PragueFeedCacheStatistics">
                     <HeaderContent>
-                        <MudTh>Topic</MudTh>
+                        <MudTh>Source</MudTh>
                         <MudTh>Live Size</MudTh>
                         <MudTh>Snapshot Size</MudTh>
                         <MudTh>Live Index Keys</MudTh>
@@ -92,8 +92,8 @@
                         <MudTh>Collected At</MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Topic">
-                            <MudText Typo="Typo.body2" Class="font-weight-medium">@context.TopicName</MudText>
+                        <MudTd DataLabel="Source">
+                            <MudText Typo="Typo.body2" Class="font-weight-medium">@context.Source</MudText>
                         </MudTd>
                         <MudTd DataLabel="Live Size">
                             <MudText Typo="Typo.body2" Color="Color.Primary">@context.LiveSize.ToString("N0")</MudText>
@@ -157,9 +157,18 @@ else {
 @code {
     private static readonly string AppName = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "App";
 
-    private KafkaDataCacheStatistics? _selectedCache;
+    private IReadOnlyList<PragueFeedStatistics> _feeds = [];
+    private PragueFeedCacheStatistics? _selectedCache;
 
-    private void OnRowClick(TableRowClickEventArgs<KafkaDataCacheStatistics> args) {
+    protected override void OnInitialized() => _feeds = Statistics.Collect();
+
+    private void Refresh() {
+        var selected = _selectedCache?.Source;
+        _feeds = Statistics.Collect();
+        _selectedCache = selected is null ? null : _feeds.SelectMany(f => f.Caches).FirstOrDefault(c => c.Source == selected);
+    }
+
+    private void OnRowClick(TableRowClickEventArgs<PragueFeedCacheStatistics> args) {
         _selectedCache = _selectedCache == args.Item ? null : args.Item;
     }
 }
