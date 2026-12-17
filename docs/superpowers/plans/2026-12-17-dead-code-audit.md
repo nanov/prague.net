@@ -16,7 +16,7 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C4 | `CacheQueryBuilder.Or.Extensions.cs:96`, `Statistics.cs:57` commented code | ok | comment-only; 11 lines |
 | C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | ok | class, its log, 6 tests pinning it; docs + upgrade-page line |
 | C6 | Codegen: 9 uncalled private generator methods | ok | 9 methods + 3 helpers they orphaned (`GeneratePredicateBuilder`, `GetSortFieldType`, pre-dead `GetConstructorArgumentValue`); 330 lines; 462 generated files byte-identical |
-| C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | todo | public surface: check |
+| C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | owner | not dead: every generated Kafka cache exposes public `CreateDump(path)`; no tests/docs/restore. Remove = feature decision |
 | C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | ok | 4 internal members, 0 callers |
 | C9 | `Internal/AliceInChains.cs` | ok | comment-only file, 0 refs |
 | C10 | `Indexing.GetKeysForSources` + `TryGetValuesWithSource` | ok | 2 internal members, 0 callers |
@@ -30,7 +30,7 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | ok | 3 loggers with attributes |
 | C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | keep | deliberate public API: producer side of the numeric header filters (`context/kafka-serde.md`: do not delete) |
 | C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | ok | field + trait struct |
-| C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | todo | |
+| C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | ok | deleted (vague; producer error handler already set). Found: producer initializer forces `CompressionType = Gzip` after `ClientSettings`, overriding a user's `compression.type` — open |
 
 ## Prose
 

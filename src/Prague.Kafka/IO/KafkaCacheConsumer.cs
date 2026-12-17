@@ -456,7 +456,6 @@ internal class KafkaCacheConsumer : IDisposable {
 		var config = new ConsumerConfig(clientSettings) {
 			BootstrapServers = configuration.BootstrapServers,
 			PartitionAssignmentStrategy = PartitionAssignmentStrategy.CooperativeSticky, // better safe then sorry
-			// TODO: add sensible conifg for fast consume, minumum latency
 			AllowAutoCreateTopics = false,
 			EnablePartitionEof = true,
 			GroupId = string.IsNullOrWhiteSpace(configuredGroupId) ? KafkaCaches.InstanceId.ToString() : configuredGroupId,
