@@ -7,7 +7,7 @@ description: The breaking changes since Prague 0.14 - target frameworks, AddPrag
 
 This release breaks source compatibility with 0.14 in the places listed below. Nothing is marked `[Obsolete]` first: the old names are gone, so the compiler finds every call site for you.
 
-Every C# block on this page compiles and runs in [`UpgradeFrom014.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs).
+Every C# block on this page compiles and runs in [`UpgradeFrom014.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs), except the MessagePack one, which comes from [`KafkaIntegration.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/Advanced/KafkaIntegration.cs).
 
 ## Summary
 
@@ -20,7 +20,7 @@ Every C# block on this page compiles and runs in [`UpgradeFrom014.cs`](https://g
 | `StatisticsEnabled` | `KafkaStatisticsEnabled` and `CollectStatistics` |
 | `EndpointsMapped` | removed |
 | `ICacheAfterHandler<,>`, `UpdateType` in `Prague.Kafka` | in `Prague.Core` |
-| `Enricher<T>` and other generator-facing types in `Prague.Kafka.Internal` | in `Prague.Kafka.Generated`, hidden |
+| Generator-facing types in `Prague.Kafka.Internal`, `Prague.Kafka`, `Prague.Kafka.SerDe` | in `Prague.Kafka.Generated`, hidden |
 | typeless polymorphic members | `[UnionTag<T>(n)]` |
 | `/prague`: `{ "Consumers": … }` | `{ "feeds": [ … ] }`, camelCase |
 
@@ -44,7 +44,7 @@ New: caches that no topic feeds can be registered without Kafka, `caches.AddCach
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs#upgrade-usings)]
 
-The types that generated code compiles against (`Enricher<T>`, `NoOpEnricher<T>`, `PartitionRouting`, `CacheSerde<T>`) moved from `Prague.Kafka.Internal` to `Prague.Kafka.Generated` and are hidden from IntelliSense. If your code named them, change the namespace. `Prague.Kafka.Internal` has no public types left. `KafkaCacheProducer` stays in `Prague.Kafka.IO`.
+The types that generated code compiles against moved to `Prague.Kafka.Generated`: `Enricher<T>` and `NoOpEnricher<T>` from `Prague.Kafka.Internal`, `PartitionRouting` from `Prague.Kafka`, and `CacheSerde<T>` from `Prague.Kafka.SerDe`. They are hidden from IntelliSense. If your code named them, change the namespace. `Prague.Kafka.Internal` has no public types left. `KafkaCacheProducer` stays in `Prague.Kafka.IO`.
 
 ## Statistics options
 
@@ -57,7 +57,7 @@ Both default to `true`.
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs#upgrade-statistics)]
 
-`EndpointsMapped` is gone. `MapPragueEndpoints` tracks per service provider whether it has mapped its routes, so a second call does nothing.
+`EndpointsMapped` is gone. `MapPragueEndpoints` tracks per service provider whether it has mapped its routes, so a second call does nothing. It also no longer turns statistics on: in 0.14 it forced `StatisticsEnabled = true`, now it leaves both options as configured, so an app that sets `CollectStatistics = false` gets no per-cache counters, and `/prague` reports zero sizes.
 
 ## MessagePack 4
 
