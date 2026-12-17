@@ -30,6 +30,15 @@ public static class PragueMessagePack {
 
 	private static readonly MessagePackSerializerOptions _defaultSentinel = CreateOptions(CreateDefaultFactory());
 
+	/// <summary>
+	///   Writes integers at full width (<c>int</c> 7 → <c>d2 00 00 00 07</c>), as v3's
+	///   <c>TypelessContractlessStandardResolver</c> did for a top-level integer. Kafka compacts and partitions by
+	///   key bytes, so <see cref="Generated.CacheSerde{T}"/> uses it for integer keys. Not on the default chain:
+	///   there it would also widen integer members inside objects, which v3 wrote compact.
+	/// </summary>
+	internal static readonly MessagePackSerializerOptions ForceSizeOptions = CreateOptions(
+		MessagePackFormatterFactory.Combine(new ForceSizeFormatterFactory(), MessagePackFormatterFactory.Default));
+
 	private static MessagePackSerializerOptions _options = _defaultSentinel;
 
 	public static MessagePackSerializerOptions Options => _options;
