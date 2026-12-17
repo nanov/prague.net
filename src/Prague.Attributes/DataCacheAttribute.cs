@@ -11,6 +11,13 @@ public sealed class DataCacheAttribute : Attribute {
 	}
 
 	public string? CacheClassName { get; set; }
+
+	/// <summary>
+	///   Experimental. The cache declares no <see cref="DataCacheIndexAttribute" /> of its own: the generator gives it
+	///   the indexes its prepared queries use, generated in the executable that hosts it from the usage every project
+	///   records. Uniqueness comes from <see cref="DataCacheUniqueAttribute" />.
+	/// </summary>
+	public bool DeriveIndexes { get; set; }
 }
 
 /// <summary>

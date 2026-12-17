@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Derived-index fixture, part 1: the shared cache library. It declares facts only (key, [DataCacheUnique]),
+       no [DataCacheIndex]; the hosting test executable generates the indexes the queries use. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Prague.Attributes\Prague.Attributes.csproj"/>
+    <ProjectReference Include="..\..\src\Prague.Core\Prague.Core.csproj"/>
+    <ProjectReference Include="..\..\src\Prague.Codegen\Prague.Codegen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+
+</Project>

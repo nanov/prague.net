@@ -1,6 +1,6 @@
 # Derived indexes: indexes from queries, not attributes (experimental)
 
-Status: design agreed 2026-12-17, step 1 not started. Branch `nextgen-derive-indexes`, on top of `nextgen`.
+Status: step 1 MVP implemented 2026-12-17 (see "MVP state" at the end). Branch `nextgen-derive-indexes`, on top of `nextgen`.
 
 ## Goal
 
@@ -79,7 +79,7 @@ Per member, the uses decide the index:
 
 | Uses of the member | Index |
 |---|---|
-| any range use | range (an equality use reads it as `[v, v]`) |
+| any range use | range; an equality use as well adds a unique or many index beside it (MVP; see open questions) |
 | equality only, member `[DataCacheUnique]` | unique |
 | equality only | many |
 | none | none |
@@ -102,7 +102,20 @@ Per member, the uses decide the index:
 
 ## Open questions
 
-- A member used both ways gets a range index only (one index, less memory). Measure against many + range.
+- A member used both ways gets both indexes in the MVP. A range index alone could serve equality as `[v, v]` with less memory; measure before switching.
 - Two executables in one compilation graph (a test project referencing the app) both register a set for
   the same cache: the registry has to merge them, deduplicated by member and kind, rather than let one win.
 - Whether `DeriveIndexes` becomes the default once the eager surface is covered.
+
+## MVP state
+
+Built: the attributes; `InMemoryDataCache` derived-index table (`TryAddDerivedIndex` / `GetDerivedIndex`, cold path)
+and the `DerivedIndexes<TCache>` registry; in the generator (`CacheGenerator.DerivedIndexes.cs`) the per-member
+lookup properties and `{Cache}DerivedPreparedQueryExtensions` (the existing prepared emitter, fed derived members),
+the chain finder, `[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing
+caches' generated output is byte-identical (462 files). Fixture: `tests/Prague.DerivedIndexes.{Caches,Queries,Tests}`
+— a cache library, a query-only library and the hosting test executable; 5 tests.
+
+Not yet: the diagnostics above; derived indexes in the cache's statistics; `[DataCache<T>]` external caches;
+nullable members; members compared by a foreign-key `JoinWith`; the eager surface; generator unit tests over
+single compilations (chain shapes, `Or` / `If` branches, a partial shell of the cache class).

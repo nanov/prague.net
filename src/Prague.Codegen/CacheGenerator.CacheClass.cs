@@ -962,12 +962,19 @@ public partial class CacheGenerator {
 
 		// Initialize QueryParser at end of constructor
 		sb.AppendLine($"            QueryParser = new {queryParserClassName}(this);");
+		// Derived indexes: add the sets the hosting executable registered (CacheGenerator.DerivedIndexes.cs).
+		var deriveIndexes = IsDeriveIndexes(classSymbol);
+		var derivedMembers = GetDerivedMembers(classSymbol, keyPropertyName, ExplicitlyIndexed(classSymbol));
+		if (deriveIndexes)
+			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<{cacheClassName}>.Apply(this);");
 		sb.AppendLine("        }");
 
 		// Generate overload with boolean parameter
 		sb.AppendLine();
 		sb.AppendLine($"        public {cacheClassName}(bool collectStatistics)");
 		sb.AppendLine("            : this(collectStatistics ? new DataCacheCountersStatisticsCollector() : null) { }");
+
+		EmitDerivedIndexProperties(sb, derivedMembers, cacheClassName, keyTypeName, documentTypeName);
 
 
 		// Generate AddGlobalIndexes method if there are any global last update index properties
@@ -1567,6 +1574,9 @@ public partial class CacheGenerator {
 			globalIndexOnKeyForField != null,
 			keyProperty?.Type.IsValueType ?? true,
 			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation));
+
+		EmitDerivedPreparedExtensions(sb, derivedMembers, cacheClassName, keyTypeName, documentTypeName,
+			SupportsOverloadResolutionPriority(compilation));
 
 		// Generate QueryParser class
 		GenerateQueryParserClass(sb, cacheClassName, classSymbol, documentTypeName, keyTypeName);

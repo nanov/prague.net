@@ -1288,7 +1288,7 @@ internal static class InMemoryDataCache {
 	internal static readonly DataCacheIndexType InternalIndex = (DataCacheIndexType)1982;
 }
 
-public sealed class InMemoryDataCache<TKey, TValue>
+public sealed partial class InMemoryDataCache<TKey, TValue>
 	: IDataCache<InMemoryDataCache<TKey, TValue>, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
 	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {

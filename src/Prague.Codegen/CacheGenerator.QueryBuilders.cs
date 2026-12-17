@@ -856,7 +856,8 @@ public partial class CacheGenerator {
 		bool hasGlobalKeyIndex,
 		string keyTypeName,
 		string documentTypeName,
-		bool collectionOverloads)
+		bool collectionOverloads,
+		string? extensionClassName = null)
 	{
 		var recorder = $"PreparedNarrowers<{keyTypeName}, {documentTypeName}, TArgs, TChain>";
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, {recorder}, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
@@ -885,7 +886,7 @@ public partial class CacheGenerator {
 
 		sb.AppendLine();
 		sb.AppendLine($"    /// <summary>Prepared-query extension methods for {cacheClassName}: the build-once / execute-on-demand twins of the eager With… methods. Bind on <c>Prepare()</c> / <c>Prepare&lt;TArgs&gt;()</c> builders and inside their <c>Or</c> / <c>If</c> branches.</summary>");
-		sb.AppendLine($"    public static class {cacheClassName}PreparedQueryExtensions");
+		sb.AppendLine($"    public static class {extensionClassName ?? cacheClassName + "PreparedQueryExtensions"}");
 		sb.AppendLine("    {");
 
 		// Helper: emit the prepared With family for one unique / many index (bound, selector, multi-value ×3).
