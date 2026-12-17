@@ -1,0 +1,44 @@
+# Dead-code and prose audit — task list (2026-12-17)
+
+Source: chisle audit of `nextgen`. Each task: re-verify the claim, apply, build, test.
+Perf: generator tasks must leave generated output byte-identical; runtime tasks delete only members with no
+callers, so no caller's code changes (benchmark only where a live path is touched).
+
+Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth it, reason given)
+
+## Code
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| C1 | `CacheQueryBuilder.cs:3121–3732` commented-out JoinLevel1..4 extensions | ok | comment-only diff verified; 612 lines |
+| C2 | `JoinQueryBuilders.cs:38–369` commented-out builders | ok | comment-only; 336 lines |
+| C3 | `ResolverChain.cs:706–858` commented-out inner processors | ok | comment-only; 157 lines |
+| C4 | `CacheQueryBuilder.Or.Extensions.cs:96`, `Statistics.cs:57` commented code | ok | comment-only; 11 lines |
+| C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | todo | |
+| C6 | Codegen: 9 uncalled private generator methods | todo | generated output must be byte-identical |
+| C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | todo | public surface: check |
+| C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | todo | check |
+| C9 | `Internal/AliceInChains.cs` | ok | comment-only file, 0 refs |
+| C10 | `Indexing.GetKeysForSources` + `TryGetValuesWithSource` | todo | check |
+| C11 | Unreferenced internal helpers (ValueSet, ValueDictionary, QueryResults, OrStep, ResolverChain) | todo | |
+| C12 | Dead markers in `IDataCacheEntity.cs` + `QueryDiscriminatorPOC.cs` | todo | |
+| C13 | Unused cloners in `Utils/Cloners.cs` | todo | |
+| C14 | `QuickLookupCache.GetOrAddRef` / `Snapshot` | todo | |
+| C15 | `Internal/Extensions.TryGetFirstBytes` + NET9 `#if` | todo | |
+| C16 | `SharedMemoryStreamPool` + `RecyclableMemoryStream` package | todo | public |
+| C17 | `SortedNoResolver` | todo | |
+| C18 | 3 uncalled `[LoggerMessage]` methods in `KafkaCacheConsumer.cs` | todo | |
+| C19 | `HeadersSerDe.SerializeInt` / `SerializeLong` | todo | public |
+| C20 | `IntoJoinKey` / `IntoJoinKeyTrait` | todo | |
+| C21 | Stale TODOs in `KafkaCacheProducer.cs`, `KafkaCacheConsumer.cs` | todo | |
+
+## Prose
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| P1 | README Core Concepts…Concurrency duplicates www (~500 lines) | todo | owner's call |
+| P2 | README Architecture/commands/Testing duplicates CLAUDE.md, stale | todo | |
+| P3 | `llm-readme.txt` §13 duplicates skills anti-patterns | todo | |
+| P4 | Removal-history notes in `context/`, `llm-readme.txt` | todo | |
+| P5 | CLAUDE.md T4 invariant narrative | todo | |
+| P6 | CLAUDE.md "Frozen work in flight" row | todo | |
