@@ -976,8 +976,10 @@ public partial class CacheGenerator {
 		// Derived indexes: add the sets the hosting executable registered (CacheGenerator.DerivedIndexes.cs).
 		var deriveIndexes = IsDeriveIndexes(classSymbol);
 		var derivedMembers = GetDerivedMembers(classSymbol, keyPropertyName, ExplicitlyIndexed(classSymbol));
-		if (deriveIndexes)
+		if (deriveIndexes) {
 			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<{cacheClassName}>.Apply(this);");
+			sb.AppendLine("            Cache.AddDerivedIndexStatistics(_statistics);");
+		}
 		sb.AppendLine("        }");
 
 		// Generate overload with boolean parameter

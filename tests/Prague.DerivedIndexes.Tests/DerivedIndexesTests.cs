@@ -264,4 +264,22 @@ public class DerivedIndexesTests {
 		Assert.That(jazz, Is.EqualTo(new[] { 9L }));
 		Assert.That(north.Select(t => t.Id), Is.EqualTo(new[] { 1L }));
 	}
+
+	// ---- statistics ----
+
+	[Test]
+	public void DerivedIndexes_AreInTheCacheStatistics_UnderTheirExplicitNames() {
+		var indexes = Shows().Statistics.Indexes;
+		var bookings = new BookingCache().Statistics.Indexes;
+
+		Assert.Multiple(() => {
+			Assert.That(indexes["StatusIndex"].Type, Is.EqualTo(DataCacheIndexType.Many));
+			Assert.That(indexes["CodeIndex"].Type, Is.EqualTo(DataCacheIndexType.Unique));
+			Assert.That(indexes["StartsRangeIndex"].Type, Is.EqualTo(DataCacheIndexType.Range));
+			Assert.That(indexes["CancelledAtRangeIndex"].Type, Is.EqualTo(DataCacheIndexType.Range));
+			Assert.That(indexes.ContainsKey("RatingIndex"), Is.False);
+			Assert.That(bookings.ContainsKey("ShowIdIndex"), Is.True);
+			Assert.That(bookings.ContainsKey("ReplacesShowIdIndex"), Is.False);
+		});
+	}
 }

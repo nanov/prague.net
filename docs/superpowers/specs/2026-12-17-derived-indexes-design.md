@@ -118,12 +118,18 @@ A call is matched to its foreign key by the join's name (`{T}[By{Prop}]`) in bot
 return type supplies the documents a reverse join needs from metadata. A `WithX` inside a join's filter
 narrows the far side of the join. Dual-form foreign keys keep their always-built index.
 
+### Statistics
+
+After applying the registered sets, the cache's constructor lists its derived indexes in `Statistics.Indexes`
+(and so in `GET /prague`) under the names the explicit indexes would have: `StatusIndex`, `StartsRangeIndex`,
+`ShowIdIndex`. Key sets are left out, as explicit ones are.
+
 ## Scope
 
 - `WithX` / `WithoutX` calls in any shape, prepared and eager: chains, locals, helper methods, `Or` / `If` /
   `Match` branches, join filters. Equality, `In`, range and has-value narrowers.
 - Unique, many, range and key-set indexes; nullable members; direct-form foreign keys.
-- Not yet: value indexes, dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
+- Not yet: dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
   directly, `[DataCache<T>]` external caches.
 
 ## Later
@@ -148,8 +154,7 @@ eager extension classes, the lazy foreign-key index properties and factories, th
 `WithoutX`, joins and their filters, with same-project name resolution and CACHE056),
 `[assembly: PragueIndexUse]` and the executable's module-initializer registrations. Existing caches' generated
 output is byte-identical (462 files). Fixture: `tests/Prague.DerivedIndexes.{Caches,Queries,Tests}` — a cache
-library, a query-only library and the hosting test executable with its own derived cache; 18 tests.
+library, a query-only library and the hosting test executable with its own derived cache; 19 tests.
 
-Not yet: an info diagnostic listing the derived indexes; a test for CACHE056; derived indexes in the cache's
-statistics; generator unit tests over single compilations (aliases, nested namespaces, global usings, a
+Not yet: an info diagnostic listing the derived indexes; a test for CACHE056; generator unit tests over single compilations (aliases, nested namespaces, global usings, a
 partial shell of the cache class, every foreign-key shape).

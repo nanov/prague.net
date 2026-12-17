@@ -72,6 +72,24 @@ public sealed partial class InMemoryDataCache<TKey, TValue> {
 		return index;
 	}
 
+	/// <summary>
+	///   Lists the derived indexes in <paramref name="statistics" />, named as the explicit index would be
+	///   (<c>StatusIndex</c>, <c>StartsRangeIndex</c>). Key sets are left out, as explicit ones are.
+	/// </summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public void AddDerivedIndexStatistics(DataCacheStatistics statistics) {
+		if (_derivedIndexes is null)
+			return;
+		foreach (var ((member, use), index) in _derivedIndexes) {
+			if (index is not ICountableCacheIndex countable || index is CacheKeySetIndex<TKey, TValue>)
+				continue;
+			if (use == DerivedIndexUse.Range)
+				statistics.AddIndex(member + "RangeIndex", DataCacheIndexType.Range, countable);
+			else
+				statistics.AddIndex(member + "Index", index is IUniqueCacheIndex ? DataCacheIndexType.Unique : DataCacheIndexType.Many, countable);
+		}
+	}
+
 	private void AddMaintained(ICacheIndex<TKey, TValue> index) {
 		var len = _indeces.Length;
 		Array.Resize(ref _indeces, len + 1);

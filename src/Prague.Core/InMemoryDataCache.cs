@@ -24,6 +24,9 @@ public interface ICacheIndex<in TKey, in TValue> {
 	internal void Update(TKey key, int keyHash, TValue originalValue, TValue newValue, long timestampMs);
 }
 
+/// <summary>Marks a unique index, so cold code (statistics) can tell one from a many index without its type arguments.</summary>
+internal interface IUniqueCacheIndex { }
+
 public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 	where TIndexKey : notnull
 	where TKey : notnull {
@@ -382,7 +385,7 @@ public sealed class CacheSymmetricUniqueIndex<TKey, TValue, TIndexKey> : CacheUn
 }
 
 public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey, TValue, TIndexKey>,
-	ICacheIndex<TKey, TValue>, ICountableCacheIndex
+	ICacheIndex<TKey, TValue>, ICountableCacheIndex, IUniqueCacheIndex
 	where TIndexKey : notnull
 	where TKey : notnull {
 	private readonly ConcurrentCacheStore<TIndexKey, TKey> _cache = new();
