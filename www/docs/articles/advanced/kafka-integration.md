@@ -61,7 +61,7 @@ Per-cluster options live in `KafkaCachesOptions` (namespace `Prague.Kafka.Option
 
 | Property | Meaning |
 | --- | --- |
-| `BootstrapServers` | Required. Comma-separated broker list. A `bootstrap.servers` (or `metadata.broker.list`) entry in `ClientSettings` overrides it. |
+| `BootstrapServers` | Comma-separated broker list. A `bootstrap.servers` (or `metadata.broker.list`) entry in `ClientSettings` overrides it. The property is `required` in an object initializer; bound from configuration, it can be left out when `ClientSettings` names the brokers. |
 | `ClientSettings` | Forwarded to librdkafka (`group.id`, `client.id`, SASL settings, etc.). |
 | `Vars` | String-string map; values are substituted into topic names as `[v:key]`. |
 | `OAuthBearerTokenRefreshHandler` | Optional. SASL/OAUTHBEARER token refresh callback, attached to the cluster's consumer and producer. |
