@@ -244,7 +244,7 @@ Declaration order no longer decides the seed.
 One category per run, in-process, nothing else on the machine, and write down the load average next to the numbers:
 
 ```bash
-dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <category>
+dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <category>
 ```
 
 Category names are the `[BenchmarkCategory]` strings in `benchmarks/Prague.Benchmarks/*.cs` (for example `Unique`, `ListList`, `Or`, `SortBounded_ListList`, `JoinOne`, `Fk_ManyToOne`). A `--quick [--target <category>]` mode runs a short in-process job over shapes A and B plus the target and prints one line per method; it steers work, but a keep-or-kill decision still takes one full single-category run. Append new tables to `RESULTS.MD` under a header that names what changed and the load the machine carried.

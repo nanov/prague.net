@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using NUnit.Framework;
 using Prague.Api;
 using Prague.Core;
+using Prague.DependencyInjection;
 using Prague.Kafka;
 using Prague.Kafka.IO;
 using Prague.Kafka.Options;
@@ -159,6 +160,27 @@ public class HostWithDi {
 		// No Vars["env"]: the template is used verbatim, so the consumer would subscribe to a topic literally named
 		// "orders.[v:env]". Check Topic at startup if your templates carry placeholders.
 		Assert.That(provider.GetRequiredService<OrderCache>().Topic, Is.EqualTo("orders.[v:env]"));
+	}
+
+	[Test]
+	public void PlainCachesNextToKafka() {
+		var services = new ServiceCollection();
+		services.AddLogging();
+		services.AddSingleton(Config(("kafkaCaches:BootstrapServers", "kafka:9092")));
+
+		#region host-plain-and-kafka
+		services.AddPragueCaches(
+			caches => caches
+				.AddCache<ProductCache>()                                  // registry + singleton, filled by your code
+				.AddKafka(b => b.AddCache<OrderCache, string, Order>()),   // consumed from its topic
+			options => options.CollectStatistics = false);                 // per-cache operation counters, on by default
+		#endregion
+
+		using var provider = services.BuildServiceProvider();
+		var registry = provider.GetRequiredService<IDataCacheRegistry>();
+		Assert.That(provider.GetRequiredService<ProductCache>(), Is.SameAs(registry.GetCache<ProductCache>()));
+		Assert.That(provider.GetRequiredService<OrderCache>(), Is.SameAs(registry.GetCache<OrderCache>()));
+		Assert.That(provider.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics, Is.False);
 	}
 
 	[Test]

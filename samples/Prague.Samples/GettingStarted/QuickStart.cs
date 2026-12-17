@@ -36,6 +36,21 @@ public class QuickStart {
 	}
 
 	[Test]
+	public void CreateCacheThroughDi() {
+		var services = new ServiceCollection();
+
+		#region create-cache-di
+		services.AddPragueCaches(caches => caches.AddCache<OrderCache>());
+
+		var serviceProvider = services.BuildServiceProvider();   // in an app: the host's provider
+		var cache = serviceProvider.GetRequiredService<OrderCache>();
+		#endregion
+
+		Assert.That(cache, Is.SameAs(serviceProvider.GetRequiredService<IDataCacheRegistry>().GetCache<OrderCache>()));
+		serviceProvider.Dispose();
+	}
+
+	[Test]
 	public void CreateCacheFromKafkaThroughDi() {
 		var services = new ServiceCollection();
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());   // a host registers this for you

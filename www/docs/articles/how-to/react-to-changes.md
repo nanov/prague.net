@@ -7,7 +7,7 @@ description: Run code after a cache applies a live message with ICacheAfterHandl
 
 **Goal:** maintain a derived structure (here, open order total per customer) that follows the cache as messages arrive, without polling.
 
-**Prerequisite:** a cache registered through `AddKafkaCaches`. The code is in [`ReactToChanges.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/ReactToChanges.cs); the registration block is compiled-only, the rest runs as tests.
+**Prerequisite:** a cache registered through `AddPragueCaches(c => c.AddKafka(...))`. The code is in [`ReactToChanges.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/ReactToChanges.cs); the registration block is compiled-only, the rest runs as tests.
 
 ## 1. Implement the handler
 

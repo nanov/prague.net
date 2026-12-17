@@ -7,7 +7,7 @@ description: Keep unwanted Kafka messages out of a cache with header, key and va
 
 **Goal:** decide per message whether it enters the cache, before it costs you an index write, and without a consumer group per tenant.
 
-**Prerequisite:** a cache registered through `AddKafkaCaches` ([Kafka Integration](../advanced/kafka-integration.md)). Filters are declared on the handler builder, so each block below is a compiled registration method; the one test builds the container with each of them. The code is in [`WriteAFilter.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/WriteAFilter.cs).
+**Prerequisite:** a cache registered through `AddPragueCaches(c => c.AddKafka(...))` ([Kafka Integration](../advanced/kafka-integration.md)). Filters are declared on the handler builder, so each block below is a compiled registration method; the one test builds the container with each of them. The code is in [`WriteAFilter.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/WriteAFilter.cs).
 
 ## 1. Header filters: cheapest, run first
 

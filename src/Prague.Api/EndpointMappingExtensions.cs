@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 	public static IEndpointRouteBuilder CacheMap<TCache, TKey, TValue>(IEndpointRouteBuilder endpoints)
@@ -66,8 +65,6 @@ public static class DataCachesEndpointsExtensions {
 		// Once per service provider: a second call would map duplicate routes.
 		if (!Mapped.TryAdd(endpoints.ServiceProvider, Marker))
 			return endpoints;
-
-		endpoints.ServiceProvider.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics = true;
 
 		endpoints.MapGet("/prague", (PragueFeedsStatistics stats) =>
 			Results.Json(new PragueStatisticsResponse(stats.Collect()), PragueApiJsonContext.Default.PragueStatisticsResponse));

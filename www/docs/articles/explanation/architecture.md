@@ -29,8 +29,8 @@ For the `Order` entity used across these docs it writes, per type:
 | `…Order.Clone.g.cs` | `partial class Order : ICacheClonable<Order>, IDataCacheItem<string, Order>` — `Clone()` and the `__PragueMetadata__` (Kafka timestamp and offset) slot |
 
 and once per assembly: `CacheEqualityHelper_{Assembly}` and `CacheCloneHelper_{Assembly}` (the bodies the
-partials delegate to), a `DataCachesResolver` for `System.Text.Json`, the `Add{Xxx}Cache(…)` builder
-methods for `AddKafkaCaches`, and one `.GlobalIndex.g.cs` per `IDataCacheGlobalLastUpdateIndex` type.
+partials delegate to), a `DataCachesResolver` for `System.Text.Json`, the `Add{Cache}(…)` and
+`AddInternal{Cache}()` shorthands for `AddKafka`'s builder (`AddOrderCache()`, …), and one `.GlobalIndex.g.cs` per `IDataCacheGlobalLastUpdateIndex` type.
 
 The `OrderCache` partial holds:
 
@@ -46,7 +46,7 @@ The `OrderCache` partial holds:
   *discriminator* — names `OrderCache`.
 - `ByCreatedAtComparer`, one `IComparer<Order>` per `[DataCacheSort]`.
 - `AddJoinedCaches(...)` and `AddGlobalIndexes(...)`, which the `DataCacheRegistryBuilder` and
-  `AddKafkaCaches` call for you.
+  `AddPragueCaches` call for you.
 
 `OrderCacheQueryExtensions` is where the fluent surface lives: `WithCustomerId(int)`, `WithStatus(…)`,
 `WithCreatedAtUnixMs(q => q.Gte(…))`, `WithSettledAtUnixMs()` / `WithoutSettledAtUnixMs()`, `WithKey`,

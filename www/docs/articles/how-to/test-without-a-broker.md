@@ -13,7 +13,7 @@ description: Unit-test code that reads caches by constructing them directly or t
 
 ## The code under test
 
-A read model that takes two caches and knows nothing about where their data comes from. That is the seam: in production `AddKafkaCaches` fills them, in a test you do.
+A read model that takes two caches and knows nothing about where their data comes from. That is the seam: in production the Kafka feed fills them, in a test you do.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/TestWithoutABroker.cs#test-subject)]
 
@@ -49,7 +49,7 @@ A frozen query is a plan; the eager query is its specification. Compare them ove
 
 ## 6. The real container, not started
 
-`AddKafkaCaches` creates no consumer until the hosted service is resolved, and contacts no broker until it starts. Build the provider, resolve the cache singletons and seed them: your services then run against the same instances the app would inject. The test proves the wiring: the handler the cache would call is the instance readers inject. It does not feed the handler; seeding goes around the consumer, so the projection stays empty.
+`AddKafka` creates no consumer until the hosted service is resolved, and contacts no broker until it starts. Build the provider, resolve the cache singletons and seed them: your services then run against the same instances the app would inject. The test proves the wiring: the handler the cache would call is the instance readers inject. It does not feed the handler; seeding goes around the consumer, so the projection stays empty.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/TestWithoutABroker.cs#test-di-container)]
 

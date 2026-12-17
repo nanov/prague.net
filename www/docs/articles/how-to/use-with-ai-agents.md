@@ -17,7 +17,7 @@ The `Prague` package carries five [agent skills](https://agentskills.io): Markdo
 |---|---|
 | `prague-modeling` | declaring caches, referencing or copying a topic's contract, choosing indexes, foreign keys, changing a cached row |
 | `prague-queries` | eager queries, pooled results, sorting and paging, prepared and frozen queries, joins, the registry |
-| `prague-kafka` | `AddKafkaCaches`, topic templates, initial load, hosting, producing, health checks, metrics |
+| `prague-kafka` | `AddPragueCaches` + `AddKafka`, topic templates, initial load, hosting, producing, health checks, metrics |
 | `prague-handlers` | header, key and value filters, `treatAsDelete`, after-handlers and every `UpdateType` |
 | `prague-testing` | broker-free tests, driving handlers by hand, frozen-against-eager checks, Testcontainers |
 

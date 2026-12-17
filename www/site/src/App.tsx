@@ -287,13 +287,13 @@ export default function App() {
 						<h2 id="packages-title" className="text-2xl sm:text-3xl font-bold uppercase italic tracking-tighter">Packages</h2>
 					</div>
 					<pre className="bg-white border border-brand-black/10 rounded-[1.5rem] sm:rounded-[2rem] p-6 sm:p-8 overflow-x-auto text-[13px] leading-relaxed font-mono" tabIndex={0}>
-						<code>{`dotnet add package Prague          # facade: Core + Attributes + Codegen
-dotnet add package Prague.Kafka    # consumer/producer, filters, health checks, OpenTelemetry
-dotnet add package Prague.Api      # optional: HTTP inspection endpoints
-dotnet add package Prague.Api.UI   # optional: Blazor UI over Prague.Api`}</code>
+						<code>{`dotnet add package Prague                      # Core + Attributes + Codegen + Kafka (+ DependencyInjection)
+dotnet add package Prague.DependencyInjection  # AddPragueCaches for caches without Kafka
+dotnet add package Prague.Api                  # optional: HTTP inspection endpoints
+dotnet add package Prague.Api.UI               # optional: Blazor UI over Prague.Api`}</code>
 					</pre>
 					<p className="mt-6 text-brand-black/75 max-w-3xl leading-relaxed">
-						Every package targets <code className="font-mono text-sm">net9.0</code>, <code className="font-mono text-sm">net10.0</code> and <code className="font-mono text-sm">net11.0</code>.
+						Every package targets <code className="font-mono text-sm">net10.0</code> and <code className="font-mono text-sm">net11.0</code>.
 						Published versions are on <a href={NUGET_URL} className="font-bold underline underline-offset-4 decoration-brand-orange decoration-2">NuGet</a>.
 						MIT licensed.
 					</p>
