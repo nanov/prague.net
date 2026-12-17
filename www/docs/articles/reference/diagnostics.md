@@ -507,6 +507,24 @@ public CurrencyCode Quote { get; init; }
 
 Remove `[DataCacheIndex]`.
 
+## CACHE053 — `[DataCacheStringIntern]` on a property that is not partial
+
+Fires when `[DataCacheStringIntern]` sits on a property not declared `partial`. Prague generates the property's implementing part, so the property needs the C# 13 `partial` modifier.
+
+```csharp
+[DataCacheStringIntern(false)]
+public string Note { get; set; }   // CACHE053: declare it `public partial string Note { get; set; }`
+```
+
+## CACHE054 — `[DataCacheStringIntern]` on a non-string property
+
+Fires when `[DataCacheStringIntern]` sits on a property whose type is not `string`. Only strings are interned.
+
+```csharp
+[DataCacheStringIntern(false)]
+public partial int Count { get; set; }   // CACHE054
+```
+
 ## CACHE055 — String-intern opt-out ignored by MessagePack's source generator (warning)
 
 Fires when `[DataCacheStringIntern(false)]` sits on an instance property of a `[MessagePackObject]` type that MessagePack's source generator handles. Prague opts the property out by generating a `[MessagePackFormatter]` attribute for it. MessagePack's generator cannot see attributes another generator adds, and its formatter is consulted first, so the property would be interned anyway.

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Nanov.Kafka;
 using NUnit.Framework;
 using OpenTelemetry.Metrics;
 using Prague.Core;
@@ -36,6 +37,15 @@ public interface IClock {
 
 public interface IRegionPolicy {
 	bool Allows(int customerId);
+}
+#endregion
+
+#region string-intern-opt-out
+public partial class AuditEntry {
+	public string Status { get; set; } = "";   // interned: few distinct values
+
+	[DataCacheStringIntern(false)]
+	public partial string Message { get; set; }   // free text: decoded fresh every time
 }
 #endregion
 
@@ -99,6 +109,35 @@ public class KafkaIntegration {
 		using var provider = services.BuildServiceProvider();
 
 		Assert.That(provider.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>().Value.StatisticsIntervalSeconds, Is.EqualTo(60u));
+	}
+
+	[Test]
+	public void OAuthBearer() {
+		var services = NewServices();
+
+		#region oauthbearer
+		services.AddPragueCaches(caches => caches.AddKafka(
+			o => {
+				o.BootstrapServers = "kafka:9092";
+				o.ClientSettings["security.protocol"] = "SASL_SSL";
+				o.ClientSettings["sasl.mechanism"] = "OAUTHBEARER";
+				o.OAuthBearerTokenRefreshHandler = (client, _) => {
+					try {
+						var (token, expiresAt) = CurrentAccessToken();
+						client.OAuthBearerSetToken(token, expiresAt.ToUnixTimeMilliseconds(), "orders-view");
+					}
+					catch (Exception e) {
+						client.OAuthBearerSetTokenFailure(e.Message);
+					}
+				};
+			},
+			builder => builder.AddCache<OrderCache, string, Order>()));
+		#endregion
+
+		using var provider = services.BuildServiceProvider();
+		var options = provider.GetRequiredService<IOptionsMonitor<KafkaCachesOptions>>().Get("kafkaCaches");
+
+		Assert.That(options.OAuthBearerTokenRefreshHandler, Is.Not.Null);
 	}
 
 	[Test]
@@ -266,6 +305,18 @@ public class KafkaIntegration {
 		Assert.That(provider.GetRequiredService<OrderCache>(), Is.Not.Null);
 	}
 
+	[Test]
+	public void StringInternOptOut() {
+		var bytes = MessagePackSerializer.Serialize(
+			new AuditEntry { Status = "rejected", Message = "card declined by issuer" }, PragueMessagePack.Options);
+
+		var a = MessagePackSerializer.Deserialize<AuditEntry>(bytes, PragueMessagePack.Options);
+		var b = MessagePackSerializer.Deserialize<AuditEntry>(bytes, PragueMessagePack.Options);
+
+		Assert.That(b.Status, Is.SameAs(a.Status));
+		Assert.That(b.Message, Is.EqualTo(a.Message).And.Not.SameAs(a.Message));
+	}
+
 	// Wiring that needs a live cluster: compiled, never run here.
 
 	#region await-initial-load
@@ -307,6 +358,15 @@ public class KafkaIntegration {
 	}
 	#endregion
 
+	#region produce-to-partition
+	public static void WriteToPartition(OrderCache orders, Order order) {
+		orders.AddOrUpdateAndProduce(2, order);               // a new key: produced to partition 2
+		orders.AddOrUpdateAndProduce(order);                  // later writes of the key stay on partition 2
+		orders.AddOrUpdateAndProduce(2, order, force: true);  // the force overload takes a partition too
+		orders.RemoveAndProduce(2, order.OrderId);            // the tombstone must reach the record's partition
+	}
+	#endregion
+
 	#region produce-all
 	// Repair only: snapshots the whole store under its locks, then produces one record per resident key.
 	public static int ReSeedTopic(OrderCache orders) => orders.ForceProduceAll();
@@ -317,6 +377,9 @@ public class KafkaIntegration {
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());   // a host registers this for you
 		return services;
 	}
+
+	private static (string Token, DateTimeOffset ExpiresAt) CurrentAccessToken()
+		=> ("token", DateTimeOffset.UtcNow.AddHours(1));
 
 	private sealed class TopicNames {
 		public string Shipments { get; init; } = "shipments";
