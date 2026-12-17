@@ -78,7 +78,7 @@ All three JoinMany resolvers (`JoinManyRightListIndexResolver`, `JoinManyLeftSym
    - **a later inner join, reference right:** `accessor.RetainNonNullSlots<TLeftKey,TRightValue>(ref candidates)` — drops `_results` entries whose Right_N slot is null (a miss, a predicate reject, or a row an earlier join created that this one did not match) and narrows candidates. A slot is non-null **IFF** this resolver wrote it via `container.Add`;
    - **a later inner join, struct right** (a default struct is not null): the execute matches into a map and the post-walk keeps rows by key, `RetainRows(KeepRowsInMap)` — see *Inner row order and the post-walk by key* above. `TRightValue` cannot be `Nullable<T>` (it implements the cache interfaces), so value types are exactly the struct case.
 
-This replaced the old miss-callback infra (`IInnerJoinContainer`, `UnsafeInnerResolverContainer`, etc., ~550 lines removed): 1 pair walk instead of 2, sequential filter walk instead of per-miss hash-removes.
+This replaced the old miss-callback infra (`IInnerJoinContainer`, `UnsafeInnerResolverContainer`, etc.): 1 pair walk instead of 2, sequential filter walk instead of per-miss hash-removes.
 
 ## Chained joins
 

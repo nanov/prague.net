@@ -36,9 +36,9 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 
 | # | Task | Status | Notes |
 |---|---|---|---|
-| P1 | README Core Concepts…Concurrency duplicates www (~500 lines) | todo | owner's call |
-| P2 | README Architecture/commands/Testing duplicates CLAUDE.md, stale | todo | |
-| P3 | `llm-readme.txt` §13 duplicates skills anti-patterns | todo | |
-| P4 | Removal-history notes in `context/`, `llm-readme.txt` | todo | |
-| P5 | CLAUDE.md T4 invariant narrative | todo | |
-| P6 | CLAUDE.md "Frozen work in flight" row | todo | |
+| P1 | README Core Concepts…Concurrency duplicates www (~500 lines) | owner | ~500-line README cut: owner's call |
+| P2 | README Architecture/commands/Testing duplicates CLAUDE.md, stale | ok | tree gains DI package + samples; Testing → one line + link |
+| P3 | `llm-readme.txt` §13 duplicates skills anti-patterns | keep | llm-readme is the standalone file for assistants without the skills; duplication is its job |
+| P4 | Removal-history notes in `context/`, `llm-readme.txt` | ok | 5 history notes trimmed; joins.md keeps the why |
+| P5 | CLAUDE.md T4 invariant narrative | ok | + MessagePack invariant now names `OptionsFor<T>()` |
+| P6 | CLAUDE.md "Frozen work in flight" row | ok | relabelled as design history |

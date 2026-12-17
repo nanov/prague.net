@@ -808,11 +808,13 @@ src/
   Prague.Codegen/      Roslyn source generator (netstandard2.0)
   Prague.Core/         Runtime: InMemoryDataCache, indexing, query execution, prepared/frozen
                        queries, joins, T4-generated combinatorial join builders
+  Prague.DependencyInjection/  AddPragueCaches: registry + cache singletons, feed statistics
   Prague/              Top-level package facade
   Prague.Kafka/        Raw zero-copy consumer/producer, SerDe, filters, health, OTel, background worker
-  Prague.Api/ Prague.Api.UI/   HTTP inspection surface + UI
+  Prague.Api/ Prague.Api.UI/   HTTP inspection surface + UI (no Kafka dependency)
 tests/        NUnit per layer: Core (raw POCOs, no codegen), Generated (through codegen), Kafka
-              (broker-free), Kafka.IntegrationTests (Testcontainers), Tests.Models (fixtures)
+              (broker-free), Kafka.IntegrationTests (Testcontainers), DI, Tests.Models (fixtures)
+samples/      Prague.Samples: every code block on the docs site, compiled and run as tests
 benchmarks/   BenchmarkDotNet + RESULTS.MD (every measured table)
 perf/         Regression tripwire — compare.py diffs runs against perf/baseline/<machine>.json
 context/      Topic-first engineering notes (indexes, query, joins, kafka, …)
@@ -831,23 +833,8 @@ perf/run.sh core|sort|sim|concurrent|all
 
 ## 🧪 Testing
 
-A cache is a plain object — no mocks, no broker needed for the data path.
-
-```csharp
-[Test]
-public void Finds_orders_by_customer() {
-    var cache = new OrderCache();
-    cache.AddOrUpdate(new Order { OrderId = "T-1", CustomerId = 42, /* … */ });
-
-    using var results = cache.Query().WithCustomerId(42).ExecutePooled();
-
-    Assert.That(results.Count, Is.EqualTo(1));
-}
-```
-
-For the Kafka path there is no in-memory broker substitute; Prague's own integration tests run against
-Testcontainers. Give each consumer under test its own `group.id`, and remember a process does not consume
-what it produced.
+A cache is a plain object: `new OrderCache()`, write, query, assert. No mocks, no broker for the data path.
+See [Test without a broker](www/docs/articles/how-to/test-without-a-broker.md).
 
 ---
 

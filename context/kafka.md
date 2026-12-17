@@ -15,7 +15,7 @@ Kafka consumer/producer integration, SerDe, filters, health, OpenTelemetry, back
 
 ## Raw zero-copy path (consumer + producer)
 
-Both lanes are **raw-only** — the legacy typed consumer/producer pipelines and the `System.Threading.Channels` path were removed.
+Both lanes are **raw-only**.
 
 - **Consumer** (`IO/KafkaCacheConsumer.cs`): a dedicated long-running thread runs `ConsumeRawLoop`, calling `consumer.ConsumeRaw(...)` → a `RawMessage` whose `Key` / `Value` / `Headers` are native librdkafka **spans**. `KafkaCacheHandler.DispatchRaw` deserializes + enriches directly off those spans (all span reads finish before the message is disposed), cutting per-message allocation from ~312 B to ~56 B. The apply half lives in `CacheFeedApplier<TCache, TKey, TValue>` (`IO/CacheFeedApplier.cs`, no Kafka types): load-phase compacting buffer (`LoadUpsert`/`LoadRemove`/`EndLoad`, capacity `CacheFeedApplier.LoadBufferCapacity`) and live `LiveUpsert`/`LiveDelete`/`LiveFiltered` + after-handlers. The handler keeps decode, filters, enrich and the live ring. Topic strings are never materialized on the hot path — `ResolveHandler` does a UTF-8→char span lookup against a `FrozenDictionary…AlternateLookup<ReadOnlySpan<char>>`.
   - **Load phase:** materialized values are object-compacted by key in a `ValueCompactingBuffer<TKey,TValue>` (capacity 50), flushed to the cache in batches and at partition EOF (`FlushRawLoadBufferAndGoLive`, which then starts the live worker).
@@ -45,6 +45,5 @@ Raw, unsynchronized reads on `KafkaCachesConsumerStatistics` are exposed via `*U
 ## Tests
 
 - `Prague.Kafka.Tests` (NUnit) — broker-free unit coverage of filters (DI-aware state overloads, registration order, build failures), SerDe, builder/registration, health. **No enrichment coverage here** — that lives only in the integration tests.
-- `Prague.Kafka.IntegrationTests` (NUnit + **Testcontainers.Kafka**) — behavioral coverage against a real broker via a dual-cluster fixture: lifecycle, header/key/value filters, enrichment, tombstones, numeric-header round-trips, MessagePack isolation, health, self-consume. This is the in-tree replacement for the removed in-memory TestAdaptor.
+- `Prague.Kafka.IntegrationTests` (NUnit + **Testcontainers.Kafka**) — behavioral coverage against a real broker via a dual-cluster fixture: lifecycle, header/key/value filters, enrichment, tombstones, numeric-header round-trips, MessagePack isolation, health, self-consume.
 
-> The in-memory `Prague.Kafka.TestAdaptor` project (and its `.Tests`) were removed, and so was `CacheGenerator`'s TestAdaptor branch.
