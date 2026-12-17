@@ -33,8 +33,8 @@ public static class PragueMessagePack {
 	/// <summary>
 	///   Writes integers at full width (<c>int</c> 7 → <c>d2 00 00 00 07</c>), as v3's
 	///   <c>TypelessContractlessStandardResolver</c> did for a top-level integer. Kafka compacts and partitions by
-	///   key bytes, so <see cref="Generated.CacheSerde{T}"/> uses it for integer keys. Not on the default chain:
-	///   there it would also widen integer members inside objects, which v3 wrote compact.
+	///   key bytes, so keys and header values pick it through <see cref="OptionsFor{T}"/>. Not on the default
+	///   chain: there it would also widen integer members inside objects, which v3 wrote compact.
 	/// </summary>
 	internal static readonly MessagePackSerializerOptions ForceSizeOptions = CreateOptions(
 		MessagePackFormatterFactory.Combine(new ForceSizeFormatterFactory(), MessagePackFormatterFactory.Default));
@@ -42,6 +42,21 @@ public static class PragueMessagePack {
 	private static MessagePackSerializerOptions _options = _defaultSentinel;
 
 	public static MessagePackSerializerOptions Options => _options;
+
+	/// <summary>
+	///   Options for a top-level <typeparamref name="T"/>: <see cref="ForceSizeOptions"/> for the eight integer types
+	///   and their nullables, <see cref="Options"/> otherwise. The check is a static readonly bool per T, so the JIT
+	///   drops the branch.
+	/// </summary>
+	internal static MessagePackSerializerOptions OptionsFor<T>() => TopLevel<T>.IsInteger ? ForceSizeOptions : _options;
+
+	private static class TopLevel<T> {
+		public static readonly bool IsInteger = IsIntegerType(Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T));
+
+		private static bool IsIntegerType(Type type)
+			=> type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort)
+			   || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong);
+	}
 
 	internal static void Configure(MessagePackSerializerOptions options) {
 		ArgumentNullException.ThrowIfNull(options);

@@ -91,7 +91,7 @@ public static class HeadersSerDe {
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static byte[] SerializeMessagePack<T>(T value) {
-		return MessagePackSerializer.Serialize(value, PragueMessagePack.Options);
+		return MessagePackSerializer.Serialize(value, PragueMessagePack.OptionsFor<T>());   // integers at v3's full width
 	}
 
 	/// <summary>

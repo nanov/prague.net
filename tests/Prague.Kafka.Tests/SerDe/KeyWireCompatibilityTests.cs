@@ -3,9 +3,11 @@ namespace Prague.Kafka.Tests.SerDe;
 using MessagePack;
 using NUnit.Framework;
 using Prague.Kafka.Generated;
+using Prague.Kafka.SerDe;
 
 /// <summary>
-///   Kafka compacts and partitions by key bytes, so a key must encode exactly as the MessagePack v3 release did:
+///   Kafka compacts and partitions by key bytes, so a key (and, for outside readers, a header value) must encode
+///   exactly as the MessagePack v3 release did:
 ///   v3's <c>TypelessContractlessStandardResolver</c> wrote top-level integers at full width. Expected bytes were
 ///   captured from MessagePack 3.1.12 with that resolver.
 /// </summary>
@@ -47,6 +49,15 @@ public class KeyWireCompatibilityTests {
 	[Test]
 	public void ContractlessMembers_StayCompact_AsV3Did()
 		=> Assert.That(Hex(new WireRow { Id = 7, Count = 3L }), Is.EqualTo("82A2496407A5436F756E7403"));
+
+	[Test]
+	public void IntegerHeaderValues_EncodeAtFullWidth_AsV3Did() {
+		Assert.Multiple(() => {
+			Assert.That(Convert.ToHexString(HeadersSerDe.SerializeMessagePack(7)), Is.EqualTo("D200000007"));
+			Assert.That(Convert.ToHexString(HeadersSerDe.SerializeMessagePack<long?>(7)), Is.EqualTo("D30000000000000007"));
+			Assert.That(Convert.ToHexString(HeadersSerDe.SerializeMessagePack("a")), Is.EqualTo("A161"));
+		});
+	}
 
 	[Test]
 	public void FullWidthKey_RoundTrips()
