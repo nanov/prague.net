@@ -509,90 +509,6 @@ public partial class CacheGenerator {
 		sb.AppendLine("        }");
 	}
 
-	private static void GenerateParseSort(StringBuilder sb, List<IPropertySymbol> properties) {
-		sb.AppendLine();
-		sb.AppendLine(
-			"        private static void ParseSort(string value, System.Collections.Generic.List<SortField> sortFields) {");
-		sb.AppendLine(
-			"            var fields = value.Split(',', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);");
-		sb.AppendLine("            foreach (var field in fields) {");
-		sb.AppendLine("                if (field.Length == 0) continue;");
-		sb.AppendLine("                var descending = field[0] == '-';");
-		sb.AppendLine(
-			"                var fieldName = (field[0] is '+' or '-' ? field.Substring(1) : field).ToLowerInvariant();");
-		sb.AppendLine();
-		sb.AppendLine("                switch (fieldName) {");
-
-		foreach (var prop in properties) {
-			var lowerName = prop.Name.ToLowerInvariant();
-			sb.AppendLine($"                    case \"{lowerName}\":");
-			sb.AppendLine(
-				$"                        sortFields.Add(new SortField(\"{prop.Name}\", descending, SortFieldType.{GetSortFieldType(prop)}));");
-			sb.AppendLine("                        break;");
-		}
-
-		sb.AppendLine("                }");
-		sb.AppendLine("            }");
-		sb.AppendLine("        }");
-	}
-
-	private static string GetSortFieldType(IPropertySymbol prop) {
-		var typeName = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-		// FullyQualifiedFormat returns C# keyword for primitive special types (long, int, string, ...)
-		// and "global::System.X" for non-special framework types (DateTime, DateTimeOffset, Guid).
-		if (typeName == "int" || typeName == "System.Int32") return "Int";
-		if (typeName == "long" || typeName == "System.Int64") return "Long";
-		if (typeName == "string" || typeName == "System.String") return "String";
-		if (typeName == "System.DateTime" || typeName == "global::System.DateTime") return "DateTime";
-		if (typeName == "System.DateTimeOffset" || typeName == "global::System.DateTimeOffset") return "DateTimeOffset";
-		if (typeName == "decimal" || typeName == "System.Decimal") return "Decimal";
-		if (typeName == "double" || typeName == "System.Double") return "Double";
-		if (typeName == "bool" || typeName == "System.Boolean") return "Bool";
-		return "Object";
-	}
-
-	private static void GenerateParseCondition(StringBuilder sb, List<IPropertySymbol> properties,
-		string documentTypeName) {
-		sb.AppendLine();
-		sb.AppendLine(
-			$"        private static System.Func<{documentTypeName}, bool>? ParseCondition(string key, string value) {{");
-		sb.AppendLine("            var lastDot = key.LastIndexOf('.');");
-		sb.AppendLine("            string? op = null;");
-		sb.AppendLine("            string fieldName;");
-		sb.AppendLine();
-		sb.AppendLine("            if (lastDot >= 0) {");
-		sb.AppendLine("                var possibleOp = key.Substring(lastDot + 1).ToLowerInvariant();");
-		sb.AppendLine(
-			"                if (possibleOp == \"gte\" || possibleOp == \"lte\" || possibleOp == \"gt\" || possibleOp == \"lt\") {");
-		sb.AppendLine("                    op = possibleOp;");
-		sb.AppendLine("                    fieldName = key.Substring(0, lastDot).ToLowerInvariant();");
-		sb.AppendLine("                } else {");
-		sb.AppendLine("                    fieldName = key.ToLowerInvariant();");
-		sb.AppendLine("                }");
-		sb.AppendLine("            } else {");
-		sb.AppendLine("                fieldName = key.ToLowerInvariant();");
-		sb.AppendLine("            }");
-		sb.AppendLine();
-		sb.AppendLine("            switch (fieldName) {");
-
-		foreach (var prop in properties) {
-			var predicateType = GetPredicateType(prop);
-			if (predicateType == "Skip") continue;
-
-			var lowerName = prop.Name.ToLowerInvariant();
-			sb.AppendLine($"                case \"{lowerName}\":");
-			sb.AppendLine($"                    return Build{predicateType}Predicate_{prop.Name}(value, op);");
-		}
-
-		sb.AppendLine("                default:");
-		sb.AppendLine("                    return null;");
-		sb.AppendLine("            }");
-		sb.AppendLine("        }");
-
-		// Generate predicate builders for each property
-		foreach (var prop in properties) GeneratePredicateBuilder(sb, prop, documentTypeName);
-	}
-
 	private static string GetPredicateType(IPropertySymbol prop) {
 		var typeName = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
@@ -618,67 +534,6 @@ public partial class CacheGenerator {
 		return "Generic";
 	}
 
-	private static void GeneratePredicateBuilder(StringBuilder sb, IPropertySymbol prop, string documentTypeName) {
-		var predicateType = GetPredicateType(prop);
-		if (predicateType == "Skip") return; // Skip collection types
-
-		var typeName = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-		var propName = prop.Name;
-
-		sb.AppendLine();
-		sb.AppendLine(
-			$"        private static System.Func<{documentTypeName}, bool> Build{predicateType}Predicate_{propName}(string value, string? op) {{");
-
-		if (predicateType == "String") {
-			// String equality or IN clause
-			sb.AppendLine(
-				"            var values = value.Split(',', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);");
-			sb.AppendLine("            if (values.Length == 1) {");
-			sb.AppendLine("                var v = values[0];");
-			sb.AppendLine($"                return item => item.{propName} == v;");
-			sb.AppendLine("            }");
-			sb.AppendLine("            var set = new System.Collections.Generic.HashSet<string>(values);");
-			sb.AppendLine($"            return item => set.Contains(item.{propName});");
-		}
-		else if (predicateType == "Numeric") {
-			sb.AppendLine($"            if (!{GetTryParseMethod(typeName)}(value, out var parsed)) return item => false;");
-			sb.AppendLine("            return op switch {");
-			sb.AppendLine($"                \"gte\" => item => item.{propName} >= parsed,");
-			sb.AppendLine($"                \"lte\" => item => item.{propName} <= parsed,");
-			sb.AppendLine($"                \"gt\" => item => item.{propName} > parsed,");
-			sb.AppendLine($"                \"lt\" => item => item.{propName} < parsed,");
-			sb.AppendLine($"                _ => item => item.{propName} == parsed");
-			sb.AppendLine("            };");
-		}
-		else if (predicateType == "DateTime") {
-			var cleanTypeName = typeName.Replace("?", "").Replace("System.", "");
-			sb.AppendLine($"            if (!{cleanTypeName}.TryParse(value, out var parsed)) return item => false;");
-			sb.AppendLine("            return op switch {");
-			sb.AppendLine($"                \"gte\" => item => item.{propName} >= parsed,");
-			sb.AppendLine($"                \"lte\" => item => item.{propName} <= parsed,");
-			sb.AppendLine($"                \"gt\" => item => item.{propName} > parsed,");
-			sb.AppendLine($"                \"lt\" => item => item.{propName} < parsed,");
-			sb.AppendLine($"                _ => item => item.{propName} == parsed");
-			sb.AppendLine("            };");
-		}
-		else if (predicateType == "Bool") {
-			sb.AppendLine("            if (!bool.TryParse(value, out var parsed)) return item => false;");
-			sb.AppendLine($"            return item => item.{propName} == parsed;");
-		}
-		else if (predicateType == "Enum") {
-			var cleanTypeName = typeName.Replace("?", "");
-			sb.AppendLine(
-				$"            if (!System.Enum.TryParse<{cleanTypeName}>(value, true, out var parsed)) return item => false;");
-			sb.AppendLine($"            return item => item.{propName} == parsed;");
-		}
-		else {
-			// Generic comparison using ToString
-			sb.AppendLine($"            return item => item.{propName}?.ToString() == value;");
-		}
-
-		sb.AppendLine("        }");
-	}
-
 	private static string GetTryParseMethod(string typeName) {
 		if (typeName.Contains("int") || typeName == "System.Int32") return "int.TryParse";
 		if (typeName.Contains("long") || typeName == "System.Int64") return "long.TryParse";
@@ -687,21 +542,4 @@ public partial class CacheGenerator {
 		return "int.TryParse"; // fallback
 	}
 
-	private static void GenerateSupportingStructs(StringBuilder sb, string documentTypeName) {
-		sb.AppendLine();
-		sb.AppendLine("    internal readonly record struct QueryParseResult {");
-		sb.AppendLine($"        public required System.Predicate<{documentTypeName}> Predicate {{ get; init; }}");
-		sb.AppendLine("        public required SortField[] SortFields { get; init; }");
-		sb.AppendLine("        public required Pagination Pagination { get; init; }");
-		sb.AppendLine("    }");
-		sb.AppendLine();
-		sb.AppendLine("    internal readonly record struct Pagination(int From, int Size) {");
-		sb.AppendLine("        public bool IsUnlimited => Size == 0;");
-		sb.AppendLine("    }");
-		sb.AppendLine();
-		sb.AppendLine("    internal readonly record struct SortField(string Name, bool Descending, SortFieldType Type);");
-		sb.AppendLine();
-		sb.AppendLine(
-			"    internal enum SortFieldType { Int, Long, String, DateTime, DateTimeOffset, Decimal, Double, Bool, Object }");
-	}
 }

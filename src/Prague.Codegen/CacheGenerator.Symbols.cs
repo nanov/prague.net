@@ -265,16 +265,6 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	/// Gets a constructor argument value (struct) from an attribute.
-	/// </summary>
-	private static T? GetConstructorArgumentValue<T>(AttributeData attribute, int index = 0) where T : struct {
-		if (attribute.ConstructorArguments.Length > index && attribute.ConstructorArguments[index].Value is T value) {
-			return value;
-		}
-		return null;
-	}
-
-	/// <summary>
 	/// Gets a named argument value from an attribute.
 	/// </summary>
 	private static T? GetNamedArgument<T>(AttributeData attribute, string name) where T : class {
@@ -847,21 +837,6 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	/// Gets the human-readable description for a comparison operation.
-	/// </summary>
-	private static string GetComparisonDescription(int operation, string valueLiteral) {
-		return operation switch {
-			0 => $"equals {valueLiteral}",
-			1 => $"does not equal {valueLiteral}",
-			2 => $"is greater than {valueLiteral}",
-			3 => $"is greater than or equal to {valueLiteral}",
-			4 => $"is less than {valueLiteral}",
-			5 => $"is less than or equal to {valueLiteral}",
-			_ => $"matches {valueLiteral}"
-		};
-	}
-
-	/// <summary>
 	/// Checks if a property type is nullable (reference type or nullable value type) or boolean.
 	/// Boolean types are allowed for HasValue/HasNotValue indexes (true = has value, false = no value).
 	/// </summary>
@@ -896,18 +871,6 @@ public partial class CacheGenerator {
 			})
 			.Where(x => x.indexType != null)
 			.ToList();
-	}
-
-	/// <summary>
-	/// Checks if a type implements IParsable&lt;T&gt; for itself.
-	/// </summary>
-	private static bool IsTypeParsable(ITypeSymbol? keyType) {
-		if (keyType == null) return false;
-		return keyType.AllInterfaces.Any(i =>
-			i.IsGenericType &&
-			i.ConstructedFrom.ToDisplayString() == "System.IParsable<T>" &&
-			i.TypeArguments.Length > 0 &&
-			SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], keyType));
 	}
 
 	/// <summary>

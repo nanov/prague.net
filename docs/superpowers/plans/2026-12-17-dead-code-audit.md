@@ -15,7 +15,7 @@ Status: `todo` · `ok` (verified + applied) · `keep` (claim wrong or not worth 
 | C3 | `ResolverChain.cs:706–858` commented-out inner processors | ok | comment-only; 157 lines |
 | C4 | `CacheQueryBuilder.Or.Extensions.cs:96`, `Statistics.cs:57` commented code | ok | comment-only; 11 lines |
 | C5 | `[Obsolete] KafkaCachesBackgroundService` + `BackgroundServiceFailed` log + its test + doc mentions | todo | |
-| C6 | Codegen: 9 uncalled private generator methods | todo | generated output must be byte-identical |
+| C6 | Codegen: 9 uncalled private generator methods | ok | 9 methods + 3 helpers they orphaned (`GeneratePredicateBuilder`, `GetSortFieldType`, pre-dead `GetConstructorArgumentValue`); 330 lines; 462 generated files byte-identical |
 | C7 | Kafka dump feature (`DataCacheKafkaDumper`, `CreateDump`, managed `Derich` overload) | todo | public surface: check |
 | C8 | `InMemoryDataCache.TryGetMapWhere` / `EnumerateAllValuesInitMapWhere` + store helpers | todo | check |
 | C9 | `Internal/AliceInChains.cs` | ok | comment-only file, 0 refs |
