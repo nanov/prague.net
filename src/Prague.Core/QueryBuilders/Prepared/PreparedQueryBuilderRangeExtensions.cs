@@ -23,6 +23,26 @@ public static class PreparedQueryBuilderRangeExtensions {
 		where TArgs : struct
 		=> PreparedQueryBuilderExtensions.Link(in builder, new RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs>(index, rangeBuilder));
 
+	/// <summary>A derived range with fixed bounds: the window's key set, or the member's range index (see <see cref="DerivedRangeNarrower{TKey,TValue,TIndexKey,TQueryBuilder,TArgs}" />).</summary>
+	[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+	public static CacheQueryBuilderCombined<TDiscriminator,
+			PreparedNarrowers<TKey, TValue, TArgs, NarrowerLink<TChain, DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs>, TKey, TValue, TArgs>>,
+			TKey, TValue, TResolverChain, TResult>
+		UseIndex<TDiscriminator, TKey, TValue, TArgs, TChain, TResolverChain, TResult, TIndexKey, TQueryBuilder>(
+			this in CacheQueryBuilderCombined<TDiscriminator,
+				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder,
+			DerivedRangeIndex<TKey, TValue, TIndexKey> index,
+			Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder)
+		where TDiscriminator : struct, IIndexNarrower
+		where TKey : notnull, IEquatable<TKey>
+		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
+		where TResolverChain : struct, IResolvers
+		where TIndexKey : IComparable<TIndexKey>
+		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
+		where TArgs : struct
+		=> PreparedQueryBuilderExtensions.Link(in builder, new DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs>(index, rangeBuilder));
+
 	/// <summary>Range index narrowing with bounds taken from the execution arguments, the eager <c>(rb, args) =&gt; rb.Gte(args.min)</c> shape (use a static lambda).</summary>
 	public static CacheQueryBuilderCombined<TDiscriminator,
 			PreparedNarrowers<TKey, TValue, TArgs, NarrowerLink<TChain, RangeArgNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs>, TKey, TValue, TArgs>>,

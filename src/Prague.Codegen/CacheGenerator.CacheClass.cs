@@ -641,6 +641,7 @@ public partial class CacheGenerator {
 		// Track which foreign key properties need auto-created indexes.
 		// Tuple: (Property, IndexType, IndexName, IsSymmetric) — IsSymmetric=true for ManyToOne.
 		var foreignKeyIndexes = new List<(IPropertySymbol Property, string IndexType, string IndexName, bool IsSymmetric, INamedTypeSymbol? SelectorType, bool FkOnPk)>();
+		var foreignKeyFieldsStart = sb.Length;
 		foreach (var fk in foreignKeyProperties) {
 			var prop = fk.Property;
 			var fkAttr = fk.ForeignKeyAttribute!;
@@ -724,6 +725,11 @@ public partial class CacheGenerator {
 				sb.AppendLine(
 					$"        public readonly CacheKeyValueListIndex<{keyTypeName}, {documentTypeName}, {propertyType}> {indexName};");
 		}
+
+		// Derived indexes: a direct-form foreign key's index is built only when some join or filter uses it.
+		var derivedForeignKeys = DerivedForeignKeyIndexes(classSymbol, foreignKeyIndexes);
+		if (derivedForeignKeys.Count > 0)
+			RewriteDerivedForeignKeyFields(sb, foreignKeyFieldsStart, derivedForeignKeys, cacheClassName);
 
 		// Generate index fields for has-value indexes
 		foreach (var hvIndex in hasValueIndexProperties) {
@@ -875,6 +881,7 @@ public partial class CacheGenerator {
 		}
 
 		// Initialize auto-created foreign key indexes
+		var foreignKeyInitStart = sb.Length;
 		foreach (var (prop, indexType, indexName, isSymmetricFk, selectorType, fkOnPk) in foreignKeyIndexes)
 			if (selectorType != null) {
 				// Selector form: emit symmetric index keyed by the FK property's RAW type.
@@ -926,6 +933,10 @@ public partial class CacheGenerator {
 					$"            DataCacheStatisticsMarshall.AddIndex(_statistics, \"{indexName}\", DataCacheIndexType.Many, {indexName});");
 			}
 
+		var derivedForeignKeyFactories = derivedForeignKeys.Count > 0
+			? TakeDerivedForeignKeyInitializers(sb, foreignKeyInitStart, derivedForeignKeys)
+			: new List<(string Member, string Create)>();
+
 		// Initialize has-value indexes
 		foreach (var hvIndex in hasValueIndexProperties) {
 			var prop = hvIndex.Property;
@@ -962,12 +973,22 @@ public partial class CacheGenerator {
 
 		// Initialize QueryParser at end of constructor
 		sb.AppendLine($"            QueryParser = new {queryParserClassName}(this);");
+		// Derived indexes: add the sets the hosting executable registered (CacheGenerator.DerivedIndexes.cs).
+		var deriveIndexes = IsDeriveIndexes(classSymbol);
+		var derivedMembers = GetDerivedMembers(classSymbol, keyPropertyName, ExplicitlyIndexed(classSymbol));
+		if (deriveIndexes) {
+			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<{cacheClassName}>.Apply(this);");
+			sb.AppendLine("            Cache.AddDerivedIndexStatistics(_statistics);");
+		}
 		sb.AppendLine("        }");
 
 		// Generate overload with boolean parameter
 		sb.AppendLine();
 		sb.AppendLine($"        public {cacheClassName}(bool collectStatistics)");
 		sb.AppendLine("            : this(collectStatistics ? new DataCacheCountersStatisticsCollector() : null) { }");
+
+		EmitDerivedIndexProperties(sb, derivedMembers, cacheClassName, keyTypeName, documentTypeName);
+		EmitDerivedForeignKeyFactories(sb, derivedForeignKeyFactories, keyTypeName, documentTypeName);
 
 
 		// Generate AddGlobalIndexes method if there are any global last update index properties
@@ -1567,6 +1588,9 @@ public partial class CacheGenerator {
 			globalIndexOnKeyForField != null,
 			keyProperty?.Type.IsValueType ?? true,
 			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation));
+
+		EmitDerivedPreparedExtensions(sb, derivedMembers, cacheClassName, keyTypeName, documentTypeName,
+			SupportsOverloadResolutionPriority(compilation));
 
 		// Generate QueryParser class
 		GenerateQueryParserClass(sb, cacheClassName, classSymbol, documentTypeName, keyTypeName);

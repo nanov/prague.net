@@ -16,7 +16,10 @@
       "tests\\Prague.Kafka.IntegrationTests\\Prague.Kafka.IntegrationTests.csproj",
       "tests\\Prague.Kafka.Tests\\Prague.Kafka.Tests.csproj",
       "src\\Prague.DependencyInjection\\Prague.DependencyInjection.csproj",
-      "tests\\Prague.DI.Tests\\Prague.DI.Tests.csproj"
+      "tests\\Prague.DI.Tests\\Prague.DI.Tests.csproj",
+      "tests\\Prague.DerivedIndexes.Caches\\Prague.DerivedIndexes.Caches.csproj",
+      "tests\\Prague.DerivedIndexes.Queries\\Prague.DerivedIndexes.Queries.csproj",
+      "tests\\Prague.DerivedIndexes.Tests\\Prague.DerivedIndexes.Tests.csproj"
     ]
   }
 }

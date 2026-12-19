@@ -283,7 +283,13 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 	///   evaluated on a fetched value; false for collection-backed ones (one entity under many keys) and
 	///   for the raw storages of a symmetric collection index, which are probed through their buckets.
 	/// </summary>
-	internal bool HasKeySelector => _collectionSelector is null && KeySelector is not null;
+	internal bool HasKeySelector => _collectionSelector is null && KeySelector is not null && !IsOptional;
+
+	/// <summary>
+	///   Set for an index over a nullable member (<see cref="InMemoryDataCache{TKey,TValue}.OptionalKeyValueListIndex{TIndexKey}" />):
+	///   null rows are not in it and the selector's value for them means nothing, so probes go through the bucket.
+	/// </summary>
+	internal bool IsOptional { get; init; }
 
 	/// <summary>
 	///   The live bucket for <paramref name="key" /> — the set the eager list step walks — without the

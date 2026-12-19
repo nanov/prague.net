@@ -24,6 +24,9 @@ public interface ICacheIndex<in TKey, in TValue> {
 	internal void Update(TKey key, int keyHash, TValue originalValue, TValue newValue, long timestampMs);
 }
 
+/// <summary>Marks a unique index, so cold code (statistics) can tell one from a many index without its type arguments.</summary>
+internal interface IUniqueCacheIndex { }
+
 public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 	where TIndexKey : notnull
 	where TKey : notnull {
@@ -382,7 +385,7 @@ public sealed class CacheSymmetricUniqueIndex<TKey, TValue, TIndexKey> : CacheUn
 }
 
 public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey, TValue, TIndexKey>,
-	ICacheIndex<TKey, TValue>, ICountableCacheIndex
+	ICacheIndex<TKey, TValue>, ICountableCacheIndex, IUniqueCacheIndex
 	where TIndexKey : notnull
 	where TKey : notnull {
 	private readonly ConcurrentCacheStore<TIndexKey, TKey> _cache = new();
@@ -546,6 +549,12 @@ public sealed class CacheRangeIndex<TKey, TValue, TIndexKey> : ICacheIndex<TKey,
 		// instead of two. Size doesn't change on update (removing one, adding one).
 		_index.Update(oldIndexKey, newIndexKey, key, keyHash);
 	}
+
+	/// <summary>
+	///   Set for an index over a nullable member (<see cref="InMemoryDataCache{TKey,TValue}.OptionalRangeIndex{TIndexKey}" />):
+	///   whether a value has a key at all. A frozen plan over such an index probes through it first.
+	/// </summary>
+	internal Func<TKey, TValue, bool>? HasKey { get; init; }
 
 	/// <summary>The index key of a fetched value — the value-side twin of a tree walk: the frozen pipeline compares it to the range bounds instead of walking the window.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1288,7 +1297,7 @@ internal static class InMemoryDataCache {
 	internal static readonly DataCacheIndexType InternalIndex = (DataCacheIndexType)1982;
 }
 
-public sealed class InMemoryDataCache<TKey, TValue>
+public sealed partial class InMemoryDataCache<TKey, TValue>
 	: IDataCache<InMemoryDataCache<TKey, TValue>, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
 	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
