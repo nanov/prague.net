@@ -212,24 +212,56 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	///   The foreign-key indexes of a derived cache that are derived too, index name → member: those of direct-form
-	///   foreign keys. A dual-form one is declared on the other entity and keeps its always-built index.
+	///   The foreign-key indexes of a derived cache that are derived too, index name → member: every one, direct-form
+	///   or dual-form (declared on the other document and hoisted onto this one). The attributes still generate every
+	///   <c>JoinWith{T}</c>; the index behind them is built only once a join or filter uses it.
 	/// </summary>
 	private static Dictionary<string, string> DerivedForeignKeyIndexes(INamedTypeSymbol documentType,
 		List<(IPropertySymbol Property, string IndexType, string IndexName, bool IsSymmetric, INamedTypeSymbol? SelectorType, bool FkOnPk)> foreignKeyIndexes) {
 		var derived = new Dictionary<string, string>(StringComparer.Ordinal);
 		if (!IsDeriveIndexes(documentType))
 			return derived;
-		var direct = new HashSet<string>(DerivedForeignKeyMembers(documentType), StringComparer.Ordinal);
 		foreach (var index in foreignKeyIndexes)
-			if (direct.Contains(index.Property.Name))
-				derived[index.IndexName] = index.Property.Name;
+			derived[index.IndexName] = index.Property.Name;
 		return derived;
 	}
 
-	/// <summary>The members of a derived document whose foreign-key index is derived: its direct-form foreign keys.</summary>
-	private static IEnumerable<string> DerivedForeignKeyMembers(INamedTypeSymbol documentType)
-		=> ExtractForeignKeyProperties(documentType).Select(fk => fk.Property.Name);
+	/// <summary>
+	///   The members of a document that hold a foreign key: its direct-form ones, and those a dual-form declaration on
+	///   one of <paramref name="candidates" /> hoists onto it.
+	/// </summary>
+	private static IEnumerable<string> ForeignKeyMembers(INamedTypeSymbol document, IEnumerable<INamedTypeSymbol> candidates) {
+		foreach (var fk in ExtractForeignKeyProperties(document))
+			yield return fk.Property.Name;
+		foreach (var anchor in candidates)
+		foreach (var dual in DualForeignKeys(anchor))
+			if (SymbolEqualityComparer.Default.Equals(dual.Holder, document))
+				yield return dual.Property.Name;
+	}
+
+	/// <summary>
+	///   The dual-form foreign keys <paramref name="anchor" /> declares
+	///   (<c>[DataCacheForeignKey&lt;T&gt;(joinType, nameof(T.Prop))]</c> on one of its properties): the document holding
+	///   the key and its property, kept only when <c>ExtractVirtualForeignKeysOnEntity</c> would hoist it (the property
+	///   exists, is public and has the anchor property's type; it reports the rest).
+	/// </summary>
+	private static IEnumerable<(INamedTypeSymbol Holder, IPropertySymbol Property)> DualForeignKeys(INamedTypeSymbol anchor) {
+		foreach (var anchorProperty in anchor.GetMembers().OfType<IPropertySymbol>())
+		foreach (var attribute in anchorProperty.GetAttributes()) {
+			if (attribute.AttributeClass is not { } attributeClass || attribute.ConstructorArguments.Length != 2)
+				continue;
+			var name = attributeClass.OriginalDefinition.ToDisplayString();
+			if (name is not (AttributeNames.DataCacheForeignKey or AttributeNames.DataCacheForeignKeySelector))
+				continue;
+			if (attributeClass.TypeArguments.FirstOrDefault() is not INamedTypeSymbol holder || SymbolEqualityComparer.Default.Equals(holder, anchor))
+				continue;
+			if (attribute.ConstructorArguments[1].Value is not string propertyName)
+				continue;
+			var property = holder.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault(p => p.DeclaredAccessibility == Accessibility.Public);
+			if (property is not null && SymbolEqualityComparer.Default.Equals(property.Type, anchorProperty.Type))
+				yield return (holder, property);
+		}
+	}
 
 	private static readonly System.Text.RegularExpressions.Regex ReadonlyIndexField =
 		new(@"^        public readonly (?<type>.+) (?<name>\w+);\r?$", System.Text.RegularExpressions.RegexOptions.Multiline);
@@ -736,12 +768,19 @@ public partial class CacheGenerator {
 			if (CacheFullNameOf(document) is { } fullName)
 				own[fullName] = (fullName, document);
 		}
+		var ownDocuments = own.Values.Select(o => o.Document).ToList();
+		// A foreign-key member: of a cache this run generates, direct or dual-form among its documents; of a compiled
+		// one, the member its project emitted the index factory for (a dual form's anchor need not be visible here).
+		bool IsForeignKeyMember((string FullName, INamedTypeSymbol Document) target, string member)
+			=> own.ContainsKey(target.FullName)
+				? IsDerivedForeignKeyMember(target.Document, member, ownDocuments)
+				: HasDerivedForeignKeyFactory(compilation.GetTypeByMetadataName(target.FullName), member);
 		// A document's derived members, built once per run rather than once per call site.
 		var derivedMembers = new Dictionary<INamedTypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default);
 		bool IsDerivedMember(INamedTypeSymbol document, string member) {
 			if (!derivedMembers.TryGetValue(document, out var names))
 				derivedMembers[document] = names = new HashSet<string>(
-					GetDerivedMembers(document, GetKeyPropertyName(document), ExplicitlyIndexed(document)).Select(m => m.Property.Name),
+					GetDerivedMembers(document, GetKeyPropertyName(document), ExplicitlyIndexed(document, ownDocuments)).Select(m => m.Property.Name),
 					StringComparer.Ordinal);
 			return names.Contains(member);
 		}
@@ -776,7 +815,7 @@ public partial class CacheGenerator {
 				if (use == UseJoin) {
 					foreach (var (cacheFullName, document, foreignKey) in ResolveJoin(compilation, own, t, member))
 						Add(cacheFullName, document, foreignKey, UseForeignKey);
-				} else if (IsDerivedForeignKeyMember(t.Document, member)) {
+				} else if (IsForeignKeyMember(t, member)) {
 					Add(t.FullName, t.Document, member, UseForeignKey);
 				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, baseMember)) {
 					if (nonConstant)
@@ -807,7 +846,7 @@ public partial class CacheGenerator {
 			    || arguments[2].Value is not int use)
 				continue;
 			var document = DocumentTypeOf(cache);
-			if (document is null || !(use == UseForeignKey ? IsDerivedForeignKeyMember(document, member) : IsDerivedMember(document, member)))
+			if (document is null || !(use == UseForeignKey ? HasDerivedForeignKeyFactory(cache, member) : IsDerivedMember(document, member)))
 				continue;
 			if (use == UseWindow) {
 				if (arguments.Length != 7 || RecordedBound(arguments[4]) is not { } lower || RecordedBound(arguments[6]) is not { } upper)
@@ -843,8 +882,12 @@ public partial class CacheGenerator {
 		return document.ContainingNamespace.IsGlobalNamespace ? cacheName : $"{document.ContainingNamespace.ToDisplayString()}.{cacheName}";
 	}
 
-	private static bool IsDerivedForeignKeyMember(INamedTypeSymbol document, string member)
-		=> IsDeriveIndexes(document) && DerivedForeignKeyMembers(document).Contains(member);
+	private static bool IsDerivedForeignKeyMember(INamedTypeSymbol document, string member, IEnumerable<INamedTypeSymbol> candidates)
+		=> IsDeriveIndexes(document) && ForeignKeyMembers(document, candidates).Contains(member);
+
+	/// <summary>A compiled derived cache's foreign-key member: its project emitted the index factory for it.</summary>
+	private static bool HasDerivedForeignKeyFactory(INamedTypeSymbol? cache, string member)
+		=> cache is not null && !cache.GetMembers(DerivedForeignKeyFactoryName(member)).IsEmpty;
 
 	/// <summary>
 	///   The documents on the far side of a <c>JoinWith{T}[By{Prop}]</c> from <paramref name="receiver" />: the target
@@ -860,6 +903,15 @@ public partial class CacheGenerator {
 			if (SymbolEqualityComparer.Default.Equals(fk.ReferencedType, receiver)
 			    && target == entry.Document.Name + ForeignKeyJoinSuffix(entry.Document, fk.Property, receiver))
 				yield return entry.Document;
+		// Dual form: forward from the holder to the anchor, reverse from the anchor (always plain JoinWith{T}).
+		foreach (var entry in own.Values)
+		foreach (var dual in DualForeignKeys(entry.Document))
+			if (SymbolEqualityComparer.Default.Equals(dual.Holder, receiver)
+			    && target == entry.Document.Name + ForeignKeyJoinSuffix(receiver, dual.Property, entry.Document))
+				yield return entry.Document;
+		foreach (var dual in DualForeignKeys(receiver))
+			if (target == dual.Holder.Name)
+				yield return dual.Holder;
 	}
 
 	/// <summary>
@@ -895,6 +947,18 @@ public partial class CacheGenerator {
 				    && target == declaring.Name + ForeignKeyJoinSuffix(declaring, fk.Property, receiverDocument))
 					yield return (declaringCache, declaring, fk.Property.Name);
 		}
+
+		// Dual form, forward: the receiver holds the key an anchor among the candidates declared; the join is named
+		// as a direct one's. Reverse: the receiver is the anchor, and its join to the holder is plain JoinWith{T}.
+		if (IsDeriveIndexes(receiverDocument))
+			foreach (var anchor in candidates)
+			foreach (var dual in DualForeignKeys(anchor))
+				if (SymbolEqualityComparer.Default.Equals(dual.Holder, receiverDocument)
+				    && target == anchor.Name + ForeignKeyJoinSuffix(receiverDocument, dual.Property, anchor))
+					yield return (receiver.FullName, receiverDocument, dual.Property.Name);
+		foreach (var dual in DualForeignKeys(receiverDocument))
+			if (target == dual.Holder.Name && IsDeriveIndexes(dual.Holder) && CacheFullNameOf(dual.Holder) is { } holderCache)
+				yield return (holderCache, dual.Holder, dual.Property.Name);
 	}
 
 	/// <summary>
@@ -945,13 +1009,21 @@ public partial class CacheGenerator {
 		return null;
 	}
 
-	/// <summary>Members with an index of their own: an explicit <c>[DataCacheIndex]</c> or a direct foreign key.</summary>
-	private static HashSet<string> ExplicitlyIndexed(INamedTypeSymbol document) {
+	/// <summary>
+	///   Members with an index of their own: an explicit <c>[DataCacheIndex]</c>, a direct foreign key, or a dual-form
+	///   one a document among <paramref name="candidates" /> declares onto this one.
+	/// </summary>
+	private static HashSet<string> ExplicitlyIndexed(INamedTypeSymbol document, IEnumerable<INamedTypeSymbol>? candidates = null) {
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var indexed in ExtractIndexedProperties(document))
 			names.Add(indexed.Property.Name);
 		foreach (var foreignKey in ExtractForeignKeyProperties(document, includeMismatched: true))
 			names.Add(foreignKey.Property.Name);
+		if (candidates is not null)
+			foreach (var anchor in candidates)
+			foreach (var dual in DualForeignKeys(anchor))
+				if (SymbolEqualityComparer.Default.Equals(dual.Holder, document))
+					names.Add(dual.Property.Name);
 		return names;
 	}
 

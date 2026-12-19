@@ -69,7 +69,7 @@ public class DerivedIndexesTests {
 			.ToArray();
 
 		Assert.That(uses, Is.EqualTo(new[] {
-			"BookingCache.ShowId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
+			"BookingCache.ShowId:ForeignKey", "GigCache.PerformerId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
 			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality", "ShowCache.Venue:NotEqual"
 		}));
 	}
@@ -214,6 +214,76 @@ public class DerivedIndexesTests {
 		Assert.That(bookings.Cache.HasDerivedIndex("ReplacesShowId", DerivedIndexUse.ForeignKey), Is.False);
 		var error = Assert.Throws<InvalidOperationException>(() => _ = bookings.ReplacesShowIdIndex);
 		Assert.That(error!.Message, Does.Contain("BookingCache").And.Contain("ReplacesShowId"));
+	}
+
+	// ---- dual-form foreign keys: declared on the anchor, indexed on the holder, built only when used ----
+
+	private static GigCache Gigs() {
+		var gigs = new GigCache();
+		gigs.AddOrUpdate(new Gig { Id = 1, PerformerId = 1, HallId = 10, AgentId = 7, SponsorId = 3 });
+		gigs.AddOrUpdate(new Gig { Id = 2, PerformerId = 1, HallId = 20, AgentId = 8, SponsorId = 3 });
+		gigs.AddOrUpdate(new Gig { Id = 3, PerformerId = 2, HallId = 10, AgentId = 7, SponsorId = 4 });
+		return gigs;
+	}
+
+	[Test]
+	public void DualForm_LibraryJoinFromTheAnchor_GetsTheHoldersIndex() {
+		var gigs = Gigs();
+		var performers = new PerformerCache();
+		performers.AddOrUpdate(new Performer { Id = 1, Name = "a" });
+		performers.AddOrUpdate(new Performer { Id = 2, Name = "b" });
+		performers.AddOrUpdate(new Performer { Id = 3, Name = "c" });
+		performers.AddJoinedCaches(gigs);
+
+		using var rows = BoxOfficeQueries.PerformersWithGigs(performers).ExecutePooled(default);
+
+		var counts = rows.ToDictionary(r => r.Left.Id, r => r.Right!.Count);
+		Assert.That(counts, Is.EqualTo(new Dictionary<long, int> { [1] = 2, [2] = 1, [3] = 0 }));
+		Assert.That(gigs.Cache.HasDerivedIndex("PerformerId", DerivedIndexUse.ForeignKey), Is.True);
+	}
+
+	[Test]
+	public void DualForm_JoinFromTheHolder_AndAFilter_AreIndexed() {
+		var gigs = Gigs();
+		var halls = new HallCache();
+		halls.AddOrUpdate(new Hall { Id = 10, Name = "Main" });
+		halls.AddOrUpdate(new Hall { Id = 20, Name = "Side" });
+		gigs.AddJoinedCaches(new PerformerCache(), halls, new AgentCache(), new SponsorCache());
+
+		using var joined = gigs.Query().JoinWithHall().ExecutePooled();
+		using var forAgent = gigs.Query().WithAgentId(7).ExecutePooled();
+
+		Assert.That(joined.Select(r => (r.Left.Id, r.Right!.Name)).Order(), Is.EqualTo(new[] { (1L, "Main"), (2L, "Side"), (3L, "Main") }));
+		Assert.That(Ids(forAgent, g => g.Id), Is.EqualTo(new long[] { 1, 3 }));
+		Assert.That(gigs.Cache.HasDerivedIndex("HallId", DerivedIndexUse.ForeignKey), Is.True);
+		Assert.That(gigs.Cache.HasDerivedIndex("AgentId", DerivedIndexUse.ForeignKey), Is.True);
+	}
+
+	[Test]
+	public void DualForm_NothingUses_GetsNoIndex_ButItsJoinsExist() {
+		var gigs = new GigCache();
+
+		Assert.That(gigs.Cache.HasDerivedIndex("SponsorId", DerivedIndexUse.ForeignKey), Is.False);
+		var error = Assert.Throws<InvalidOperationException>(() => _ = gigs.SponsorIdIndex);
+		Assert.That(error!.Message, Does.Contain("GigCache").And.Contain("SponsorId"));
+		// The attribute still generates the joins both ways; using one is what would build the index.
+		var extensions = typeof(GigCache).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static)).Select(m => m.Name).ToHashSet();
+		Assert.That(extensions, Does.Contain("JoinWithSponsor").And.Contain("JoinWithGig"));
+	}
+
+	[Test]
+	public void DualForm_SameProjectJoinFromTheAnchor_IsIndexed() {
+		var shifts = new ShiftCache();
+		shifts.AddOrUpdate(new Shift { Id = 1, CrewId = 5 });
+		shifts.AddOrUpdate(new Shift { Id = 2, CrewId = 5 });
+		var crews = new CrewCache();
+		crews.AddOrUpdate(new Crew { Id = 5, Name = "night" });
+		crews.AddJoinedCaches(shifts);
+
+		using var rows = crews.Prepare().JoinWithShift().BuildFrozen().ExecutePooled(default);
+
+		Assert.That(rows.Single().Right!.Select(s => s.Id).Order(), Is.EqualTo(new long[] { 1, 2 }));
+		Assert.That(shifts.Cache.HasDerivedIndex("CrewId", DerivedIndexUse.ForeignKey), Is.True);
 	}
 
 	[Test]

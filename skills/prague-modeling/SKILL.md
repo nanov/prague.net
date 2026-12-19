@@ -118,8 +118,8 @@ public partial class Show {
 - The set is fixed at compile time: a query the executable was not compiled with (a plugin loaded at runtime) throws `InvalidOperationException` when it is built, naming the cache and member.
 - Bounds written as constants (`q => q.Gt(0).Lte(Few)`, `const` fields, enum members) build a key set of exactly those rows, not a range index. `WithoutX(value)` needs a constant: anything else is warning CACHE057, and the query throws when built unless another query passes the same constant.
 - In the project that generates the cache, the generator traces each `WithX` back to where the cache type is written: a parameter, field, property, typed local or return type. A builder it cannot trace is warning CACHE056 and records nothing; name the cache type in a variable or parameter.
-- `[DataCacheIndex]`, `[DataCacheHasValueIndex]` and the other index attributes still work beside it and keep their own `WithX`. A `[DataCacheIndex]` or foreign-key member gets no derived overloads; one with a key-set attribute keeps the derived ones that do not collide. A direct-form foreign key's index is derived from its joins and `With{Fk}` calls.
-- Not derived yet: `[DataCache<TExternal>]`, dual-form foreign keys, `JoinOne` / `JoinMany` called with an index directly.
+- `[DataCacheIndex]`, `[DataCacheHasValueIndex]` and the other index attributes still work beside it and keep their own `WithX`. A `[DataCacheIndex]` or foreign-key member gets no derived overloads; one with a key-set attribute keeps the derived ones that do not collide. A foreign key's index, direct-form or dual-form, is derived from its joins (either side) and `With{Fk}` calls; the attribute still generates every `JoinWith{T}`.
+- Not derived yet: `[DataCache<TExternal>]`, `JoinOne` / `JoinMany` called with an index directly.
 
 ## Foreign keys and joins
 

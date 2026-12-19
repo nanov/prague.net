@@ -29,6 +29,10 @@ public static class BoxOfficeQueries {
 	public static FrozenQuery<NoArgs, JoinResult<Show, QueryResults<Booking>>> OnSaleWithBookings(ShowCache shows)
 		=> shows.Prepare().WithStatus(ShowStatus.OnSale).JoinWithBookingByShowId().BuildFrozen();
 
+	/// <summary>A dual-form reverse join: from the anchor, through Gig.PerformerId's derived index.</summary>
+	public static FrozenQuery<NoArgs, JoinResult<Performer, QueryResults<Gig>>> PerformersWithGigs(PerformerCache performers)
+		=> performers.Prepare().JoinWithGig().BuildFrozen();
+
 	private const int Few = 10;
 
 	/// <summary>Constant bounds: the executable builds an index holding only the shows inside them.</summary>

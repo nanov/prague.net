@@ -131,7 +131,8 @@ Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
   * CACHE056 (warning): a WithX on a cache this project generates whose builder cannot be traced to a
     cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant.
   * Explicit index attributes still work beside it and keep their own WithX.
-  * Not derived yet: [DataCache<TExternal>], dual-form FKs, JoinOne/JoinMany given an index directly.
+  * FK indexes (direct- and dual-form) are derived from their joins, either side, and With{Fk} calls.
+  * Not derived yet: [DataCache<TExternal>], JoinOne/JoinMany given an index directly.
 
 JSON for QueryResults<T>: every project with a [DataCache] type gets the generated
 {RootNamespace}.Serialization.DataCachesResolver, plus services.ConfigureDataCachesJsonOptions()

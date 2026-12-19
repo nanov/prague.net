@@ -133,7 +133,11 @@ creation as a static `CreateDerivedForeignKeyIndex{Member}` factory; the executa
 factory, so the foreign key's shape (symmetric, unique, collection, selector) is decided where it is declared.
 A call is matched to its foreign key by the join's name (`{T}[By{Prop}]`) in both directions; a bound call's
 return type supplies the documents a reverse join needs from metadata. A `WithX` inside a join's filter
-narrows the far side of the join. Dual-form foreign keys keep their always-built index.
+narrows the far side of the join. A dual-form foreign key (declared on the document it points at, hoisted onto the
+one holding the key) is derived the same way: its attribute still generates the joins both ways, `JoinWith{T}[By{Prop}]`
+on the holder and plain `JoinWith{T}` on the anchor, and the index is built once one of them or `With{FkMember}` is
+used. A local call finds the anchor among the documents the run generates; for a compiled cache, the registration
+trusts the `CreateDerivedForeignKeyIndex{Member}` factory its project emitted, since the anchor need not be visible.
 
 ### Statistics
 
@@ -153,10 +157,8 @@ lookup is per type: a second explicit cache measured as slow as the derived one.
 
 - `WithX` / `WithoutX` calls in any shape, prepared and eager: chains, locals, helper methods, `Or` / `If` /
   `Match` branches, join filters. Equality, `In`, range and has-value narrowers.
-- Unique, many, range and key-set indexes; nullable members; direct-form foreign keys.
+- Unique, many, range and key-set indexes; nullable members; foreign keys, direct-form and dual-form.
 - Not yet:
-  - dual-form foreign keys: they keep their always-built index, so a derived cache with one still pays for it
-    when nothing joins through it (first in Later);
   - windows on the optional-bounds form (`WithX(from, to)`);
   - a range builder passed as a method group or a delegate variable rather than a lambda: its bounds can't be
     read from syntax, so the use is classified unbound;
@@ -165,9 +167,8 @@ lookup is per type: a second explicit cache measured as slow as the derived one.
 
 ## Later
 
-1. Dual-form foreign keys derived like direct-form ones: built only when a join or filter uses them.
-2. The index set as one array entry (see Write cost).
-3. praguec drops `[index]` from views.
+1. The index set as one array entry (see Write cost).
+2. praguec drops `[index]` from views.
 
 ## Open questions
 

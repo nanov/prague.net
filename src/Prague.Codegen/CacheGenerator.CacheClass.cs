@@ -975,7 +975,7 @@ public partial class CacheGenerator {
 		sb.AppendLine($"            QueryParser = new {queryParserClassName}(this);");
 		// Derived indexes: add the sets the hosting executable registered (CacheGenerator.DerivedIndexes.cs).
 		var deriveIndexes = IsDeriveIndexes(classSymbol);
-		var derivedMembers = GetDerivedMembers(classSymbol, keyPropertyName, ExplicitlyIndexed(classSymbol));
+		var derivedMembers = GetDerivedMembers(classSymbol, keyPropertyName, ExplicitlyIndexed(classSymbol, allCacheInfo.Select(i => i.ClassSymbol)));
 		if (deriveIndexes) {
 			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<{cacheClassName}>.Apply(this);");
 			sb.AppendLine("            Cache.AddDerivedIndexStatistics(_statistics);");
