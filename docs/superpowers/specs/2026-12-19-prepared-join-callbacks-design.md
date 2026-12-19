@@ -71,19 +71,24 @@ being constants, and fuses exactly as before.
 A chain that reads the arguments cannot be probed: its values are not known at build. It compiles itself instead,
 into the same steps the main chain's pipeline binds per execution:
 
-- `FusedJoinFilterProbe` finds `IPreparedFusable` on the delegate target and asks the recorded filter to compile.
-  `FusedArgChecks<TKey, TValue, TArgs>.TryCreate` turns its descriptors into pipeline steps
-  (`IPipelineStepSource.CreatePipelineStep`) and composes its `Where`s, constant and argument ones in declaration
-  order, into one `ArgFilter`.
-- It refuses, and the join stays unfused, for a composite (`Or`, `If`, `Match`), a narrowing without a step, a step
-  that rents per execution (`NeedsRelease`), or more than `FusedArgLimits.MaxSteps` (4) narrowings.
-- Each execution binds once. `FusedRightFilter.Bind(ref FusedBinding)` binds every step from `PreparedJoinArgs<TArgs>`
-  into a frame rented from `FusedArgFramePool`, and rents one predicate box; the scope hands both back. The frame is
-  pooled, not on the stack, so a constant or unfiltered fused fill keeps its small binding. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
+- `FusedJoinFilterProbe` finds `IPreparedFusable` on the delegate target and asks the recorded filter to compile
+  (`FusedArgChecks<TKey, TValue, TArgs>.TryCreate`), in one of two forms.
+- `Where`s only: they compose, constant and argument ones in declaration order, into one `ArgFilter`, rented per
+  execution as a predicate. This is the form a `JoinOne` fuses.
+- Anything else: the main chain's own pipeline. `PipelinePlanner.TryPlan` plans the callback's narrowers with
+  `probeOnly` (nothing seeds, so a plan of branches holding only `Where`s is allowed), and its refusals are the main
+  chain's: more than 16 steps, an `Or` past its limits, a marking step not first in an `Or` branch. Each execution,
+  `PipelineCore.BindProbes` binds the steps, chooses the `If` / `Match` arms and binds the `Or`s into a frame on the
+  stack, exactly as for the main chain. The frame is copied into a `FusedArgFrame<TArgs>` from a per-thread pool,
+  with the arguments, and handed back with the scope; a step that rents when it binds is released then. Each right
+  runs the pipeline's key probes, value probes, top-level `Where`s and the taken arms' `Where`s. An `Or` probes over
+  the copied bindings (`OrStep.ProbeValue(…, bindings)`), since its binding's own pointer names the stack frame.
+- A constant prepared callback the probe refuses (an `Or`) falls back to the same compile, so it fuses too; the
+  plan then binds a scope to hand its frame back. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
   over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
   replay does.
-- A `JoinOne` fuses a `Where`-only callback, as before, and tests one predicate per row with no binding to carry
-  it. Each execution binds that predicate into the executor's own copy of the resolver chain
+- A `JoinOne` fuses a `Where`-only callback, as before (one that narrows by an index keeps its paired read, which
+  measures faster), and tests one predicate per row with no binding to carry it. Each execution binds that predicate into the executor's own copy of the resolver chain
   (`IJoinResolver.BindFusedArgs`, through `FusedArgBinder`).
 
 The steps are built with `FrozenOptions.Default`, not the query's options: under `IndexSideProbes` a join callback's

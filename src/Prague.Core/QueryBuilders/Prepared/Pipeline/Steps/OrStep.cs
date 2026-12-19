@@ -227,11 +227,16 @@ internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, T
 
 	public bool ProbeKey(TKey key, in StepBinding binding) => true;
 
-	public bool ProbeValue(TKey key, TValue value, in StepBinding binding) {
+	public bool ProbeValue(TKey key, TValue value, in StepBinding binding) => ProbeValue(key, value, in binding, Bindings(in binding));
+
+	/// <summary>
+	///   The probe over bindings held elsewhere than the frame the Or was bound in: a fused join filter copies its frame
+	///   into a pooled one for the execution, and the binding's own pointer still names the stack frame it left.
+	/// </summary>
+	internal bool ProbeValue(TKey key, TValue value, in StepBinding binding, ReadOnlySpan<StepBinding> bindings) {
 		var mask = binding.Int0;
 		if (mask == 0)
 			return true;
-		var bindings = Bindings(in binding);
 		var steps = _steps;
 		var branches = _branches;
 		for (var b = 0; mask != 0; b++, mask >>= 1) {

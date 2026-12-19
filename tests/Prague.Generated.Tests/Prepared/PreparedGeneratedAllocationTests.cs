@@ -109,5 +109,13 @@ public class PreparedGeneratedAllocationTests {
 		Assert.That(command, Is.LessThanOrEqualTo(eager + Iterations / 100));
 		Assert.That(frozenCommand, Is.LessThanOrEqualTo(eager + Iterations / 100));
 		Assert.That(frozenCommand, Is.LessThanOrEqualTo(constantCommand + Iterations / 100));
+
+		// A composite callback (an Or reading the arguments) fuses through the pipeline's binder: its frame is pooled.
+		var composite = _authors.Prepare<(int Id, int MinYear)>().WithId(static a => a.Id)
+			.JoinWithBook(static q => q.Or(static b => b.WithId(static a => a.MinYear - 1990), static b => b.WithId(static a => a.MinYear - 1979))).BuildFrozen();
+		var compositeCommand = Measure(() => composite.ExecutePooled((id, minYear)).Dispose());
+		TestContext.Out.WriteLine($"joinWith Or callback: frozen {(double)compositeCommand / Iterations:F1} B/op");
+		Assert.That(composite.Explain(), Does.Contain("joins: 1 (fused: 1,"));
+		Assert.That(compositeCommand, Is.LessThanOrEqualTo(constantCommand + Iterations / 100));
 	}
 }

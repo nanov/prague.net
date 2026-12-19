@@ -37,16 +37,17 @@ internal sealed class PipelinePlanner<TKey, TValue, TArgs>
 	///   Pipeline eligibility: at least one and at most <see cref="PipelineLimits.MaxSteps" /> steps (an
 	///   <c>Or</c> counts as one plus its leaves), every one buildable under the options, plus any number
 	///   of top-level filters (applied by the executor directly) and up to <see cref="PipelineLimits.MaxSteps" />
-	///   branch filters. A filter-only plan has no seed source and replays. <paramref name="tree" /> is
+	///   branch filters. A filter-only plan has no seed source and replays — unless <paramref name="probeOnly" />: a
+	///   fused join filter (<see cref="FusedArgChecks{TKey,TValue,TArgs}" />) only probes, so it needs no seed. <paramref name="tree" /> is
 	///   <c>null</c> for a plan without composites, which binds its steps flat.
 	/// </summary>
 	internal static bool TryPlan(InMemoryDataCache<TKey, TValue> cache, IReadOnlyList<NarrowerDescriptor> narrowers, FrozenOptions options,
-		out IPipelineStep<TKey, TValue, TArgs>[] steps, out PipelineTree<TArgs>? tree, out FilterStep<TValue, TArgs>[] branchFilters) {
+		out IPipelineStep<TKey, TValue, TArgs>[] steps, out PipelineTree<TArgs>? tree, out FilterStep<TValue, TArgs>[] branchFilters, bool probeOnly = false) {
 		var planner = new PipelinePlanner<TKey, TValue, TArgs>(cache, options);
 		steps = [];
 		tree = null;
 		branchFilters = [];
-		if (!planner.TryNodes(narrowers, top: true, inOr: false, leftmost: false, out var top) || planner._steps.Count is 0 or > PipelineLimits.MaxSteps
+		if (!planner.TryNodes(narrowers, top: true, inOr: false, leftmost: false, out var top) || (planner._steps.Count == 0 && !probeOnly) || planner._steps.Count > PipelineLimits.MaxSteps
 		    || planner._branchFilters.Count > PipelineLimits.MaxSteps)
 			return false;
 		steps = planner._steps.ToArray();

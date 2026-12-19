@@ -232,20 +232,6 @@ public class PreparedJoinCallbackArgsTests {
 		Assert.That(ArgPredicatePool<AuthorProfile, At>.Mark(), Is.EqualTo(depth));
 	}
 
-	// A composite in the callback keeps the join unfused (replayed after the pass), still following the arguments.
-	[Test]
-	public void AnArgumentBranch_StaysUnfused_AndCorrect() {
-		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
-			.JoinWithBook(static q => q.If(static a => a.OddOnly, static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
-		Assert.That(frozen.Explain(), Does.Contain("joins: 1 (fused: 0,"));
-		foreach (var at in Everywhere()) {
-			var eager = at.OddOnly
-				? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(x => x.Year >= at.MinYear)).Execute()
-				: _authors.Query().WithId(at.AuthorId).JoinWithBook().Execute();
-			AssertSame(eager, frozen.Execute(at), ManyRow);
-		}
-	}
-
 	[Test]
 	public void FusedExecutions_RunConcurrently_EachWithItsOwnArguments() {
 		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
@@ -414,24 +400,6 @@ public class PreparedJoinCallbackArgsTests {
 		}
 	}
 
-	// The limit is four narrowings: four fuse, five keep the join out of the pass, both still right.
-	[Test]
-	public void FourNarrowingsFuse_FiveStayUnfused_BothCorrect() {
-		var four = _authors.Prepare<At>().WithId(static a => a.AuthorId)
-			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
-				.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
-		AssertFused(four);
-		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
-			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
-				.WithId(static a => a.BookId).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
-		Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 0,"));
-		foreach (var at in Everywhere()) {
-			var eager = () => _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute();
-			AssertSame(eager(), four.Execute(at), ManyRow);
-			AssertSame(eager(), frozen.Execute(at), ManyRow);
-		}
-	}
-
 	// A fused execution inside a fused predicate on the same thread: the inner one binds, rents and hands back its own
 	// frame and box; the outer one's are where it left them.
 	[Test]
@@ -447,6 +415,113 @@ public class PreparedJoinCallbackArgsTests {
 		foreach (var at in Everywhere())
 			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute(), outer.Execute(at), ManyRow);
 		Assert.That(ArgPredicatePool<Book, At>.Mark(), Is.EqualTo(books));
-		Assert.That(FusedArgFramePool.Mark(), Is.Zero);
+		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
+	}
+
+	// ── Composites fuse: the pipeline's own binder chooses the arms and binds the Ors once per execution ─────
+
+	[Test]
+	public void AnIfInTheCallback_Fuses() {
+		var whereArm = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.If(static a => a.OddOnly, static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
+		var stepArm = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.If(static a => a.OddOnly, static b => b.WithId(static a => a.BookId))).BuildFrozen();
+		AssertFused(whereArm);
+		AssertFused(stepArm);
+		foreach (var at in Everywhere()) {
+			var eagerWhere = at.OddOnly
+				? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(x => x.Year >= at.MinYear)).Execute()
+				: _authors.Query().WithId(at.AuthorId).JoinWithBook().Execute();
+			var eagerStep = at.OddOnly
+				? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId)).Execute()
+				: _authors.Query().WithId(at.AuthorId).JoinWithBook().Execute();
+			AssertSame(eagerWhere, whereArm.Execute(at), ManyRow);
+			AssertSame(eagerStep, stepArm.Execute(at), ManyRow);
+		}
+	}
+
+	[Test]
+	public void AMatchInTheCallback_Fuses() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Match(static a => a.OddOnly, static m => m
+				.Case(true, static b => b.Where(static x => x.Id % 2 == 1))
+				.Default(static b => b.WithId(static a => a.BookId).Where(static (x, in a) => x.Year >= a.MinYear))))
+			.BuildFrozen();
+		var inner = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.InnerJoinWithBook(static q => q.Match(static a => a.OddOnly, static m => m
+				.Case(true, static b => b.Where(static x => x.Id % 2 == 1))
+				.Default(static b => b.WithId(static a => a.BookId).Where(static (x, in a) => x.Year >= a.MinYear))))
+			.BuildFrozen();
+		AssertFused(frozen);
+		AssertFused(inner);
+		foreach (var at in Everywhere()) {
+			var eager = () => at.OddOnly
+				? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(x => x.Id % 2 == 1))
+				: _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(x => x.Year >= at.MinYear));
+			var eagerInner = () => at.OddOnly
+				? _authors.Query().WithId(at.AuthorId).InnerJoinWithBook(q => q.Where(x => x.Id % 2 == 1))
+				: _authors.Query().WithId(at.AuthorId).InnerJoinWithBook(q => q.WithId(at.BookId).Where(x => x.Year >= at.MinYear));
+			AssertSame(eager().Execute(), frozen.Execute(at), ManyRow);
+			AssertSame(eagerInner().Execute(), inner.Execute(at), ManyRow);
+			Assert.That(inner.Count(at), Is.EqualTo(eagerInner().Count()));
+		}
+	}
+
+	[Test]
+	public void AnOrInTheCallback_Fuses() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Or(static b => b.WithId(static a => a.BookId), static b => b.WithId(static a => a.BookId + 11))
+				.Where(static (x, in a) => x.Year >= a.MinYear)).BuildFrozen();
+		var count = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.CountJoinWithBook(static q => q.Or(static b => b.WithId(static a => a.BookId), static b => b.WithId(static a => a.BookId + 11))).BuildFrozen();
+		AssertFused(frozen);
+		AssertFused(count);
+		foreach (var at in Everywhere()) {
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Or(b => b.WithId(at.BookId), b => b.WithId(at.BookId + 11)).Where(x => x.Year >= at.MinYear))
+				.Execute(), frozen.Execute(at), ManyRow);
+			AssertSame(_authors.Query().WithId(at.AuthorId).CountJoinWithBook(q => q.Or(b => b.WithId(at.BookId), b => b.WithId(at.BookId + 11))).Execute(),
+				count.Execute(at), CountRow);
+		}
+	}
+
+	// Past four narrowings (the first fused form's limit), up to the pipeline's own.
+	[Test]
+	public void ManyNarrowings_Fuse() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
+				.WithId(static a => a.BookId).WithId(static a => a.BookId).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(frozen);
+		foreach (var at in Everywhere())
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute(), frozen.Execute(at), ManyRow);
+	}
+
+	// Composite executions on many threads: each binds its own arms and Ors into its own pooled frame.
+	[Test]
+	public void FusedComposites_RunConcurrently() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Match(static a => a.OddOnly, static m => m
+				.Case(true, static b => b.Or(static o => o.WithId(static a => a.BookId), static o => o.WithId(static a => a.BookId + 11)))
+				.Default(static b => b.Where(static (x, in a) => x.Year >= a.MinYear))))
+			.BuildFrozen();
+		AssertFused(frozen);
+		var cases = Everywhere().ToArray();
+		var expected = cases.Select(at => Rows(at.OddOnly
+			? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Or(o => o.WithId(at.BookId), o => o.WithId(at.BookId + 11))).Execute()
+			: _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(x => x.Year >= at.MinYear)).Execute())).ToArray();
+		Parallel.For(0, 4000, i => Assert.That(Rows(frozen.Execute(cases[i % cases.Length])), Is.EqualTo(expected[i % cases.Length])));
+
+		static string Rows(QueryResults<JoinResult<Author, QueryResults<Book>>> rows) => string.Join(";", rows.Select(ManyRow).Order());
+	}
+
+	// A constant prepared callback the build probe cannot turn into checks (an Or) plans itself through the pipeline.
+	[Test]
+	public void AConstantOr_Fuses() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Or(static b => b.WithId(3), static b => b.WithId(14)).Where(static x => x.Year >= 1993)).BuildFrozen();
+		AssertFused(frozen);
+		foreach (var at in Everywhere())
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Or(b => b.WithId(3), b => b.WithId(14)).Where(x => x.Year >= 1993)).Execute(),
+				frozen.Execute(at), ManyRow);
+		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
 	}
 }

@@ -6,37 +6,69 @@ using System.Runtime.CompilerServices;
 /// <summary>
 ///   One execution's state for a fused join filter, on the executing thread's stack: the first equality's lookup
 ///   (<see cref="Bound" />), the predicate this execution tests rights with — the filter's own for a constant callback,
-///   one bound to the arguments for a recorded prepared one — and, for the latter only, the frame its argument steps
-///   bound into. Small on purpose: every fused fill zeroes one, filtered or not. The filter itself is shared by every
-///   thread executing the query.
+///   one bound to the arguments for a recorded prepared <c>Where</c>-only one — and, for a recorded one with steps or
+///   branches, the frame the pipeline bound them into. Small on purpose: every fused fill zeroes one, filtered or not.
+///   The filter itself is shared by every thread executing the query.
 /// </summary>
 internal struct FusedBinding {
 	internal StepBinding Bound;
 	// A Predicate<TRightValue>; object so the binding stays one type for every right value.
 	internal object? Predicate;
-	// The argument steps' bindings (FusedArgFramePool), null without argument steps.
-	internal StepBinding[]? Args;
+	// A FusedArgFrame<TArgs> (FusedArgFramePool<TArgs>), null without argument steps or branches.
+	internal object? Args;
 	// A step bound to "no rows" (an empty unique In): no right passes this execution.
 	internal bool Empty;
 }
 
 /// <summary>
-///   Frames of <see cref="StepBinding" />s for fused argument steps, per thread, rented for one execution and handed
-///   back when its <see cref="PreparedJoinArgs{TArgs}" /> scope ends — the <see cref="ArgPredicatePool{TValue,TArgs}" />
-///   pattern, so a fused argument callback allocates nothing per execution once warm.
+///   One execution of a fused argument callback with steps or branches: what the pipeline's own binder bound (every
+///   step's binding, the taken arms' filters), split into the key-side and value-side probes, and the arguments the
+///   per-row <c>Where</c>s read. Pooled per thread (<see cref="FusedArgFramePool{TArgs}" />), never shared.
 /// </summary>
-internal sealed class FusedArgFramePool : IPreparedJoinRelease {
-	internal static readonly FusedArgFramePool Instance = new();
+internal sealed class FusedArgFrame<TArgs>
+	where TArgs : struct {
+	internal StepBindings Bindings;
+	internal StepIndices KeyProbes;
+	internal StepIndices ValueProbes;
+	internal StepIndices Filters;
+	internal int KeyProbeCount;
+	internal int ValueProbeCount;
+	internal int FilterCount;
+	internal TArgs Args;
+	// Releases what a step rented when it bound (a projected In's buffer), when the execution ends.
+	internal IFusedFrameOwner<TArgs>? Owner;
 
-	[ThreadStatic] private static StepBinding[]?[]? _frames;
+	internal void Clear() {
+		Bindings = default;
+		KeyProbeCount = ValueProbeCount = FilterCount = 0;
+		Args = default;
+		Owner = null;
+	}
+}
+
+internal interface IFusedFrameOwner<TArgs>
+	where TArgs : struct {
+	void Release(FusedArgFrame<TArgs> frame);
+}
+
+/// <summary>
+///   <see cref="FusedArgFrame{TArgs}" />s per thread, rented for one execution and handed back when its
+///   <see cref="PreparedJoinArgs{TArgs}" /> scope ends — the <see cref="ArgPredicatePool{TValue,TArgs}" /> pattern, so a
+///   fused argument callback allocates nothing per execution once warm.
+/// </summary>
+internal sealed class FusedArgFramePool<TArgs> : IPreparedJoinRelease
+	where TArgs : struct {
+	internal static readonly FusedArgFramePool<TArgs> Instance = new();
+
+	[ThreadStatic] private static FusedArgFrame<TArgs>?[]? _frames;
 	[ThreadStatic] private static int _depth;
 
 	private FusedArgFramePool() { }
 
 	internal static int Mark() => _depth;
 
-	/// <summary>A zeroed frame, valid until the enclosing <see cref="Reset" />.</summary>
-	internal static StepBinding[] Rent() {
+	/// <summary>A cleared frame, valid until the enclosing <see cref="Reset" />.</summary>
+	internal static FusedArgFrame<TArgs> Rent() {
 		var frames = _frames;
 		var depth = _depth;
 		if (frames is null || depth == frames.Length) {
@@ -44,16 +76,20 @@ internal sealed class FusedArgFramePool : IPreparedJoinRelease {
 			frames = _frames;
 		}
 
-		var frame = frames[depth] ??= new StepBinding[FusedArgLimits.MaxSteps];
+		var frame = frames[depth] ??= new FusedArgFrame<TArgs>();
 		_depth = depth + 1;
 		return frame;
 	}
 
 	internal static void Reset(int mark) {
 		var frames = _frames;
-		for (var i = _depth - 1; i >= mark; i--)
-			// Cleared on the way back: a frame holds references (buckets, spans) a later execution must not see.
-			Array.Clear(frames![i]!);
+		for (var i = _depth - 1; i >= mark; i--) {
+			var frame = frames![i]!;
+			frame.Owner?.Release(frame);
+			// Cleared on the way back: a frame holds references (buckets, spans, arguments) a later execution must not see.
+			frame.Clear();
+		}
+
 		if (mark < _depth)
 			_depth = mark;
 	}
@@ -63,26 +99,21 @@ internal sealed class FusedArgFramePool : IPreparedJoinRelease {
 	void IPreparedJoinRelease.Release(int mark) => Reset(mark);
 }
 
-internal static class FusedArgLimits {
-	/// <summary>The index narrowings a fused argument callback may hold; more keeps the join unfused.</summary>
-	internal const int MaxSteps = 4;
-}
-
 /// <summary>
 ///   The part of a fused join filter that reads the query arguments: a recorded prepared callback compiled at build
-///   into the pipeline's own steps and one composed predicate, bound per execution as the main chain's steps are.
-///   Non-generic over the arguments so <see cref="FusedRightFilter{TKey,TValue}" /> and the resolvers stay as they are.
+///   and bound per execution. Non-generic over the arguments so <see cref="FusedRightFilter{TKey,TValue}" /> and the
+///   resolvers stay as they are.
 /// </summary>
 internal abstract class FusedArgChecks<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
 	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
-	/// <summary>True when a test needs the fetched right: a value-side step or the predicate.</summary>
+	/// <summary>True when a test needs the fetched right: a value-side step, an <c>Or</c> or a <c>Where</c>.</summary>
 	internal abstract bool TestsValue { get; }
 
-	/// <summary>True when the callback narrows by an index, not only by <c>Where</c>s.</summary>
+	/// <summary>True when the callback narrows by an index or branches, not only by <c>Where</c>s.</summary>
 	internal abstract bool HasSteps { get; }
 
-	/// <summary>Binds this execution's arguments: the steps' lookups and the predicate, into the caller's binding.</summary>
+	/// <summary>Binds this execution's arguments into the caller's binding.</summary>
 	internal abstract void Bind(ref FusedBinding binding);
 
 	/// <summary>This execution's predicate alone, for a <c>JoinOne</c> that fuses only a <c>Where</c>-only callback.</summary>
@@ -94,61 +125,98 @@ internal abstract class FusedArgChecks<TKey, TValue>
 }
 
 /// <summary>
-///   <see cref="FusedArgChecks{TKey,TValue}" /> over the query's arguments. The arguments come from
-///   <see cref="PreparedJoinArgs{TArgs}" />, which every execution of a plan holding a recorded filter binds; the
-///   predicate is rented from <see cref="ArgPredicatePool{TValue,TArgs}" /> and handed back when that execution ends.
+///   <see cref="FusedArgChecks{TKey,TValue}" /> over the query's arguments, in one of two forms fixed at build:
+///   <list type="bullet">
+///     <item>
+///       <c>Where</c>s only: one composed <see cref="ArgFilter{TValue,TArgs}" />, bound per execution into a predicate
+///       rented from <see cref="ArgPredicatePool{TValue,TArgs}" /> — the form a <c>JoinOne</c> fuses.
+///     </item>
+///     <item>
+///       Steps or branches: the main chain's own pipeline, planned over the callback's narrowers
+///       (<see cref="PipelinePlanner{TKey,TValue,TArgs}" />, probe-only: nothing seeds) and bound per execution by the
+///       pipeline's own binder — arms chosen, <c>Or</c>s bound, steps looked up — into a frame on the stack, kept for
+///       the execution in a pooled <see cref="FusedArgFrame{TArgs}" />. Each right then runs the pipeline's probes,
+///       the top-level <c>Where</c>s and the taken arms' <c>Where</c>s, in that order, with the frame's arguments.
+///     </item>
+///   </list>
+///   The arguments come from <see cref="PreparedJoinArgs{TArgs}" />, which every execution of a plan holding a recorded
+///   filter binds.
 /// </summary>
-internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey, TValue>, IPreparedJoinRelease
+internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey, TValue>, IPreparedJoinRelease, IFusedFrameOwner<TArgs>
 	where TKey : notnull, IEquatable<TKey>
 	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
 	where TArgs : struct {
-	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps;
-	private readonly int[] _keySteps;
-	private readonly int[] _valueSteps;
+	// The Where-only form.
 	private readonly ArgFilter<TValue, TArgs>? _filter;
 
-	private FusedArgChecks(IPipelineStep<TKey, TValue, TArgs>[] steps, ArgFilter<TValue, TArgs>? filter) {
-		_steps = steps;
+	// The planned form.
+	private readonly PipelineCore<TKey, TValue, TArgs> _core;
+	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps = [];
+	private readonly FilterStep<TValue, TArgs>[] _filters = [];
+	private readonly FilterStep<TValue, TArgs>[] _branchFilters = [];
+	private readonly bool _planned;
+	private readonly bool _testsValue;
+	private readonly bool _needsRelease;
+
+	private FusedArgChecks(ArgFilter<TValue, TArgs> filter) {
 		_filter = filter;
-		var keySteps = new List<int>();
-		var valueSteps = new List<int>();
-		for (var i = 0; i < steps.Length; i++)
-			(steps[i].Side == ProbeSide.Key ? keySteps : valueSteps).Add(i);
-		_keySteps = keySteps.ToArray();
-		_valueSteps = valueSteps.ToArray();
+		_testsValue = true;
+	}
+
+	private FusedArgChecks(PipelineCore<TKey, TValue, TArgs> core, IPipelineStep<TKey, TValue, TArgs>[] steps, FilterStep<TValue, TArgs>[] filters,
+		FilterStep<TValue, TArgs>[] branchFilters) {
+		_core = core;
+		_steps = steps;
+		_filters = filters;
+		_branchFilters = branchFilters;
+		_planned = true;
+		_testsValue = filters.Length != 0 || branchFilters.Length != 0;
+		foreach (var step in steps) {
+			_testsValue |= step.Side == ProbeSide.Value;
+			_needsRelease |= step.NeedsRelease;
+		}
 	}
 
 	/// <summary>
-	///   The checks for a recorded chain's descriptors, or null when one cannot be fused: a composite (<c>Or</c>,
-	///   <c>If</c>, <c>Match</c>), a narrowing without a pipeline step, a step that rents per execution, or more than
-	///   <see cref="FusedArgLimits.MaxSteps" /> of them.
+	///   The checks for a recorded chain's descriptors, or null when the pipeline planner refuses them (the shapes the
+	///   main chain replays too: more than <see cref="PipelineLimits.MaxSteps" /> steps, an <c>Or</c> past its limits,
+	///   a marking step not first in an <c>Or</c> branch, a narrowing without a step).
 	/// </summary>
-	internal static FusedArgChecks<TKey, TValue, TArgs>? TryCreate(IReadOnlyList<NarrowerDescriptor> narrowers) {
-		var steps = new List<IPipelineStep<TKey, TValue, TArgs>>();
-		var filters = new List<ArgFilter<TValue, TArgs>>();
+	internal static FusedArgChecks<TKey, TValue, TArgs>? TryCreate(InMemoryDataCache<TKey, TValue> cache, IReadOnlyList<NarrowerDescriptor> narrowers) {
+		var flat = true;
+		var filters = new List<FilterStep<TValue, TArgs>>();
+		var composed = new List<ArgFilter<TValue, TArgs>>();
 		foreach (var d in narrowers) {
 			switch (d.Kind) {
 				case NarrowerKind.Filter when d.Filter is Predicate<TValue> constant:
-					filters.Add((v, in _) => constant(v));
+					filters.Add(new FilterStep<TValue, TArgs>(constant));
+					composed.Add((v, in _) => constant(v));
 					continue;
 				case NarrowerKind.FilterArg when d.Filter is ArgFilter<TValue, TArgs> arg:
-					filters.Add(arg);
+					filters.Add(new FilterStep<TValue, TArgs>(arg));
+					composed.Add(arg);
 					continue;
+				default:
+					flat = false;
+					break;
 			}
-
-			if (d.Children.Count != 0 || d.Source is not IPipelineStepSource<TKey, TValue, TArgs> source
-			    || source.CreatePipelineStep(FrozenOptions.Default) is not { NeedsRelease: false } step || steps.Count == FusedArgLimits.MaxSteps)
-				return null;
-			steps.Add(step);
 		}
 
-		return new(steps.ToArray(), Compose(filters));
+		if (flat)
+			return composed.Count == 0 ? null : new FusedArgChecks<TKey, TValue, TArgs>(Compose(composed));
+
+		var options = FrozenOptions.Default;
+		if (!PipelinePlanner<TKey, TValue, TArgs>.TryPlan(cache, narrowers, options, out var steps, out var tree, out var branchFilters, probeOnly: true))
+			return null;
+		var plan = new PipelinePlan<TKey, TValue, TArgs>(steps, filters.Count, false, false, PipelineSort.None, 0, tree: tree, branchFilters: branchFilters.Length);
+		var core = new PipelineCore<TKey, TValue, TArgs>(cache, steps, filters.ToArray(), null, plan, branchFilters);
+		return new FusedArgChecks<TKey, TValue, TArgs>(core, steps, filters.ToArray(), branchFilters);
 	}
 
 	// The callback's Wheres as one delegate, in declaration order, composed once at build.
-	private static ArgFilter<TValue, TArgs>? Compose(List<ArgFilter<TValue, TArgs>> filters) {
-		if (filters.Count <= 1)
-			return filters.Count == 0 ? null : filters[0];
+	private static ArgFilter<TValue, TArgs> Compose(List<ArgFilter<TValue, TArgs>> filters) {
+		if (filters.Count == 1)
+			return filters[0];
 		var all = filters.ToArray();
 		return (v, in a) => {
 			foreach (var filter in all)
@@ -158,36 +226,63 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 		};
 	}
 
-	internal override bool TestsValue => _valueSteps.Length != 0 || _filter is not null;
+	internal override bool TestsValue => _testsValue;
 
-	internal override bool HasSteps => _steps.Length != 0;
+	internal override bool HasSteps => _planned;
 
 	bool IPreparedJoinRelease.NeedsArgs => true;
 
 	void IPreparedJoinRelease.Release(int mark) => ArgPredicatePool<TValue, TArgs>.Reset(mark);
 
+	void IFusedFrameOwner<TArgs>.Release(FusedArgFrame<TArgs> frame) {
+		if (!_needsRelease)
+			return;
+		var steps = _steps;
+		for (var i = 0; i < steps.Length; i++)
+			steps[i].Release(ref frame.Bindings[i]);
+	}
+
 	internal override void Bind(ref FusedBinding binding) {
 		var args = Args();
-		var steps = _steps;
-		if (steps.Length != 0) {
-			PreparedJoinArgs<TArgs>.Defer(FusedArgFramePool.Instance, FusedArgFramePool.Mark());
-			binding.Args = FusedArgFramePool.Rent();
-		}
-
-		for (var i = 0; i < steps.Length; i++) {
-			ref var step = ref binding.Args![i];
-			step.Activation = steps[i].Bind(in args, ref step);
-			// A step on "no rows" empties the right side; an inactive one (an open range, an empty list In) narrows nothing.
-			if (step.Activation == StepActivation.Empty)
-				binding.Empty = true;
-		}
-
-		if (_filter is not null)
+		if (!_planned) {
 			binding.Predicate = Rent(in args);
+			return;
+		}
+
+		BindPlanned(ref binding, in args);
+	}
+
+	// The pipeline's own binder, into a frame on the stack, then what the per-right tests need kept for the execution.
+	[SkipLocalsInit]
+	private void BindPlanned(ref FusedBinding binding, in TArgs args) {
+		var stack = new PipelineFrame<TKey>(default);
+		if (!_core.BindProbes(in args, ref stack)) {
+			// A step bound to "no rows": nothing passes. What bound before it is released now.
+			_core.Release(ref stack);
+			binding.Empty = true;
+			return;
+		}
+
+		PreparedJoinArgs<TArgs>.Defer(FusedArgFramePool<TArgs>.Instance, FusedArgFramePool<TArgs>.Mark());
+		var frame = FusedArgFramePool<TArgs>.Rent();
+		frame.Bindings = stack.Bindings;
+		frame.Args = args;
+		frame.Owner = this;
+		var steps = _steps;
+		foreach (var s in stack.ActiveList) {
+			if (steps[s].Side == ProbeSide.Key)
+				frame.KeyProbes[frame.KeyProbeCount++] = s;
+			else
+				frame.ValueProbes[frame.ValueProbeCount++] = s;
+		}
+
+		foreach (var f in stack.ActiveFilterList)
+			frame.Filters[frame.FilterCount++] = f;
+		binding.Args = frame;
 	}
 
 	internal override Predicate<TValue>? BindPredicate() {
-		if (_filter is null)
+		if (_planned)
 			return null;
 		var args = Args();
 		return Rent(in args);
@@ -197,27 +292,43 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	internal override bool MatchesKey(TKey key, in FusedBinding binding) {
 		if (binding.Empty)
 			return false;
+		if (!_planned)
+			return true;
+		var frame = Unsafe.As<FusedArgFrame<TArgs>>(binding.Args!);
 		var steps = _steps;
-		var frame = binding.Args;
-		foreach (var i in _keySteps) {
-			ref readonly var step = ref frame![i];
-			if (step.Activation == StepActivation.Active && !steps[i].ProbeKey(key, in step))
+		var probes = ((ReadOnlySpan<byte>)frame.KeyProbes)[..frame.KeyProbeCount];
+		foreach (var s in probes)
+			if (!steps[s].ProbeKey(key, in frame.Bindings[s]))
 				return false;
-		}
-
 		return true;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal override bool MatchesValue(TKey key, TValue value, in FusedBinding binding) {
+		if (!_planned)
+			return true;
+		var frame = Unsafe.As<FusedArgFrame<TArgs>>(binding.Args!);
 		var steps = _steps;
-		var frame = binding.Args;
-		foreach (var i in _valueSteps) {
-			ref readonly var step = ref frame![i];
-			if (step.Activation == StepActivation.Active && !steps[i].ProbeValue(key, value, in step))
+		var probes = ((ReadOnlySpan<byte>)frame.ValueProbes)[..frame.ValueProbeCount];
+		foreach (var s in probes) {
+			var step = steps[s];
+			// An Or probes its branches over the frame's bindings: its own binding points at the stack frame it was
+			// bound in, gone by now.
+			var pass = step.Kind == NarrowerKind.Or
+				? Unsafe.As<OrStep<TKey, TValue, TArgs>>(step).ProbeValue(key, value, in frame.Bindings[s], frame.Bindings)
+				: step.ProbeValue(key, value, in frame.Bindings[s]);
+			if (!pass)
 				return false;
 		}
 
+		foreach (var filter in _filters)
+			if (!filter.Passes(value, in frame.Args))
+				return false;
+		var branchFilters = _branchFilters;
+		var active = ((ReadOnlySpan<byte>)frame.Filters)[..frame.FilterCount];
+		foreach (var f in active)
+			if (!branchFilters[f].Passes(value, in frame.Args))
+				return false;
 		return true;
 	}
 

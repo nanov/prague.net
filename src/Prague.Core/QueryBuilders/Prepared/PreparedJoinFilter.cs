@@ -25,10 +25,13 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 	where TFilterChain : struct, INarrowerChain<TRightKey, TRightValue, TArgs>
 	where TArgs : struct {
 	private readonly TFilterChain _chain;
+	// The right cache, for compiling a fused argument filter at build.
+	private readonly InMemoryDataCache<TRightKey, TRightValue> _cache;
 	private readonly bool _readsArgs;
 	private readonly bool _rentsPredicates;
 
-	internal PreparedJoinFilter(in TFilterChain chain) {
+	internal PreparedJoinFilter(InMemoryDataCache<TRightKey, TRightValue> cache, in TFilterChain chain) {
+		_cache = cache;
 		_chain = chain;
 		var plan = new List<NarrowerDescriptor>();
 		chain.Describe(plan);
@@ -55,7 +58,11 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 		return builder;
 	}
 
-	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates;
+	// A constant chain fused through the pipeline (an Or the probe refused): its frame is pooled per execution, so the
+	// plan binds a scope for it to be handed back in. Set once, at build.
+	private bool _fusedThroughPipeline;
+
+	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates || _fusedThroughPipeline;
 
 	bool IPreparedFusable<TRightKey, TRightValue>.NeedsArgs => _readsArgs || _rentsPredicates;
 
@@ -64,8 +71,10 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 	bool IPreparedFusable<TRightKey, TRightValue>.TryCompileFused(out FusedRightFilter<TRightKey, TRightValue>? filter) {
 		var plan = new List<NarrowerDescriptor>();
 		_chain.Describe(plan);
-		var checks = FusedArgChecks<TRightKey, TRightValue, TArgs>.TryCreate(plan);
+		var checks = FusedArgChecks<TRightKey, TRightValue, TArgs>.TryCreate(_cache, plan);
 		filter = checks is null ? null : FusedRightFilter<TRightKey, TRightValue>.ForArgs(checks);
+		if (checks is not null)
+			_fusedThroughPipeline = true;
 		return checks is not null;
 	}
 
@@ -102,7 +111,7 @@ public static class PreparedJoinFilters {
 		where TArgs : struct {
 		ArgumentNullException.ThrowIfNull(filter);
 		var recorded = filter(PreparedBranchSeeds.Conditional<TRightCache, TRightKey, TRightValue, TArgs>(cache, cache.Cache));
-		return new(in recorded._leftQuery._chain);
+		return new(cache.Cache, in recorded._leftQuery._chain);
 	}
 }
 

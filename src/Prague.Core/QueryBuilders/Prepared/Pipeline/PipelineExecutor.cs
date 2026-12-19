@@ -93,6 +93,12 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	internal void Release(scoped ref PipelineFrame<TKey> frame) => Release(_steps, ref frame);
 
 	/// <summary>
+	///   Binds for probing only — a fused join filter tests rights its join already found, so nothing seeds: every step,
+	///   the taken arms, the <c>Or</c>s, as <see cref="Bind" /> binds them for a walk. False when a step empties the plan.
+	/// </summary>
+	internal bool BindProbes(in TArgs args, scoped ref PipelineFrame<TKey> frame) => Bind(in args, ref frame);
+
+	/// <summary>
 	///   The counting pass without a container. A plan whose pass needs no value for the arguments — no
 	///   key-side or value-side probe active, no filter (top-level, fused or in a taken arm) — counts the seed
 	///   keys the store holds in the store's own bulk walk (<c>TryCountValues</c>, the walk the eager

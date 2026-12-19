@@ -44,7 +44,8 @@ internal static class FusedJoinFilterProbe {
 			return true;
 		// A recorded prepared callback that reads the arguments cannot run ahead of them: it compiles its own
 		// chain into steps bound per execution. One that reads none replays below with constants, as any callback.
-		if (filter.Target is IPreparedFusable<TRightKey, TRightValue> { NeedsArgs: true } prepared)
+		var prepared = filter.Target as IPreparedFusable<TRightKey, TRightValue>;
+		if (prepared is { NeedsArgs: true })
 			return prepared.TryCompileFused(out predicate);
 		var probe = new PairedCacheQueryBuilderCoreCombined<TLeft, TRightKey, TRightValue>(cache.Cache, probe: true);
 		var builder = new CacheQueryBuilderCombined<
@@ -68,6 +69,10 @@ internal static class FusedJoinFilterProbe {
 			PreparedJoinProbe.Exit();
 		}
 
-		return Unsafe.AsRef(in builder._leftQuery).TryGetProbedFilter(out predicate);
+		if (Unsafe.AsRef(in builder._leftQuery).TryGetProbedFilter(out predicate))
+			return true;
+		// A recorded prepared callback the probe cannot turn into checks (an Or) plans itself through the pipeline,
+		// as one that reads the arguments does: it is still a recorded chain.
+		return prepared is not null && prepared.TryCompileFused(out predicate);
 	}
 }
