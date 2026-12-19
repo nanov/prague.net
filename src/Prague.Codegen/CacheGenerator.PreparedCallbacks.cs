@@ -103,14 +103,16 @@ public partial class CacheGenerator {
 	private static bool IsPreparedChain(SemanticModel model, ExpressionSyntax expression, CancellationToken ct, int depth) {
 		if (depth > 32)
 			return false;
-		if (model.GetTypeInfo(expression, ct).Type is { TypeKind: not TypeKind.Error } bound && IsPreparedBuilderType(bound))
+		var bound = model.GetTypeInfo(expression, ct).Type is { TypeKind: not TypeKind.Error } type ? type : null;
+		if (bound is not null && IsPreparedBuilderType(bound))
 			return true;
 		switch (expression) {
 			case ParenthesizedExpressionSyntax parenthesized:
 				return IsPreparedChain(model, parenthesized.Expression, ct, depth + 1);
 			case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax step }:
+				// A Prepare() that binds to anything but a prepared builder is some other type's Prepare.
 				return IsPrepareName(step.Name)
-					? TraceCache(model, step.Expression, ct, 0) is not null
+					? bound is null && TraceCache(model, step.Expression, ct, 0) is not null
 					: IsPreparedChain(model, step.Expression, ct, depth + 1);
 			case IdentifierNameSyntax:
 				switch (model.GetSymbolInfo(expression, ct).Symbol) {
@@ -120,12 +122,15 @@ public partial class CacheGenerator {
 								return IsPreparedChain(model, value, ct, depth + 1);
 						return false;
 					case IParameterSymbol parameter:
-						// A bound type that is not a prepared builder (a row, the arguments) was answered above.
-						if (parameter.Type is { TypeKind: not TypeKind.Error })
-							return false;
-						foreach (var reference in parameter.DeclaringSyntaxReferences)
-							if (CallbackOwner(reference.GetSyntax(ct)) is { } owner)
-								return IsPreparedChain(model, owner.Expression, ct, depth + 1);
+						foreach (var reference in parameter.DeclaringSyntaxReferences) {
+							if (CallbackOwner(reference.GetSyntax(ct)) is not { } owner)
+								continue;
+							// A branch's builder binds to a prepared type (answered above); a bound non-builder there is an
+							// argument selector. A join's builder is the same type eager or prepared: its owner decides.
+							if (bound is not null && !IsJoinMethod(owner.Name.Identifier.ValueText))
+								return false;
+							return IsPreparedChain(model, owner.Expression, ct, depth + 1);
+						}
 						return false;
 				}
 				return false;
@@ -213,8 +218,16 @@ public partial class CacheGenerator {
 		return false;
 	}
 
-	private static void ReportPreparedClockRead(SourceProductionContext context, ClockReadSite read)
-		=> context.ReportDiagnostic(Diagnostic.Create(PreparedClockRead, Location.Create(read.Path, read.Span, read.Lines), read.Read));
+	/// <summary>Reports on the source tree, so <c>#pragma warning disable CACHE058</c> and per-file severities apply.</summary>
+	private static void ReportPreparedClockRead(SourceProductionContext context, ClockReadSite read, Compilation compilation) {
+		Location? location = null;
+		foreach (var tree in compilation.SyntaxTrees)
+			if (tree.FilePath == read.Path) {
+				location = Location.Create(tree, read.Span);
+				break;
+			}
+		context.ReportDiagnostic(Diagnostic.Create(PreparedClockRead, location ?? Location.Create(read.Path, read.Span, read.Lines), read.Read));
+	}
 
 	/// <summary>One clock read and where it is; value-equal, so an unchanged read does not re-report.</summary>
 	private readonly struct ClockReadSite : IEquatable<ClockReadSite> {

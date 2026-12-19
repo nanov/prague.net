@@ -9,8 +9,9 @@ using Prague.Codegen;
 ///   CACHE058: a clock read written in a prepared chain can be read once, when the query is built — on the chain, in
 ///   a range bound, inside an <c>Or</c> / <c>If</c> branch, inside a join's filter callback (once when a frozen query
 ///   fuses the join). What runs per execution or per row (an argument selector, a <c>Where</c> predicate, a row's own
-///   method), what is not prepared (an eager query, another library's <c>WithX</c>) and a bound value that is not a
-///   clock stay quiet.
+///   method), what is not prepared (an eager query, another library's <c>WithX</c>, another type's <c>Prepare</c>) and
+///   a bound value that is not a clock stay quiet. Covered with the cache generated in the same project (every
+///   generated type unbound) and referenced from another assembly (every type bound).
 /// </summary>
 [TestFixture]
 public class PreparedClockReadDiagnosticsTests {
@@ -33,8 +34,18 @@ public class PreparedClockReadDiagnosticsTests {
 			public Fluent WithWhen(DateTime at) => this;
 		}
 
+		public sealed class SessionCache {
+			public SessionCache Prepare() => this;
+			public SessionCache WithExpiry(DateTime at) => this;
+		}
+
 		public struct Window { public DateTime Since; }
 		""";
+
+	private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
+
+	private static readonly CSharpCompilationOptions CompilationOptions =
+		new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable);
 
 	[TestCase("cache.Prepare().WithAt(static rb => rb.Gt(DateTime.UtcNow)).BuildFrozen();", "DateTime.UtcNow")]
 	[TestCase("cache.Prepare().WithAt(static rb => rb.Gte(DateTime.Now.AddMinutes(-5)).Lt(DateTime.Now)).Build();", "DateTime.Now")]
@@ -60,6 +71,7 @@ public class PreparedClockReadDiagnosticsTests {
 	[TestCase("cache.Prepare<Window>().WithAt(static a => a.Since, static a => DateTime.UtcNow).BuildFrozen();")]
 	[TestCase("cache.Prepare().WithRoom(1).Where(static v => v.WithStart(DateTime.UtcNow)).BuildFrozen();")]
 	[TestCase("var f = new Fluent(); f.WithWhen(DateTime.UtcNow);")]
+	[TestCase("var s = new SessionCache(); s.Prepare().WithExpiry(DateTime.UtcNow);")]
 	public void NoClockReadOrNotPrepared_StaysQuiet(string statement)
 		=> Assert.That(Run(statement).Select(d => d.Id), Is.Empty);
 
@@ -68,28 +80,67 @@ public class PreparedClockReadDiagnosticsTests {
 		=> Assert.That(Run("cache.Prepare().WithAt(static rb => rb.Gt(DateTime.UtcNow)).WithTick(static rb => rb.Lt(Environment.TickCount64)).BuildFrozen();")
 			.Select(d => d.GetMessage().Split('\'')[1]), Is.EquivalentTo(new[] { "DateTime.UtcNow", "Environment.TickCount64" }));
 
+	// A cache from another assembly binds: a join callback's builder is then the same type eager or prepared.
+	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, static q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow))).BuildFrozen();", 1)]
+	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, static q => q.WithRoom(2).WithAt(static rb => rb.Gt(DateTime.UtcNow))).BuildFrozen();", 1)]
+	[TestCase("cache.Prepare().WithAt(static rb => rb.Gt(DateTime.UtcNow)).BuildFrozen();", 1)]
+	[TestCase("cache.Query().WithRoom(1).JoinMany(cache, rooms, static q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow))).Execute();", 0)]
+	[TestCase("cache.Prepare().WithRoom(1).Where(static v => v.WithStart(DateTime.UtcNow)).BuildFrozen();", 0)]
+	[TestCase("var s = new SessionCache(); s.Prepare().WithExpiry(DateTime.UtcNow);", 0)]
+	public void CacheFromAReferencedAssembly(string statement, int expected) {
+		var (diagnostics, errors) = RunAgainstReference(statement);
+		Assert.That(errors, Is.Empty);
+		Assert.That(diagnostics, Has.Length.EqualTo(expected));
+	}
+
+	/// <summary>On the source tree, not an external file: what <c>#pragma warning disable</c> and per-file severities need.</summary>
+	[Test]
+	public void ReportedInSource() {
+		var (diagnostics, _) = RunAgainstReference("cache.Prepare().WithAt(static rb => rb.Gt(DateTime.UtcNow)).BuildFrozen();");
+		Assert.That(diagnostics.Single().Location.IsInSource, Is.True);
+		Assert.That(diagnostics.Single().Location.SourceTree!.FilePath, Is.EqualTo("/repo/src/App/Usage.cs"));
+	}
+
 	private static Diagnostic[] Run(string statement) {
-		var usage = $$"""
-			namespace Sample;
-			using System;
-			using Prague.Core;
-
-			public static class Queries {
-				public static void Build(VisitCache cache, CacheKeyValueListIndex<int, Visit, int> rooms) {
-					{{statement}}
-				}
-			}
-			""";
-		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-			.Split(Path.PathSeparator)
-			.Select(p => MetadataReference.CreateFromFile(p));
-		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
-		var trees = new[] { Model, usage }.Select((s, i) => CSharpSyntaxTree.ParseText(s, parseOptions, $"/repo/src/App/Source{i}.cs"));
-		var compilation = CSharpCompilation.Create("PreparedClock", trees, references,
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-
-		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: parseOptions)
+		var trees = new[] { Model, Usage(statement) }.Select((s, i) => CSharpSyntaxTree.ParseText(s, ParseOptions, $"/repo/src/App/Source{i}.cs"));
+		var compilation = CSharpCompilation.Create("PreparedClock", trees, References(), CompilationOptions);
+		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: ParseOptions)
 			.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
 		return diagnostics.Where(d => d.Id == "CACHE058").ToArray();
 	}
+
+	private static (Diagnostic[] Diagnostics, string[] Errors) RunAgainstReference(string statement) {
+		var model = CSharpCompilation.Create("PreparedClockModel", [CSharpSyntaxTree.ParseText(Model, ParseOptions, "/repo/src/Model/Model.cs")],
+			References(), CompilationOptions);
+		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: ParseOptions)
+			.RunGeneratorsAndUpdateCompilation(model, out var generatedModel, out _);
+		using var image = new MemoryStream();
+		var emitted = generatedModel.Emit(image);
+		Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+
+		var usage = CSharpSyntaxTree.ParseText(Usage(statement), ParseOptions, "/repo/src/App/Usage.cs");
+		var app = CSharpCompilation.Create("PreparedClockApp", [usage], References().Append(MetadataReference.CreateFromImage(image.ToArray())),
+			CompilationOptions);
+		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: ParseOptions)
+			.RunGeneratorsAndUpdateCompilation(app, out var output, out var diagnostics);
+		var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()).ToArray();
+		return (diagnostics.Where(d => d.Id == "CACHE058").ToArray(), errors);
+	}
+
+	private static string Usage(string statement) => $$"""
+		namespace Sample;
+		using System;
+		using Prague.Core;
+
+		public static class Queries {
+			public static void Build(VisitCache cache, CacheKeyValueListIndex<int, Visit, int> rooms) {
+				{{statement}}
+			}
+		}
+		""";
+
+	private static IEnumerable<MetadataReference> References()
+		=> ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+			.Split(Path.PathSeparator)
+			.Select(p => MetadataReference.CreateFromFile(p));
 }

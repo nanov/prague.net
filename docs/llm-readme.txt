@@ -129,7 +129,7 @@ Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
     element index. Same index types and comparisons as the attributes.
   * A query the executable was not compiled with throws InvalidOperationException when built.
   * CACHE056 (warning): a WithX on a cache this project generates whose builder cannot be traced to a
-    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant. CACHE058 (warning): a clock read (DateTime.UtcNow, TimeProvider, ...) in a Prepare() chain is read once at build; pass the time through TArgs with a selector.
+    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant.
   * Explicit index attributes still work beside it and keep their own WithX.
   * FK indexes (direct- and dual-form) are derived from their joins, either side, and With{Fk} calls.
   * Not derived yet: [DataCache<TExternal>], JoinOne/JoinMany given an index directly.
@@ -324,6 +324,9 @@ HARD RULES (compile errors):
     + Where. Never inside any branch: joins, Sort/SortBounded, Build.
   * Prepared builders have no Execute*; Build()/BuildFrozen() are the only terminals.
   * Write selector lambdas `static` so the delegate is created once at build.
+  * A value written in the chain is read once, at build. CACHE058 (warning) flags a clock read
+    (DateTime.UtcNow, TimeProvider, ...) there or in a join callback (once when BuildFrozen fuses the
+    join): pass the time through TArgs with a selector, e.g. UpdatedAfter(static since => since).
 ORDERING CONTRACT of BuildFrozen(): same rows, Count, TotalCount, Truncated as eager; UNSORTED order
 is NOT guaranteed and ties of a sorted result are unspecified. Sorted with a total comparer ==
 byte-identical to eager. `new FrozenOptions { PreserveEagerOrder = true }` restores eager order at
