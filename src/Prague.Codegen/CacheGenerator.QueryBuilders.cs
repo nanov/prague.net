@@ -138,9 +138,13 @@ public partial class CacheGenerator {
 				sb.AppendLine($"        {filterConstraints}");
 				sb.AppendLine($"        where TQueryBuilder : struct, IRangeQueryBuilder<{propertyType}>");
 				sb.AppendLine("        {");
-				// A derived range with fixed bounds runs on the window index for exactly those bounds, if one was derived.
-				var fixedIndex = derivedWindows ? $"{indexName}For(rangeBuilder)" : indexName;
-				sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{fixedIndex}, rangeBuilder);");
+				if (derivedWindows) {
+					// A derived range with fixed bounds runs on the key set derived for exactly those bounds, if there is one.
+					sb.AppendLine($"            var index = {getDisc}.Cache.{indexName}For(rangeBuilder);");
+					sb.AppendLine("            return index.Window is { } window ? Unsafe.AsRef(in builder).UseIndex(window) : Unsafe.AsRef(in builder).UseIndex(index.Range!, rangeBuilder);");
+				} else {
+					sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{indexName}, rangeBuilder);");
+				}
 				sb.AppendLine("        }");
 
 				sb.AppendLine();
@@ -962,7 +966,7 @@ public partial class CacheGenerator {
 			} else if (indexType == "Range") {
 				var rangeConstraint = $"\n        where TQueryBuilder : struct, IRangeQueryBuilder<{propertyType}>";
 				EmitForward($"{methodName}: range bounds fixed at build time, e.g. <c>rb =&gt; rb.Gte(10).Lt(20)</c>.",
-					ReturnType($"RangeNarrower<{keyTypeName}, {documentTypeName}, {propertyType}, TQueryBuilder, TArgs>"), methodName, ", TQueryBuilder",
+					ReturnType($"{(derivedWindows ? "DerivedRangeNarrower" : "RangeNarrower")}<{keyTypeName}, {documentTypeName}, {propertyType}, TQueryBuilder, TArgs>"), methodName, ", TQueryBuilder",
 					$", System.Func<RangeQueryBuilder<{propertyType}>, TQueryBuilder> rangeBuilder", rangeConstraint,
 					$"{getDisc}.Cache.{(derivedWindows ? indexName + "For(rangeBuilder)" : indexName)}, rangeBuilder");
 				EmitForward($"{methodName}: range bounds taken from the execution arguments, <c>(rb, args) =&gt; rb.Gte(args.Min)</c> (use a static lambda).",

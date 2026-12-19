@@ -167,11 +167,11 @@ public partial class CacheGenerator {
 			if (member.IsOrderable) {
 				var rangeType = $"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>";
 				EmitDerivedIndexProperty(sb, rangeType, member.RangeIndexName, name, "Range", cacheClassName);
-				// Fixed bounds: the window index for exactly those bounds if one was derived, else the range index.
+				// Fixed bounds: the key set derived for exactly those bounds if there is one, else the range index.
 				sb.AppendLine("        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]");
-				sb.AppendLine($"        public {rangeType} {member.RangeIndexName}For<TQueryBuilder>(System.Func<RangeQueryBuilder<{member.KeyTypeName}>, TQueryBuilder> rangeBuilder)");
+				sb.AppendLine($"        public DerivedRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}> {member.RangeIndexName}For<TQueryBuilder>(System.Func<RangeQueryBuilder<{member.KeyTypeName}>, TQueryBuilder> rangeBuilder)");
 				sb.AppendLine($"            where TQueryBuilder : struct, IRangeQueryBuilder<{member.KeyTypeName}>");
-				sb.AppendLine($"            => Cache.FindDerivedWindow(\"{name}\", rangeBuilder) ?? {member.RangeIndexName};");
+				sb.AppendLine($"            => Cache.FindDerivedWindow(\"{name}\", rangeBuilder) is {{ }} window ? new(window, null) : new(null, {member.RangeIndexName});");
 			}
 			if (!member.IsCollection)
 				sb.AppendLine($"        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]\n"
@@ -959,6 +959,34 @@ public partial class CacheGenerator {
 		return sb.ToString();
 	}
 
+	/// <summary>
+	///   The comparison a window's key set admits a row by, as <c>[DataCacheValueIndex]</c> writes it: operators for a
+	///   number, char or enum (lifted over a nullable one, so a null row is outside), the default comparer otherwise.
+	/// </summary>
+	private static string WindowPredicate(DerivedMember info, string[] parts) {
+		var name = info.Property.Name;
+		var type = info.Property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+			? nullable.TypeArguments[0]
+			: info.Property.Type;
+		var operators = type.TypeKind == TypeKind.Enum || type.SpecialType is >= SpecialType.System_Char and <= SpecialType.System_Double;
+		// Only a nullable member needs the pattern: a null row is outside every window.
+		var pattern = !operators && (info.Property.Type.IsReferenceType || !SymbolEqualityComparer.Default.Equals(type, info.Property.Type));
+		var value = pattern ? "v" : $"doc.{name}";
+		var comparer = $"global::System.Collections.Generic.Comparer<{info.KeyTypeName}>.Default.Compare";
+		var conditions = new List<string>(2);
+		void Add(string rangeType, string than, string literal) {
+			if (rangeType == "0")
+				return;
+			var op = rangeType == "1" ? than : than + "=";
+			var bound = $"({info.KeyTypeName})({literal})";
+			conditions.Add(operators ? $"{value} {op} {bound}" : $"{comparer}({value}, {bound}) {op} 0");
+		}
+		Add(parts[0], ">", parts[1]);
+		Add(parts[2], "<", parts[3]);
+		var predicate = string.Join(" && ", conditions);
+		return pattern ? $"doc.{name} is {{ }} v && {predicate}" : predicate;
+	}
+
 	private static string EmitRegistrations(
 		Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)> uses) {
 		var sb = new StringBuilder();
@@ -981,26 +1009,19 @@ public partial class CacheGenerator {
 					continue;
 				}
 				if (member.Key.Split(NotEqualMark) is { Length: 2 } differs) {
-					// WithoutX(constant): the key set of the rows whose member is anything else, null included.
+					// WithoutX(constant): [DataCacheNoValueIndex(CompareOp.Equal, constant)]'s key set and comparison. A
+					// nullable member's lifted != keeps the null rows.
 					var notInfo = derived[differs[0]];
-					var notSelector = !notInfo.IsOptional ? $"doc.{differs[0]}"
-						: notInfo.Property.Type.IsValueType ? $"doc.{differs[0]}.GetValueOrDefault()" : $"doc.{differs[0]}!";
-					var notHasValue = !notInfo.IsOptional ? "null"
-						: notInfo.Property.Type.IsValueType ? $"static (key, doc) => doc.{differs[0]}.HasValue" : $"static (key, doc) => doc.{differs[0]} is not null";
-					sb.AppendLine($"                cache.Cache.TryAddDerivedNotEqual<{notInfo.KeyTypeName}>(\"{differs[0]}\", ({notInfo.KeyTypeName})({differs[1]}), static (key, doc) => {notSelector}, {notHasValue});");
+					sb.AppendLine($"                cache.Cache.TryAddDerivedNotEqual<{notInfo.KeyTypeName}>(\"{differs[0]}\", ({notInfo.KeyTypeName})({differs[1]}), static (key, doc) => doc.{differs[0]} != ({notInfo.KeyTypeName})({differs[1]}));");
 					continue;
 				}
 				if (member.Key.Split(WindowMark) is { Length: 2 } windowed) {
-					// A constant window: a range index holding only the rows inside it.
+					// A constant window: [DataCacheValueIndex]'s key set, its comparison written out.
 					var windowInfo = derived[windowed[0]];
 					var parts = windowed[1].Split(WindowPart);
 					var keyType = windowInfo.KeyTypeName;
 					string Bound(string literal) => literal == "null" ? $"default({keyType})" : $"({keyType})({literal})";
-					var windowSelector = !windowInfo.IsOptional ? $"doc.{windowed[0]}"
-						: windowInfo.Property.Type.IsValueType ? $"doc.{windowed[0]}.GetValueOrDefault()" : $"doc.{windowed[0]}!";
-					var windowHasValue = !windowInfo.IsOptional ? "null"
-						: windowInfo.Property.Type.IsValueType ? $"static (key, doc) => doc.{windowed[0]}.HasValue" : $"static (key, doc) => doc.{windowed[0]} is not null";
-					sb.AppendLine($"                cache.Cache.TryAddDerivedWindow<{keyType}>(\"{windowed[0]}\", (global::Prague.Core.RangeValueType){parts[0]}, {Bound(parts[1])}, (global::Prague.Core.RangeValueType){parts[2]}, {Bound(parts[3])}, static (key, doc) => {windowSelector}, {windowHasValue});");
+					sb.AppendLine($"                cache.Cache.TryAddDerivedWindow<{keyType}>(\"{windowed[0]}\", (global::Prague.Core.RangeValueType){parts[0]}, {Bound(parts[1])}, (global::Prague.Core.RangeValueType){parts[2]}, {Bound(parts[3])}, static (key, doc) => {WindowPredicate(windowInfo, parts)});");
 					continue;
 				}
 				var info = derived[member.Key];

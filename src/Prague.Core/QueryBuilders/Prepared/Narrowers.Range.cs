@@ -38,6 +38,46 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 }
 
 /// <summary>
+///   A derived range with fixed bounds: the key set derived for exactly those constant bounds when there is one, as
+///   <see cref="KeySetNarrower{TKey,TValue,TArgs}" />, else the member's range index, as
+///   <see cref="RangeNarrower{TKey,TValue,TIndexKey,TQueryBuilder,TArgs}" />. Chosen when the query is built.
+/// </summary>
+public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
+	where TKey : notnull, IEquatable<TKey>
+	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TIndexKey : IComparable<TIndexKey>
+	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
+	where TArgs : struct {
+	private readonly CacheKeySetIndex<TKey, TValue>? _window;
+	private readonly RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> _range;
+
+	public DerivedRangeNarrower(DerivedRangeIndex<TKey, TValue, TIndexKey> index, Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder) {
+		_window = index.Window;
+		_range = index.Window is null ? new(index.Range!, rangeBuilder) : default;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void Apply<TCore>(ref TCore core, in TArgs args) where TCore : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TCore> {
+		if (_window is not null)
+			core.UseIndexInternal(_window);
+		else
+			_range.Apply(ref core, in args);
+	}
+
+	public void Describe(List<NarrowerDescriptor> plan) {
+		if (_window is not null)
+			plan.Add(NarrowerDescriptor.ForIndex(NarrowerKind.KeySet, _window, null, null, false, this));
+		else
+			_range.Describe(plan);
+	}
+
+	IPipelineStep<TKey, TValue, TArgs>? IPipelineStepSource<TKey, TValue, TArgs>.CreatePipelineStep(FrozenOptions options)
+		=> _window is not null
+			? new KeySetStep<TKey, TValue, TArgs>(_window, options.IndexSideProbes)
+			: ((IPipelineStepSource<TKey, TValue, TArgs>)_range).CreatePipelineStep(options);
+}
+
+/// <summary>
 ///   Range index narrowing with bounds taken from the execution arguments. The lambda has the eager
 ///   <c>(rb, args) =&gt; …</c> shape and the query arguments are passed straight through to the eager
 ///   args overload, so no adaptor delegate or closure exists on the execution path.

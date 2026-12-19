@@ -97,8 +97,8 @@ Per member, the uses decide the index:
 | `WithX()` on a nullable member | key set of the rows with a value |
 | `WithoutX()` on a nullable member | key set of the null rows |
 | equality on a `List<T>` / `T[]` member (`WithTags(tag)`) | element → rows; a null list holds nothing |
-| a range with constant bounds (`rb => rb.Gt(0).Lte(Few)`) | a range index holding only the rows inside them |
-| `WithoutX(constant)` | key set of the rows whose member is anything else, null included |
+| a range with constant bounds (`rb => rb.Gt(0).Lte(Few)`) | key set of the rows inside them, as `[DataCacheValueIndex]` |
+| `WithoutX(constant)` | key set of the rows whose member is anything else, null included, as `[DataCacheNoValueIndex]` |
 | none | none |
 
 ### Nullable members
@@ -113,14 +113,14 @@ reading the selector (a null row cannot read as `0`); a range index carries `Has
 ### Constant bounds
 
 A range whose bounds are all constants (literals, `const` fields, enum members) is recorded as a `Window` use with
-its bounds, not as a `Range` use. The executable builds, per window, a range index whose writes admit only the
-rows inside it, so every query path (frozen steps, eager, `Or`) runs on it unchanged. The derived `WithX` with
-fixed bounds asks the cache, when the query is built, for the window matching exactly its bounds, and falls back
-to the member's range index. A member only ever compared to constants gets no full range index. In statistics a
-window is named as the value index would be: `RemainingGreaterThan0LessThanOrEqual10Index`.
+its bounds, not as a `Range` use. The executable builds, per window, the key set `[DataCacheValueIndex]` builds,
+with the same comparison written out (`doc.Stock > 0`; the default comparer for a string). The derived `WithX`
+with fixed bounds asks the cache, when the query is built, for the key set matching exactly its bounds, and falls
+back to the member's range index (`DerivedRangeNarrower` makes the choice for a prepared query). A member only ever
+compared to constants gets no range index.
 
-`WithoutX(value)` records `NotEqual` with its constant; the executable builds the key set of every other row,
-null rows included. A value that is not a constant gets warning CACHE057 at the argument and records nothing:
+`WithoutX(value)` records `NotEqual` with its constant; the executable builds `[DataCacheNoValueIndex]`'s key set,
+`doc.Venue != "Club"`, so null rows are included. A value that is not a constant gets warning CACHE057 at the argument and records nothing:
 building that query throws unless another query passes the same constant. An attribute cannot hold a decimal:
 a decimal window falls back to a range use, and `WithoutX(decimal)` gets CACHE057.
 
@@ -139,7 +139,15 @@ narrows the far side of the join. Dual-form foreign keys keep their always-built
 
 After applying the registered sets, the cache's constructor lists its derived indexes in `Statistics.Indexes`
 (and so in `GET /prague`) under the names the explicit indexes would have: `StatusIndex`, `StartsRangeIndex`,
-`ShowIdIndex`. Key sets are left out, as explicit ones are.
+`ShowIdIndex`. Key sets (has-value, windows, not-equal) are left out, as explicit ones are.
+
+### Same indexes as the attributes
+
+For the same uses, the derived set is the explicit one: the same factory and the same selector or comparison per
+member. `DerivedIndexBenchmarks` (100k rows, explicit vs derived on one model): before windows and not-equal sets
+became the attributes' key sets (they were a filtered range index and a comparer-based key set), eager `Group` +
+window measured 28×; after, the eager shapes and writes measured 1.01–1.02× (short job, loaded machine). A 4–5 ns gap on a frozen unique
+lookup is per type: a second explicit cache measured as slow as the derived one.
 
 ## Scope
 

@@ -333,7 +333,9 @@ public class DerivedIndexesTests {
 
 		Assert.Multiple(() => {
 			Assert.That(shows.Cache.HasDerivedIndex("Remaining", DerivedIndexUse.Range), Is.False);
-			Assert.That(shows.Statistics.Indexes["RemainingGreaterThan0LessThanOrEqual10Index"].Type, Is.EqualTo(DataCacheIndexType.Range));
+			// The window is a key set, as [DataCacheValueIndex] builds, and like it stays out of the statistics.
+			Assert.That(shows.RemainingDerivedRangeIndexFor(static rb => rb.Gt(0).Lte(10)).Window, Is.Not.Null);
+			Assert.That(shows.Statistics.Indexes.Keys.Any(k => k.StartsWith("Remaining", StringComparison.Ordinal)), Is.False);
 		});
 	}
 
@@ -350,8 +352,30 @@ public class DerivedIndexesTests {
 		Assert.Multiple(() => {
 			Assert.That(Ids(premium, t => t.Id), Is.EqualTo(new[] { 2L, 3L }));
 			Assert.That(Ids(fromFloor, t => t.Id), Is.EqualTo(new[] { 3L }));
-			Assert.That(tickets.Statistics.Indexes.ContainsKey("PriceGreaterThanOrEqual100Index"), Is.True);
+			Assert.That(tickets.PriceDerivedRangeIndexFor(static rb => rb.Gte(100)).Window, Is.Not.Null);
+			Assert.That(tickets.PriceDerivedRangeIndexFor(static rb => rb.Gte(120)).Window, Is.Null);
 			Assert.That(tickets.Cache.HasDerivedIndex("Price", DerivedIndexUse.Range), Is.True);
+		});
+	}
+
+	[Test]
+	public void ConstantBounds_OnANullableMember_AndAString_LeaveTheNullRowsOut() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Discount = 5, Gate = "A" });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Discount = null, Gate = "C" });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Discount = 0, Gate = "B" });
+		tickets.AddOrUpdate(new Ticket { Id = 4, Discount = 9, Gate = "D" });
+
+		using var discounted = tickets.Prepare().WithDiscount(static rb => rb.Gt(0).Lt(10)).BuildFrozen().ExecutePooled(default);
+		using var eager = tickets.Query().WithDiscount(static rb => rb.Gt(0).Lt(10)).ExecutePooled();
+		using var lateGates = tickets.Prepare().WithGate(static rb => rb.Gt("B")).BuildFrozen().ExecutePooled(default);
+
+		Assert.Multiple(() => {
+			Assert.That(Ids(discounted, t => t.Id), Is.EqualTo(new[] { 1L, 4L }));
+			Assert.That(Ids(eager, t => t.Id), Is.EqualTo(new[] { 1L, 4L }));
+			Assert.That(Ids(lateGates, t => t.Id), Is.EqualTo(new[] { 2L, 4L }));
+			Assert.That(tickets.DiscountDerivedRangeIndexFor(static rb => rb.Gt(0).Lt(10)).Window, Is.Not.Null);
+			Assert.That(tickets.GateDerivedRangeIndexFor(static rb => rb.Gt("B")).Window, Is.Not.Null);
 		});
 	}
 
