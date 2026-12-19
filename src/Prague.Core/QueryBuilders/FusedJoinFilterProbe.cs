@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using TypeSystem;
 
 /// <summary>
-///   Turns a <c>JoinOne</c> filter callback into a per-right check the frozen pipeline's fused fill can run
+///   Turns a join filter callback into a per-right check the frozen pipeline's fused fill can run
 ///   itself (design §7.1, the filtered shapes). A filter callback is a <c>Func&lt;TBuilder, TBuilder&gt;</c>
 ///   over the paired core, so what it configures is only knowable by running it — but it is known once, at
 ///   build. This runs it against a <b>probe</b> core that narrows nothing: it keeps the composed <c>Where</c>
@@ -21,7 +21,8 @@ using TypeSystem;
 ///   lookup fetched that is the index's own test on it — unique and list equality, <c>In</c>, range, key
 ///   set, last-updated. What stays a set operation — an <c>Or</c>, a range whose key the step binding cannot
 ///   hold — is counted, and such a join keeps its paired read (the planner leaves it unfused or replays the
-///   chain, exactly as every filtered join did before). The probe counts rather than flags so
+///   chain). A <c>JoinOne</c> fuses only a <c>Where</c>-only callback; one with index checks keeps its paired
+///   read too, measured ahead (a <c>JoinMany</c> and a count join fuse the checks). The probe counts rather than flags so
 ///   the completeness test can name the call it saw; every narrowing entry point on the paired core is
 ///   guarded, and <c>FrozenFusedFilterProbeTests</c> walks the <see cref="ICandidatesFilterer{TKey,TValue}" />
 ///   interface by reflection to prove it, so an overload added later cannot quietly fuse.

@@ -81,7 +81,7 @@ internal sealed class CacheFeedApplier<TCache, TKey, TValue>(
 	private async ValueTask RunAfterHandlersAsync(UpdateType type, TKey key, TValue? value, TValue? old) {
 		foreach (var handler in _afterHandlers)
 			try {
-				await handler.Handle(type, key, value, old);
+				await handler.Handle(type, key, value, old).ConfigureAwait(false);
 			}
 			catch (Exception e) {
 				logger.AfterHandlerError(e);

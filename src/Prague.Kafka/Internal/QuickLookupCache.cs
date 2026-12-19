@@ -25,7 +25,4 @@ internal sealed class QuickLookupCache<TKey, TValue> where TKey : notnull {
 		} while (Interlocked.CompareExchange(ref _cache, newConfig, currentConfig) != currentConfig);
 		return newValue;
 	}
-
-#pragma warning disable CS8619 // Nullability of reference types in value — guarded by Unsafe.IsNullRef
-#pragma warning restore CS8619
 }

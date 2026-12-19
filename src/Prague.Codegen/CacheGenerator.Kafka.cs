@@ -437,8 +437,9 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	///   Emits the fixed <c>Add{Cache}</c> / <c>AddInternal{Cache}</c> shorthands. Each one forwards to a
-	///   <c>KafkaCacheHandlersBuilder</c> overload by position, so a new overload there needs a line here.
+	///   Emits the four fixed <c>Add{Cache}</c> / <c>AddInternal{Cache}</c> shorthands. Each forwards to a
+	///   <c>KafkaCacheHandlersBuilder</c> overload by position; not every overload has one (the topic-named
+	///   <c>AddInternalCache</c> does not), so a shorthand added for a new overload is a line here.
 	/// </summary>
 	private static void GenerateExtensionMethodsForCache(ref CodeWriter w, CacheInfo cacheInfo) {
 		var name = cacheInfo.CacheClassName;

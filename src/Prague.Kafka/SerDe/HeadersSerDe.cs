@@ -115,6 +115,12 @@ public static class HeadersSerDe {
 	///   (e.g. raw BitConverter bytes whose first byte happens to be a valid fixint).
 	/// </summary>
 	public static bool TryDeserializeMessagePackExact<T>(byte[] bytes, out T? value) {
+		// Empty is no MessagePack value, as the span overload says: the reader returns default with 0 bytes read.
+		if (bytes.Length == 0) {
+			value = default;
+			return false;
+		}
+
 		try {
 			value = SpanMessagePackDeserializer.Deserialize<T>(bytes, out var bytesRead);
 			if (bytesRead == bytes.Length) {

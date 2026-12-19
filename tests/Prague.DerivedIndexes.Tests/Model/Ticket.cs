@@ -23,7 +23,7 @@ public partial class Ticket {
 	/// <summary>Null when no discount applies; 0 is a real discount of nothing.</summary>
 	public int? Discount { get; set; }
 
-	/// <summary>Narrowed only by an eager query in this project.</summary>
+	/// <summary>Narrowed only in this project: by an eager query and by a prepared (frozen) one.</summary>
 	public string Gate { get; set; } = "";
 
 	/// <summary>Compared to a constant by an eager query, and to a runtime floor by a prepared one.</summary>

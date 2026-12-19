@@ -9,10 +9,11 @@ using FilterBuilder = Prague.Core.CacheQueryBuilderCombined<
 	Prague.Core.Resolvers<Prague.Core.BaseResolver<int, FrozenFusedFilterChecksTests.FcRight>>,
 	FrozenFusedFilterChecksTests.FcRight>;
 
-// A JoinOne filter callback that narrows the right side by index fuses since the probe turned each narrowing into
-// the index's own test on one right (FusedRightFilter). Every kind of narrowing the paired core accepts is pinned
-// here against eager, outer and inner, before and after the right cache changes under a built query: a check that
-// answered differently from the index it stands for would change the rows without failing anything else.
+// A join filter callback that narrows the right side by index compiles at build into the index's own test on one
+// right (FusedRightFilter); a JoinMany and a count join fuse it, a JoinOne keeps its paired read (outer: after the
+// pass; inner: replay). Every kind of narrowing the paired core accepts is pinned here against eager, outer and
+// inner, before and after the right cache changes under a built query: a check that answered differently from the
+// index it stands for would change the rows without failing anything else.
 [TestFixture]
 public class FrozenFusedFilterChecksTests {
 	internal sealed class FcLeft : ICacheEquatable<FcLeft>, ICacheClonable<FcLeft> {

@@ -53,7 +53,7 @@ internal class KafkaCachesLoader: IDisposable {
 		if (!_disposed)
 			_stoppingCts?.Cancel();
 		var now = Stopwatch.GetTimestamp();
-		await Task.WhenAll(_consumers.Select(x => x.WaitForCompletionAsync(cancellationToken)));
+		await Task.WhenAll(_consumers.Select(x => x.WaitForCompletionAsync(cancellationToken))).ConfigureAwait(false);
 		// Report on anything left undrained, not just on a cancelled token: a worker abandoned at its own
 		// join deadline also leaves in-flight work behind, and WaitForCompletionAsync suppresses that fault
 		// so shutdown does not throw. This is the only place it becomes visible.
@@ -67,9 +67,9 @@ internal class KafkaCachesLoader: IDisposable {
 			_stoppingCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			var now = Stopwatch.GetTimestamp();
 			foreach (var consumer in _consumers)
-				await consumer.ExecuteAsync(_stoppingCts.Token);
+				await consumer.ExecuteAsync(_stoppingCts.Token).ConfigureAwait(false);
 			try {
-				await Task.WhenAll(_consumers.Select(x => x.WaitForInitialLoadAsync(_stoppingCts.Token)));
+				await Task.WhenAll(_consumers.Select(x => x.WaitForInitialLoadAsync(_stoppingCts.Token))).ConfigureAwait(false);
 			}
 			catch (OperationCanceledException) {
 				// Report unconditionally: the caller's own token firing IS the timeout case, and a bare

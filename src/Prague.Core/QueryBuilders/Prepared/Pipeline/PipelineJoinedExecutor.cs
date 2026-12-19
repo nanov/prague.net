@@ -31,9 +31,9 @@ using Collections;
 ///   (<c>IResolvers.WithSorter</c> then <see cref="IJoinResolver.WithLeftComparer{TVisitor}" />, step 7)
 ///   instead of comparing through the chain, which costs a shared-generic hop per link per comparison.
 ///   </para>
-///   The step-6 shape (an innermost <c>SortBounded</c> followed by outer <c>JoinOne</c>s) also admits
-///   resolvers that cannot fuse (a filter callback): the mask leaves them their paired read over the page
-///   rows.
+///   An outer <c>JoinOne</c> that does not fuse (a filter callback that narrows by an index or an <c>Or</c>)
+///   is admitted in any shape: the mask leaves it its paired read after the pass, over the rows the pass
+///   formed (the page rows in the step-6 shape, an innermost <c>SortBounded</c> followed by outer joins).
 ///   <para>
 ///   <b><c>JoinMany</c></b> (step 8; design §7.2 as implemented): never fused — its rows are slots of one
 ///   shared buffer that the fan-out partitions once every left's right count is known, a two-pass shape —
@@ -53,8 +53,7 @@ using Collections;
 ///   the fused inner fills, drops the rows whose slot stayed empty — the eager <c>RetainNonEmptyManySlots</c>
 ///   narrowing — keeps the plan on the classic flow (eager's <c>AllInnerNarrowable</c> gate) and makes
 ///   <c>Count</c> form the rows and fill them (eager's <c>CountCoreJoined</c> runs the whole inner phase
-///   too). An unfusable inner <c>JoinOne</c>, an unfusable <c>JoinOne</c> outside the step-6 shape, or a
-///   nested <c>JoinMany</c> replays (§9). The resolver chain is copied onto the stack per execution because
+///   too). An unfusable inner <c>JoinOne</c> or a nested <c>JoinMany</c> replays (§9). The resolver chain is copied onto the stack per execution because
 ///   resolvers carry per-execution scratch, as the prepared joined query does.
 ///   </para>
 /// </summary>
@@ -67,7 +66,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;
 	private readonly TResolverChain _resolvers;
 	private readonly int _manyCount;
-	// A bit per chain position filled in the pass; the rest (step-6 shape only) run after it.
+	// A bit per chain position filled in the pass; the rest (unfused outer joins, the sorter) run after it.
 	private readonly int _fusedMask;
 	private readonly bool _allFused;
 	private readonly bool _hasInner;
@@ -100,9 +99,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 
 	/// <summary>
 	///   The chain shapes this executor drives, decided once at build: at most one sorter, and every join
-	///   either fusable (then fused), a <c>JoinMany</c> (its fan-out runs after the pass, step 8) or — only in
-	///   the step-6 shape, an innermost bounded left-value sorter followed by outer joins — a <c>JoinOne</c>
-	///   left to its paired read after the pass.
+	///   either fusable (then fused), a <c>JoinMany</c> (its fan-out runs after the pass, step 8) or an outer
+	///   <c>JoinOne</c> left to its paired read after the pass.
 	/// </summary>
 	internal static bool Accepts(in TResolverChain resolvers, bool fuseRegroupingInner, out JoinChainShape<TValue> shape) {
 		var chain = resolvers;
@@ -460,7 +458,7 @@ internal struct JoinChainShape<TLeftValue> : IResolverExecutor {
 
 	/// <summary>The fused positions that are inner: what a count has to fill.</summary>
 	internal int InnerFusedMask;
-	/// <summary>The <c>JoinMany</c>s (step 8): admitted always; fused (the frozen per-left fill, counted in <see cref="FusedJoins" /> too) without a filter callback and no classic sorter before them.</summary>
+	/// <summary>The <c>JoinMany</c>s (step 8): admitted always; fused (the frozen per-left fill, counted in <see cref="FusedJoins" /> too) without a filter callback or with one the build probe compiled, and no classic sorter before them.</summary>
 	internal int ManyJoins;
 	internal int FusedManyJoins;
 	internal bool HasInner;

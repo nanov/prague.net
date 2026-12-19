@@ -814,7 +814,7 @@ public static class PragueKafkaHostExtensions {
 	public static async Task<T> DataCachesLoadCompletion<T>(this T host) where T : IHost {
 		var loader = host.Services.GetRequiredService<KafkaCachesLoader>();
 		var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-		await loader.StartAsync(lifetime.ApplicationStopping);
+		await loader.StartAsync(lifetime.ApplicationStopping).ConfigureAwait(false);
 		return host;
 	}
 }

@@ -140,7 +140,8 @@ public interface IJoinResolver {
 	/// <summary>
 	/// Decided once at build: can this resolver's right be looked up per left? False while a filter callback
 	/// is still a builder lambda over the paired core, and true once <see cref="CompileFusedFilter" /> has
-	/// turned it into a per-right check (its value predicate and index narrowings). Default: no.
+	/// turned it into a per-right check: its value predicate, plus its index narrowings for a <c>JoinMany</c>
+	/// and a count join (a <c>JoinOne</c> with index checks stays unfused). Default: no.
 	/// </summary>
 	bool CanFuse => false;
 

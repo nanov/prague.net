@@ -726,7 +726,7 @@ public partial class CacheGenerator {
 					$"        public readonly CacheKeyValueListIndex<{keyTypeName}, {documentTypeName}, {propertyType}> {indexName};");
 		}
 
-		// Derived indexes: a direct-form foreign key's index is built only when some join or filter uses it.
+		// Derived indexes: a foreign key's index, direct- or dual-form, is built only when some join or filter uses it.
 		var derivedForeignKeys = DerivedForeignKeyIndexes(classSymbol, foreignKeyIndexes);
 		if (derivedForeignKeys.Count > 0)
 			RewriteDerivedForeignKeyFields(sb, foreignKeyFieldsStart, derivedForeignKeys, cacheClassName);

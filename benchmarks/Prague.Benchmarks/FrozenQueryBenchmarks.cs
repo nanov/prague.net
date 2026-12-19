@@ -661,8 +661,8 @@ public class FrozenQueryBenchmarks {
 	}
 
 	// ── 7f. JoinOneIndexFiltered: 7e's shape with the filter narrowing by a right-side index instead of a
-	// predicate. Replayed until the build probe learned to compile an index narrowing into the index's own
-	// per-right check; fused since. ──
+	// predicate. Replayed until the planner admitted an unfused outer JoinOne: it keeps its paired read and runs it
+	// after the pass (measured ahead of a fused per-right test of the index, RESULTS.MD). ──
 
 	[BenchmarkCategory("JoinOneIndexFiltered"), Benchmark(Baseline = true)]
 	public int JoinOneIndexFiltered_Eager() {

@@ -110,7 +110,14 @@ public partial class CacheGenerator {
 		var csharp = (CSharpCompilation)compilation;
 		var shapes = new ShapeWriter();
 		shapes.Text.Append(compilation.AssemblyName).Append('|').Append(compilation.Options.OutputKind).Append('|')
-			.Append(compilation.Options.NullableContextOptions).Append('|').Append(csharp.LanguageVersion).Append('\n');
+			.Append(compilation.Options.NullableContextOptions).Append('|').Append(csharp.LanguageVersion).Append('|')
+			// Lookups the emitters make outside the walk: a polyfilled attribute in a System namespace is never reached,
+			// and the preprocessor symbols a build defines are in no declaration.
+			.Append(SupportsOverloadResolutionPriority(compilation)).Append('|');
+		if (csharp.SyntaxTrees.FirstOrDefault()?.Options is CSharpParseOptions parse)
+			foreach (var symbol in parse.PreprocessorSymbolNames.OrderBy(static n => n, StringComparer.Ordinal))
+				shapes.Text.Append(symbol).Append(',');
+		shapes.Text.Append('\n');
 		foreach (var type in types) {
 			ct.ThrowIfCancellationRequested();
 			// Diagnostics point into a cache's declaration: its position is part of what an output depends on.
