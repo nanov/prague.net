@@ -379,6 +379,39 @@ public class DerivedIndexesTests {
 		});
 	}
 
+	[Test]
+	public void ConstantBounds_ACapturedFloor_IsReadPerExecution_NotFrozenToTheWindow() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Price = 50 });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Price = 100 });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Price = 150 });
+
+		// Built while the floor equals the Gte(100) window: the prepared query still takes the range index.
+		var floor = 100;
+		var query = tickets.Prepare().WithPrice(rb => rb.Gte(floor)).BuildFrozen();
+		floor = 120;
+
+		using var rows = query.ExecutePooled(default);
+		Assert.That(Ids(rows, t => t.Id), Is.EqualTo(new[] { 3L }));
+	}
+
+	[Test]
+	public void AnExplicitKeySet_OnADerivedMember_KeepsItsOwnWithX() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Note = "aisle" });
+		tickets.AddOrUpdate(new Ticket { Id = 2 });
+
+		using var noted = tickets.Prepare().WithNote().BuildFrozen().ExecutePooled(default);
+		using var eager = tickets.Query().WithNote().ExecutePooled();
+
+		Assert.Multiple(() => {
+			Assert.That(Ids(noted, t => t.Id), Is.EqualTo(new[] { 1L }));
+			Assert.That(Ids(eager, t => t.Id), Is.EqualTo(new[] { 1L }));
+			Assert.That(typeof(TicketCacheDerivedPreparedQueryExtensions).GetMethods().Any(m => m.Name == "WithoutRefund"
+				&& m.GetParameters().Length == 2), Is.False);
+		});
+	}
+
 	private static FrozenQuery<NoArgs, Ticket> PricedFrom(TicketCache tickets, int floor)
 		=> tickets.Prepare().WithPrice(rb => rb.Gte(floor)).BuildFrozen();
 

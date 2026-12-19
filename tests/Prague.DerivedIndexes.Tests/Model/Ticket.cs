@@ -26,6 +26,13 @@ public partial class Ticket {
 	/// <summary>Compared to a constant by an eager query, and to a runtime floor by a prepared one.</summary>
 	public int Price { get; set; }
 
+	/// <summary>An explicit key set on a derived member: its <c>WithNote()</c> is the attribute's, not a second, ambiguous one.</summary>
+	[DataCacheHasValueIndex]
+	public string? Note { get; set; }
+
+	/// <summary>A decimal has no constant an attribute can carry: no <c>WithoutRefund(value)</c> is emitted.</summary>
+	public decimal Refund { get; set; }
+
 	/// <summary>A nullable collection in the same project: a null array holds no perk.</summary>
 	public long[]? Perks { get; set; }
 

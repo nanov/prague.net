@@ -248,8 +248,9 @@ internal readonly struct RangeWindow<TIndexKey> : IEquatable<RangeWindow<TIndexK
 }
 
 /// <summary>
-///   What a derived range with fixed bounds runs on, decided when the query is built: the key set derived for exactly
-///   those bounds (<see cref="Window" />) or the member's range index (<see cref="Range" />). Exactly one is set.
+///   What a derived range with fixed bounds can run on, decided when the query is built: the key set derived for exactly
+///   those bounds (<see cref="Window" />) and the member's range index (<see cref="Range" />, if it has one). At least
+///   one is set; an eager query prefers the window, a prepared one the range index (it reads its bounds per execution).
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public readonly record struct DerivedRangeIndex<TKey, TValue, TIndexKey>(

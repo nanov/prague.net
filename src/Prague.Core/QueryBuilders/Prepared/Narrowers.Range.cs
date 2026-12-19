@@ -38,9 +38,11 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 }
 
 /// <summary>
-///   A derived range with fixed bounds: the key set derived for exactly those constant bounds when there is one, as
-///   <see cref="KeySetNarrower{TKey,TValue,TArgs}" />, else the member's range index, as
-///   <see cref="RangeNarrower{TKey,TValue,TIndexKey,TQueryBuilder,TArgs}" />. Chosen when the query is built.
+///   A derived range with fixed bounds: the key set derived for exactly those constant bounds when the member has no
+///   range index, as <see cref="KeySetNarrower{TKey,TValue,TArgs}" />, else the range index, as
+///   <see cref="RangeNarrower{TKey,TValue,TIndexKey,TQueryBuilder,TArgs}" />. Chosen when the query is built. A range
+///   index exists when some call's bounds were not constant; a lambda capturing a variable is one, and the range
+///   index reads its bounds per execution where a key set would keep the ones it had at build time.
 /// </summary>
 public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
@@ -52,8 +54,8 @@ public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuild
 	private readonly RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> _range;
 
 	public DerivedRangeNarrower(DerivedRangeIndex<TKey, TValue, TIndexKey> index, Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder) {
-		_window = index.Window;
-		_range = index.Window is null ? new(index.Range!, rangeBuilder) : default;
+		_window = index.Range is null ? index.Window : null;
+		_range = _window is null ? new(index.Range!, rangeBuilder) : default;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -53,6 +53,18 @@ public partial class CacheGenerator {
 		/// <summary>A list or array: its index maps each element to the rows holding it, and <c>WithX</c> takes one element.</summary>
 		public bool IsCollection { get; set; }
 
+		/// <summary>
+		///   Its type has C# constants the generator can write into an attribute and back (not decimal, DateTime, Guid,
+		///   DateTimeOffset): only then can a <c>WithoutX(value)</c> be recorded, so only then is it emitted.
+		/// </summary>
+		public bool HasConstants { get; set; }
+
+		/// <summary><c>[DataCacheHasValueIndex]</c> already emits its <c>WithX()</c>; a derived one would be ambiguous.</summary>
+		public bool HasExplicitHasValue { get; set; }
+
+		/// <summary><c>[DataCacheHasNotValueIndex]</c> already emits its <c>WithoutX()</c>.</summary>
+		public bool HasExplicitNoValue { get; set; }
+
 		/// <summary>The index key: the underlying type of a nullable member, the element type of a collection.</summary>
 		public ITypeSymbol KeyType { get; set; } = null!;
 		public string KeyTypeName => KeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -105,6 +117,10 @@ public partial class CacheGenerator {
 				IsUnique = FindAttribute(property, DataCacheUniqueName) is not null,
 				IsOrderable = keyType.TypeKind != TypeKind.Enum && IsBuiltInComparable(keyType),
 				IsOptional = IsNullableMember(property.Type),
+				HasConstants = keyType.TypeKind == TypeKind.Enum
+					|| keyType.SpecialType is not (SpecialType.System_Decimal or SpecialType.System_DateTime or SpecialType.None),
+				HasExplicitHasValue = FindAttribute(property, AttributeNames.DataCacheHasValueIndex) is not null,
+				HasExplicitNoValue = FindAttribute(property, AttributeNames.DataCacheHasNotValueIndex) is not null,
 				KeyType = keyType
 			});
 		}
@@ -167,13 +183,14 @@ public partial class CacheGenerator {
 			if (member.IsOrderable) {
 				var rangeType = $"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>";
 				EmitDerivedIndexProperty(sb, rangeType, member.RangeIndexName, name, "Range", cacheClassName);
-				// Fixed bounds: the key set derived for exactly those bounds if there is one, else the range index.
+				// Fixed bounds: the key set derived for exactly those bounds if there is one, else the range index. With
+				// both, a prepared query takes the range index: a lambda that captures a variable is read per execution.
 				sb.AppendLine("        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]");
 				sb.AppendLine($"        public DerivedRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}> {member.RangeIndexName}For<TQueryBuilder>(System.Func<RangeQueryBuilder<{member.KeyTypeName}>, TQueryBuilder> rangeBuilder)");
 				sb.AppendLine($"            where TQueryBuilder : struct, IRangeQueryBuilder<{member.KeyTypeName}>");
-				sb.AppendLine($"            => Cache.FindDerivedWindow(\"{name}\", rangeBuilder) is {{ }} window ? new(window, null) : new(null, {member.RangeIndexName});");
+				sb.AppendLine($"            => Cache.FindDerivedWindow(\"{name}\", rangeBuilder) is {{ }} window ? new(window, Cache.HasDerivedIndex(\"{name}\", global::Prague.Core.DerivedIndexUse.Range) ? {member.RangeIndexName} : null) : new(null, {member.RangeIndexName});");
 			}
-			if (!member.IsCollection)
+			if (!member.IsCollection && member.HasConstants)
 				sb.AppendLine($"        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]\n"
 					+ $"        public CacheKeySetIndex<{keyTypeName}, {documentTypeName}> {member.NotEqualIndexName}({member.KeyTypeName} value)\n"
 					+ $"            => Cache.GetDerivedNotEqual(\"{name}\", value, \"{cacheClassName}\");");
@@ -287,14 +304,16 @@ public partial class CacheGenerator {
 		var noValue = new List<(IPropertySymbol Property, AttributeData Attribute, string IndexName)>();
 		var notEqual = new List<(IPropertySymbol Property, string IndexName)>();
 		foreach (var member in members) {
-			if (!member.IsCollection)
+			if (!member.IsCollection && member.HasConstants)
 				notEqual.Add((member.Property, member.NotEqualIndexName));
 			indexes.Add((member.Property, null!, member.IsUnique ? "Unique" : "Many", member.EqualityIndexName, null));
 			if (member.IsOrderable)
 				indexes.Add((member.Property, null!, "Range", member.RangeIndexName, null));
 			if (member.IsOptional && !member.IsCollection) {
-				hasValue.Add((member.Property, null!, member.HasValueIndexName));
-				noValue.Add((member.Property, null!, member.NoValueIndexName));
+				if (!member.HasExplicitHasValue)
+					hasValue.Add((member.Property, null!, member.HasValueIndexName));
+				if (!member.HasExplicitNoValue)
+					noValue.Add((member.Property, null!, member.NoValueIndexName));
 			}
 		}
 		GenerateCombinedBuilderExtensions(sb, cacheClassName, indexes,
