@@ -97,15 +97,31 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 
 	void IJoinResolver.UnsafePruneEmptyManySlots<TAccessor>(ref TAccessor accessor) => accessor.PruneEmptyManySlots<TRightValue>();
 
-	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, over this family's
-	// own bucket read and the right store cached in a field (no IDataCache interface hop per row).
-	bool IJoinResolver.CanFuse => TFilter.IsNoOp;
+	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, or with one the build
+	// probe compiled to a per-right check (FusedJoinFilterProbe), over this family's own bucket read and the
+	// right store cached in a field (no IDataCache interface hop per row).
+	bool IJoinResolver.CanFuse => TFilter.IsNoOp || _fusedFilterOk;
+
+	// Set once by CompileFusedFilter (frozen build only, never an execution); null when the callback configured nothing.
+	private FusedRightFilter<TRightKey, TRightValue>? _fusedFilter;
+	private bool _fusedFilterOk;
+
+	void IJoinResolver.CompileFusedFilter() {
+		if (TFilter.IsNoOp || _fusedFilterOk)
+			return;
+		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
+	}
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, cloneOnAdd, _isInner, ref disposer, ref sizeHint);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(UnfilteredRights), null, cloneOnAdd, _isInner, ref disposer, ref sizeHint)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(FilteredRights), _fusedFilter, cloneOnAdd, _isInner, ref disposer,
+				ref sizeHint);
 
 	int IJoinResolver.UnsafeNarrowFused<TKey, TValue>(Span<TKey> keys, Span<TValue> values)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(UnfilteredRights), null)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(FilteredRights), _fusedFilter);
 
 	// ── Clone / CloneValue ───────────────────────────────────────────────────
 

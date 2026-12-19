@@ -30,8 +30,10 @@ internal static class JoinManyFusedFill {
 ///   twice for one left (removed and re-added under the walk) is appended once, the eager fan-out's
 ///   "delivered once" rule: the slot's last <see cref="JoinManyFusedFill.Window" /> keys are compared
 ///   linearly and a larger slot dedupes through a set. Only resolvers without a filter callback fill this
-///   way (<see cref="IJoinResolver.CanFuse" />): the callback is a builder lambda over the paired core and
-///   needs the pair set. An inner resolver drops the rows whose slot stayed empty afterwards.
+///   way (<see cref="IJoinResolver.CanFuse" />) or with one the build probe compiled to a per-right check
+///   (<see cref="FusedRightFilter{TKey,TValue}" />), tested on each right right after its store lookup through
+///   a <c>TMode</c> type argument, which folds away for an unfiltered join. An inner resolver drops the rows
+///   whose slot stayed empty afterwards.
 /// </summary>
 internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
@@ -42,11 +44,15 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 	///   inner resolver's lefts without a right). <paramref name="sizeHint" /> is the previous execution's
 	///   total, read to size the first rental and written back (advisory: a plain int).
 	/// </summary>
-	internal static bool Fill<TAccessor, TSource>(ref TAccessor accessor, TSource source, InMemoryDataCache<TRightKey, TRightValue> store, bool cloneOnAdd, bool inner,
-		ref QueryResultsDisposer disposer, ref int sizeHint)
+	internal static bool Fill<TAccessor, TSource, TMode>(ref TAccessor accessor, TSource source, InMemoryDataCache<TRightKey, TRightValue> store, TMode mode, FusedRightFilter<TRightKey, TRightValue>? filter,
+		bool cloneOnAdd, bool inner, ref QueryResultsDisposer disposer, ref int sizeHint)
 		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct
-		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey> {
+		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
+		where TMode : struct, IFusedRightMode {
 		var keys = accessor.GetKeys<TLeftKey>();
+		var binding = default(StepBinding);
+		if (TMode.IsFiltered)
+			filter!.Bind(ref binding);
 		var pooled = disposer.IsActive;
 		var capacity = Math.Max(sizeHint, JoinManyFusedFill.MinCapacity);
 		var buffer = pooled ? PragueArrayPool<TRightValue>.Pool.Rent(capacity) : new TRightValue[capacity];
@@ -65,7 +71,10 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 						var n = count - start;
 						if (n != 0 && Seen(rightKey, ref window, n, ref dedupe))
 							continue;
-						if (!store.TryGet(rightKey, out var right))
+						// The filter's key tests first: a right they reject is never fetched.
+						if (TMode.IsFiltered && !filter!.MatchesKey(rightKey, in binding))
+							continue;
+						if (!store.TryGet(rightKey, out var right) || (TMode.IsFiltered && !filter!.MatchesValue(rightKey, right)))
 							continue;
 						Remember(rightKey, ref window, n, ref dedupe);
 						if (count == buffer.Length)
@@ -112,14 +121,18 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 
 	/// <summary>
 	///   The inner narrowing without a fill (a count, the bounded flow's pre-heap pass): keeps, in order,
-	///   the keys whose bucket holds at least one right the store has — the first hit decides.
+	///   the keys whose bucket holds at least one right the store has and the check passes — the first hit decides.
 	/// </summary>
-	internal static int Narrow<TSource, TKey, TValue>(Span<TKey> keys, Span<TValue> values, TSource source, InMemoryDataCache<TRightKey, TRightValue> store)
+	internal static int Narrow<TSource, TKey, TValue, TMode>(Span<TKey> keys, Span<TValue> values, TSource source, InMemoryDataCache<TRightKey, TRightValue> store, TMode mode, FusedRightFilter<TRightKey, TRightValue>? filter)
 		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
-		where TKey : notnull, IEquatable<TKey> {
+		where TKey : notnull, IEquatable<TKey>
+		where TMode : struct, IFusedRightMode {
+		var binding = default(StepBinding);
+		if (TMode.IsFiltered)
+			filter!.Bind(ref binding);
 		var n = 0;
 		for (var i = 0; i < keys.Length; i++) {
-			if (!HasRight(Unsafe.As<TKey, TLeftKey>(ref keys[i]), ref source, store))
+			if (!HasRight(Unsafe.As<TKey, TLeftKey>(ref keys[i]), ref source, store, mode, filter, in binding))
 				continue;
 			keys[n] = keys[i];
 			if (values.Length != 0)
@@ -131,14 +144,21 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static bool HasRight<TSource>(TLeftKey leftKey, ref TSource source, InMemoryDataCache<TRightKey, TRightValue> store)
-		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey> {
+	private static bool HasRight<TSource, TMode>(TLeftKey leftKey, ref TSource source, InMemoryDataCache<TRightKey, TRightValue> store, TMode mode, FusedRightFilter<TRightKey, TRightValue>? filter,
+		in StepBinding binding)
+		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
+		where TMode : struct, IFusedRightMode {
 		if (!source.TryGetBucket(leftKey, out var bucket))
 			return false;
 		using var rights = bucket.GetEnumerator();
-		while (rights.MoveNext())
-			if (store.TryGet(rights.Current, out _))
+		while (rights.MoveNext()) {
+			var rightKey = rights.Current;
+			if (TMode.IsFiltered && !filter!.MatchesKey(rightKey, in binding))
+				continue;
+			if (store.TryGet(rightKey, out var right) && (!TMode.IsFiltered || filter!.MatchesValue(rightKey, right)))
 				return true;
+		}
+
 		return false;
 	}
 

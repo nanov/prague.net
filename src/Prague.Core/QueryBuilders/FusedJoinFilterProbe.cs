@@ -7,8 +7,9 @@ using TypeSystem;
 ///   Turns a <c>JoinOne</c> filter callback into a per-right check the frozen pipeline's fused fill can run
 ///   itself (design §7.1, the filtered shapes). A filter callback is a <c>Func&lt;TBuilder, TBuilder&gt;</c>
 ///   over the paired core, so what it configures is only knowable by running it — but it is known once, at
-///   build. This runs it against a <b>probe</b> core that narrows nothing and counts every narrowing
-///   attempt, and keeps the composed <c>Where</c> predicate when the callback narrowed nothing else.
+///   build. This runs it against a <b>probe</b> core that narrows nothing: it keeps the composed <c>Where</c>
+///   predicate and turns each index narrowing into the per-right check the pipeline's own probe steps run
+///   (<see cref="FusedRightFilter{TKey,TValue}" />), counting the ones no such check reproduces.
 ///   <para>
 ///   A pure value predicate is exactly the paired read's own filter: the paired core hands the same
 ///   delegate to <c>TryGet</c>, which applies it to each right it fetched. Evaluating it on the right the
@@ -16,9 +17,11 @@ using TypeSystem;
 ///   the slot null and an inner join's drops the row — what the paired walk's "never Added" does.
 ///   </para>
 ///   <para>
-///   Anything else — an index narrowing, an <c>Or</c> — is a set operation over the pair set, not a
-///   predicate over one right, and such a join keeps its paired read (the planner leaves it unfused or
-///   replays the chain, exactly as every filtered join did before). The probe counts rather than flags so
+///   An index narrowing intersects the pair set with the rights its index holds; for the one right a fused
+///   lookup fetched that is the index's own test on it — unique and list equality, <c>In</c>, range, key
+///   set, last-updated. What stays a set operation — an <c>Or</c>, a range whose key the step binding cannot
+///   hold — is counted, and such a join keeps its paired read (the planner leaves it unfused or replays the
+///   chain, exactly as every filtered join did before). The probe counts rather than flags so
 ///   the completeness test can name the call it saw; every narrowing entry point on the paired core is
 ///   guarded, and <c>FrozenFusedFilterProbeTests</c> walks the <see cref="ICandidatesFilterer{TKey,TValue}" />
 ///   interface by reflection to prove it, so an overload added later cannot quietly fuse.
@@ -28,7 +31,7 @@ using TypeSystem;
 /// </summary>
 internal static class FusedJoinFilterProbe {
 	internal static bool TryCompile<TLeft, TRightCache, TRightKey, TRightValue, TFilter>(
-		TRightCache cache, TFilter filter, out Predicate<TRightValue>? predicate)
+		TRightCache cache, TFilter filter, out FusedRightFilter<TRightKey, TRightValue>? predicate)
 		where TLeft : notnull
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
@@ -56,6 +59,6 @@ internal static class FusedJoinFilterProbe {
 			return false;
 		}
 
-		return Unsafe.AsRef(in builder._leftQuery).TryGetProbedPredicate(out predicate);
+		return Unsafe.AsRef(in builder._leftQuery).TryGetProbedFilter(out predicate);
 	}
 }

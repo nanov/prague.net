@@ -146,7 +146,9 @@ public class FrozenPipelineCountJoinTests {
 
 		Assert.That(outerF.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 1, unfused: 0, many: 1"));
 		Assert.That(innerF.Explain(), Does.Contain("joins: 1 (fused: 1, unfused: 0, many: 1"));
-		Assert.That(filteredF.Explain(), Does.Contain("joins: 1 (fused: 0, unfused: 1, many: 1"), "a filter callback keeps the fan-out");
+		Assert.That(filteredF.Explain(), Does.Contain("joins: 1 (fused: 1, unfused: 0, many: 1"), "a filter callback the build probe compiles fuses");
+		Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).CountJoin(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, 1), b => b.UseIndex(_lineByOrder, 2))).BuildFrozen().Explain(),
+			Does.Contain("joins: 1 (fused: 0, unfused: 1, many: 1"), "an Or keeps the fan-out");
 		foreach (var p in new[] { 0, 3, 5 }) {
 			AssertParity((pool, s, t) => pool ? _orders.Query().UseIndex(_byProduct, p).CountJoin(_lines, _lineByOrder).ExecutePooled(s, t) : _orders.Query().UseIndex(_byProduct, p).CountJoin(_lines, _lineByOrder).Execute(s, t),
 				() => _orders.Query().UseIndex(_byProduct, p).CountJoin(_lines, _lineByOrder).Count(), outerP, outerF, p, Row, "outer " + p);

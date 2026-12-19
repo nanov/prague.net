@@ -115,7 +115,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			return false;
 		if (shape.Sorters > 1 || shape.HasUnfusable || shape.HasUnfusedInner)
 			return false;
-		return shape.Joins == shape.FusedJoins + shape.ManyJoins - shape.FusedManyJoins || (shape.BoundedCapable && !shape.HasInner);
+		return shape.Joins == shape.FusedJoins + shape.ManyJoins - shape.FusedManyJoins + shape.UnfusedOuterOnes || (shape.BoundedCapable && !shape.HasInner);
 	}
 
 	// SkipLocalsInit: the seed's stack buffer is written before it is read; the frame's constructor
@@ -467,6 +467,8 @@ internal struct JoinChainShape<TLeftValue> : IResolverExecutor {
 	/// <summary>An inner <c>JoinMany</c> that runs its own fan-out: the chain forms rows to count and stays on the classic flow.</summary>
 	internal bool HasUnfusedInnerMany;
 	internal bool HasUnfusedInner;
+	/// <summary>Outer <c>JoinOne</c>s that keep their paired read: run after the pass, over the rows it formed.</summary>
+	internal int UnfusedOuterOnes;
 	internal bool HasUnfusable;
 	/// <summary>The highest position the chain reported: the planner rejects a chain that would index past the hint array.</summary>
 	internal int MaxPosition;
@@ -540,6 +542,13 @@ internal struct JoinChainShape<TLeftValue> : IResolverExecutor {
 			FusedMask |= 1 << position;
 			if (inner)
 				InnerFusedMask |= 1 << position;
+			return;
+		}
+
+		// An unfused outer JoinOne runs its own paired read after the pass (ExecuteJoins), over the rows the pass
+		// formed, as an unfused outer JoinMany does: the rest of the chain keeps the pipeline.
+		if (TResolver.SupportsFusedLookup && !inner) {
+			UnfusedOuterOnes++;
 			return;
 		}
 

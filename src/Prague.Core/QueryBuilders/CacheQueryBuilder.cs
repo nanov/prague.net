@@ -947,14 +947,16 @@ public struct PairedCacheQueryBuilderCoreCombined<TLeft, TKey, TValue>
 	private bool _disposed;
 	private bool _isIntersecter;
 	internal bool _first;
-	// Probe mode (frozen build only, never an execution): every narrowing returns having counted itself
-	// instead of touching the candidates, so applying a join's filter callback to a probe core reports
-	// what the callback configured — the composed Where predicate, and whether anything narrowed by index.
-	// A callback that only filtered by value is then a per-right check the fused JoinOne fill can run
-	// itself (design §7.1; the frozen fill's filtered shapes). Counting rather than a bool keeps the
-	// completeness test (FrozenFusedFilterProbeTests) able to say WHICH call was seen.
+	// Probe mode (frozen build only, never an execution): every narrowing returns without touching the
+	// candidates, so applying a join's filter callback to a probe core reports what the callback configured —
+	// the composed Where predicate, and each index narrowing recorded as the per-right check the pipeline's
+	// probe steps run (_probeChecks). Together they are a per-right check the fused JoinOne fill runs itself
+	// (design §7.1; FusedRightFilter). What no per-right check reproduces (an Or) is counted in _narrowings
+	// and keeps the join's paired read; every entry point reads _probe, which the completeness test
+	// (FrozenFusedFilterProbeTests) proves from the IL.
 	private readonly bool _probe;
 	internal int _narrowings;
+	private FusedRightCheck<TKey, TValue>? _probeChecks;
 	internal ValueSet<JoinedKeyPair<TLeft, TKey>, DefaultKeyComparer<JoinedKeyPair<TLeft, TKey>>> _candidates;
 	internal RefHolder<ValueSet<JoinedKeyPair<TLeft, TKey>, DefaultKeyComparer<JoinedKeyPair<TLeft, TKey>>>.IncrementalIntersecter<TKey, JoinedKeyPair<TLeft, TKey>.IntoTrait>> _incrementalIntersecter;
 
@@ -1006,9 +1008,48 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 	///   narrowed by index (or opened an <c>Or</c>) — which no per-right check can reproduce, so such a join
 	///   keeps its paired read.
 	/// </summary>
-	internal bool TryGetProbedPredicate(out Predicate<TValue>? predicate) {
-		predicate = _filter;
+	internal bool TryGetProbedFilter(out FusedRightFilter<TKey, TValue>? filter) {
+		filter = _narrowings == 0 ? FusedRightFilter<TKey, TValue>.Create(_probeChecks, _filter) : null;
 		return _narrowings == 0;
+	}
+
+	// ── Probe recording: an index narrowing becomes a per-right check (FusedRightFilter) ─────
+	// Each check links to the ones recorded before it, so a builder copy keeps exactly the narrowings it made.
+	// A narrowing no per-right check reproduces is counted instead, and the join keeps its paired read.
+
+	private void Probe(FusedRightCheck<TKey, TValue>? check) {
+		if (check is null)
+			_narrowings++;
+		else
+			_probeChecks = check;
+	}
+
+	// An empty span clears the pair set (the eager direct mode), so no right passes.
+	private void ProbeUniqueIn<TIndexKey>(CacheKeyValueIndex<TKey, TValue, TIndexKey> index, ReadOnlySpan<TIndexKey> values)
+		where TIndexKey : notnull
+		=> Probe(values.Length == 0
+			? new FusedRejectAllCheck<TKey, TValue> { Previous = _probeChecks }
+			: new FusedUniqueInCheck<TKey, TValue, TIndexKey>(index, values.ToArray()) { Previous = _probeChecks });
+
+	// An empty span narrows nothing (the eager direct mode returns), so it records nothing.
+	private void ProbeListIn<TIndexKey>(CacheKeyValueListIndex<TKey, TValue, TIndexKey> index, TIndexKey[] values)
+		where TIndexKey : notnull {
+		if (values.Length > 0)
+			Probe(new FusedListInCheck<TKey, TValue, TIndexKey>(index, values) { Previous = _probeChecks });
+	}
+
+	private static TIndexKey[] Project<TIndexKey, TOtherValue>(ReadOnlySpan<TOtherValue> values, Func<TOtherValue, TIndexKey> keySelector) {
+		var keys = new TIndexKey[values.Length];
+		for (var i = 0; i < values.Length; i++)
+			keys[i] = keySelector(values[i]);
+		return keys;
+	}
+
+	private void ProbeRange<TIndexKey, TQueryBuilder>(CacheRangeIndex<TKey, TValue, TIndexKey> index, TQueryBuilder f)
+		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
+		where TIndexKey : IComparable<TIndexKey> {
+		f.Deconstruct(out var from, out var to);
+		Probe(FusedRangeCheck<TKey, TValue, TIndexKey>.TryCreate(index, from, to, _probeChecks));
 	}
 
 	/// <summary>
@@ -1080,7 +1121,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 	void ICandidatesFilterer<TKey, TValue>.UseIndexInternal<TIndexKey>(
 		CacheKeyValueIndex<TKey, TValue, TIndexKey> index,
 		TIndexKey value) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { Probe(new FusedUniqueEqCheck<TKey, TValue, TIndexKey>(index, value) { Previous = _probeChecks }); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) return;
@@ -1109,14 +1150,14 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		List<TIndexKey> values) {
 		// Guarded here rather than left to the span overload: the cast to the interface boxes this struct,
 		// so the probe counter the boxed copy bumps is thrown away with the copy.
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeUniqueIn(index, CollectionsMarshal.AsSpan(values)); return; }
 		((ICandidatesFilterer<TKey, TValue>)this).UseIndexInternal(index, CollectionsMarshal.AsSpan(values));
 	}
 
 	void ICandidatesFilterer<TKey, TValue>.UseIndexInternal<TIndexKey>(
 		CacheKeyValueIndex<TKey, TValue, TIndexKey> index,
 		ReadOnlySpan<TIndexKey> values) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeUniqueIn(index, values); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) return;
@@ -1164,7 +1205,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 	void ICandidatesFilterer<TKey, TValue>.UseIndexInternal<TIndexKey>(
 		CacheKeyValueListIndex<TKey, TValue, TIndexKey> index,
 		TIndexKey value) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { Probe(new FusedListEqCheck<TKey, TValue, TIndexKey>(index, value) { Previous = _probeChecks }); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) return;
@@ -1192,14 +1233,14 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		List<TIndexKey> values) {
 		// Guarded here rather than left to the span overload: the cast to the interface boxes this struct,
 		// so the probe counter the boxed copy bumps is thrown away with the copy.
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeListIn(index, CollectionsMarshal.AsSpan(values).ToArray()); return; }
 		((ICandidatesFilterer<TKey, TValue>)this).UseIndexInternal(index, CollectionsMarshal.AsSpan(values));
 	}
 
 	void ICandidatesFilterer<TKey, TValue>.UseIndexInternal<TIndexKey>(
 		CacheKeyValueListIndex<TKey, TValue, TIndexKey> index,
 		ReadOnlySpan<TIndexKey> values) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeListIn(index, values.ToArray()); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) return;
@@ -1257,7 +1298,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		CacheKeyValueListIndex<TKey, TValue, TIndexKey> index,
 		ReadOnlySpan<TOtherValue> values,
 		Func<TOtherValue, TIndexKey> keySelector) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeListIn(index, Project(values, keySelector)); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) return;
@@ -1334,7 +1375,6 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		long updatedAfter,
 		out long max) {
 		max = 0;
-		if (_probe) { _narrowings++; return; }
 		UseIndexInternalLastUpdated(lastUpdatedIndex.Index, updatedAfter);
 	}
 
@@ -1361,7 +1401,6 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		DateTime updatedAfter,
 		out long max) {
 		max = 0;
-		if (_probe) { _narrowings++; return; }
 		UseIndexInternalLastUpdated(lastUpdatedIndex, new DateTimeOffset(updatedAfter).ToUnixTimeMilliseconds());
 	}
 
@@ -1370,7 +1409,6 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		DateTimeOffset updatedAfter,
 		out long max) {
 		max = 0;
-		if (_probe) { _narrowings++; return; }
 		UseIndexInternalLastUpdated(lastUpdatedIndex, updatedAfter.ToUnixTimeMilliseconds());
 	}
 
@@ -1379,12 +1417,11 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		long updatedAfter,
 		out long max) {
 		max = 0;
-		if (_probe) { _narrowings++; return; }
 		UseIndexInternalLastUpdated(lastUpdatedIndex, updatedAfter);
 	}
 
 	private void UseIndexInternalLastUpdated(LastUpdatedIndex<TKey> lastUpdatedIndex, long updatedAfter) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { Probe(new FusedLastUpdatedCheck<TKey, TValue>(new LastUpdatedStep<TKey, TValue, NoArgs>(lastUpdatedIndex, updatedAfter, null)) { Previous = _probeChecks }); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) { _first = false; return; }
@@ -1464,7 +1501,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		LastUpdatedIndex<TKey> lastUpdatedIndex,
 		long updatedAfter,
 		long updatedUntilInclusive) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { Probe(new FusedLastUpdatedCheck<TKey, TValue>(new LastUpdatedStep<TKey, TValue, NoArgs>(lastUpdatedIndex, updatedAfter, updatedUntilInclusive, null, null)) { Previous = _probeChecks }); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) { _first = false; return; }
@@ -1509,7 +1546,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 		CacheRangeIndex<TKey, TValue, TIndexKey> index, TQueryBuilder f)
 		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 		where TIndexKey : IComparable<TIndexKey> {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { ProbeRange(index, f); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) { _first = false; return; }
@@ -1593,7 +1630,7 @@ void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c)
 	}
 
 	void ICandidatesFilterer<TKey, TValue>.UseIndexInternal(CacheKeySetIndex<TKey, TValue> index) {
-		if (_probe) { _narrowings++; return; }
+		if (_probe) { Probe(new FusedKeySetCheck<TKey, TValue>(index) { Previous = _probeChecks }); return; }
 		if (_isIntersecter) {
 			ref var intersector = ref _incrementalIntersecter.Value;
 			if (intersector.IsCleared) { _first = false; return; }

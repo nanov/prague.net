@@ -139,17 +139,18 @@ public interface IJoinResolver {
 
 	/// <summary>
 	/// Decided once at build: can this resolver's right be looked up per left? False while a filter callback
-	/// is still a builder lambda over the paired core — that cannot become a point probe — and true once
-	/// <see cref="CompileFusedFilter" /> has turned it into a per-right check. Default: no.
+	/// is still a builder lambda over the paired core, and true once <see cref="CompileFusedFilter" /> has
+	/// turned it into a per-right check (its value predicate and index narrowings). Default: no.
 	/// </summary>
 	bool CanFuse => false;
 
 	/// <summary>
 	///   Frozen build only, once per plan: turn a filter callback into the per-right check the fused fill
 	///   can run (<see cref="FusedJoinFilterProbe" />), which is what makes <see cref="CanFuse" /> true for a
-	///   filtered <c>JoinOne</c>. The four <c>JoinOne</c> families implement it; everything else, a
-	///   <c>JoinMany</c> included, keeps its paired read and does nothing here. Never called on an
-	///   execution path, so the callback still runs exactly once per execution.
+	///   filtered join. The four <c>JoinOne</c> families, the three fused <c>JoinMany</c> families and the
+	///   count join implement it; everything else keeps its paired read and does nothing here. Never called
+	///   on an execution path: a fused join's callback runs once, at build, and a join it cannot compile
+	///   still runs it once per execution.
 	/// </summary>
 	internal void CompileFusedFilter() { }
 
