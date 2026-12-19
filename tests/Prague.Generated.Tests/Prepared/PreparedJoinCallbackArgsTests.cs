@@ -414,15 +414,22 @@ public class PreparedJoinCallbackArgsTests {
 		}
 	}
 
-	// More narrowings than a fused argument callback holds: the join stays out of the pass, still right.
+	// The limit is four narrowings: four fuse, five keep the join out of the pass, both still right.
 	[Test]
-	public void FiveNarrowings_StayUnfused_AndCorrect() {
+	public void FourNarrowingsFuse_FiveStayUnfused_BothCorrect() {
+		var four = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
+				.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(four);
 		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
 			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
 				.WithId(static a => a.BookId).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
-		Assert.That(frozen.Explain(), Does.Contain("joins: 1 (fused: 0,"));
-		foreach (var at in Everywhere())
-			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute(), frozen.Execute(at), ManyRow);
+		Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 0,"));
+		foreach (var at in Everywhere()) {
+			var eager = () => _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute();
+			AssertSame(eager(), four.Execute(at), ManyRow);
+			AssertSame(eager(), frozen.Execute(at), ManyRow);
+		}
 	}
 
 	// A fused execution inside a fused predicate on the same thread: the inner one binds, rents and hands back its own
@@ -434,6 +441,7 @@ public class PreparedJoinCallbackArgsTests {
 		var outer = _authors.Prepare<At>().WithId(static a => a.AuthorId)
 			.JoinWithBook(q => q.WithId(static a => a.BookId).Where((b, in a) => innerQuery.Count(new At(a.AuthorId, 2050, b.Id, false)) >= 0 && b.Year >= a.MinYear))
 			.BuildFrozen();
+		AssertFused(innerQuery);
 		AssertFused(outer);
 		var books = ArgPredicatePool<Book, At>.Mark();
 		foreach (var at in Everywhere())
