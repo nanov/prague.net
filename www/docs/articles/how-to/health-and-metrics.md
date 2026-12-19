@@ -7,7 +7,7 @@ description: Wire the liveness and readiness checks, read their failure reasons,
 
 **Goal:** an orchestrator that restarts a dead consumer and stops routing to a replica that is still loading, and a dashboard that shows cache sizes and message rates.
 
-**Prerequisite:** a host with `AddKafkaCaches`. The code is in [`HealthAndMetrics.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/HealthAndMetrics.cs). The ASP.NET mapping is compiled-only; the evaluator, the health-check service and the meter registration run as tests without a broker.
+**Prerequisite:** a host that registers caches with `AddPragueCaches(c => c.AddKafka(...))`. The code is in [`HealthAndMetrics.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/HealthAndMetrics.cs). The ASP.NET mapping is compiled-only; the evaluator, the health-check service and the meter registration run as tests without a broker.
 
 ## 1. Register the checks
 
@@ -22,7 +22,7 @@ Two checks, two tags, two endpoints. Map `Degraded` to 503 on the readiness endp
 
 "Fails as" is the default; the `failureStatus` argument of `AddPragueKafkaLiveness` / `AddPragueKafkaReadiness` replaces it. `AddPragueKafkaReadiness(failureStatus: HealthStatus.Unhealthy)` is the alternative to remapping Degraded on the endpoint. A readiness check whose liveness side fails is Unhealthy either way.
 
-The thresholds live in `KafkaCachesHealthOptions`: `PollLoopHeartbeatTimeout` (3 s), `HandlerProcessingTimeout` (5 s), `MinBrokersUp` (1). `BrokersDown` needs librdkafka statistics, which are on by default; set `MinBrokersUp = 0` if you turn them off. The full matrix is in [Kafka health checks](https://github.com/nanov/prague.net/blob/main/context/kafka-health.md).
+The thresholds live in `KafkaCachesHealthOptions`: `PollLoopHeartbeatTimeout` (3 s), `HandlerProcessingTimeout` (5 s), `MinBrokersUp` (1). `BrokersDown` needs librdkafka statistics, which are on by default (`KafkaCachesGlobalOptions.KafkaStatisticsEnabled`); set `MinBrokersUp = 0` if you turn them off. The full matrix is in [Kafka health checks](https://github.com/nanov/prague.net/blob/main/context/kafka-health.md).
 
 ## 2. Probes during the initial load
 
@@ -82,4 +82,4 @@ The meter publishes eight observable instruments; the test lists them with a `Me
 - **One readiness endpoint for everything.** Readiness fails until the load completes; if the same endpoint gates your database check, a long replay looks like a database outage. Tag and split.
 - **`Degraded` returning 200.** Kubernetes keeps routing. Set `ResultStatusCodes` as in step 1, or pass `failureStatus: HealthStatus.Unhealthy`.
 - **A handler that awaits I/O.** `HandlerProcessingTimeout` fires after 5 s and liveness restarts the pod; the fix is in the handler ([React to changes](react-to-changes.md)), not in the timeout.
-- **No consumers yet.** Before `AddKafkaCaches` has created a consumer, both checks report Healthy: there is nothing to judge. Readiness becomes meaningful once the host starts.
+- **No consumers yet.** Before `AddKafka` has created a consumer, both checks report Healthy: there is nothing to judge. Readiness becomes meaningful once the host starts.

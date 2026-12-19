@@ -137,9 +137,9 @@ public class ConditionalUpdates {
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
 
 		#region after-handler-registration
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092",
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092",
 			builder => builder.AddCache<OrderCache, string, Order>()
-				.WithAfterHandler<OrderProjector>());
+				.WithAfterHandler<OrderProjector>()));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();

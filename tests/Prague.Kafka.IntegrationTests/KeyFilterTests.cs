@@ -7,6 +7,7 @@ using MessagePack;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Prague.Core;
 using Prague.Kafka.IO;
 
 [TestFixture]
@@ -163,7 +164,7 @@ public class KeyFilterTests {
 
 	[Test]
 	public async Task WithKeyFilter_TreatAsDelete_AfterBufferFlush_RemovesKey_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "present");
 
@@ -239,7 +240,7 @@ public class KeyFilterTests {
 	/// </summary>
 	[Test]
 	public async Task WithKeyFilter_Skip_DoesNotSwallowTombstone_AfterBufferFlush_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "present");
 
@@ -334,9 +335,9 @@ public class KeyFilterTests {
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
 		extra?.Invoke(services);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			configure(b.AddCache<FilterEntityCache, int, FilterEntity>(_topic));
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

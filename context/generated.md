@@ -4,7 +4,13 @@
 
 Two generation mechanisms. **Never hand-edit `*.generated.cs`** — change the generator or the template and rebuild. After touching `Prague.Codegen` / T4, run `Prague.Generated.Tests`.
 
-## Roslyn source generator (`CacheGenerator.cs`)
+## Roslyn source generator (`CacheGenerator*.cs`)
+
+One `partial class CacheGenerator`, split by feature: `CacheGenerator.cs` (pipeline, `Execute`), `.CacheClass`
+(the `XxxCache` partial), `.QueryBuilders` (fluent/prepared builders, joins, register), `.QueryParser`, `.Clone`,
+`.Equality`, `.Kafka` (producer, enrichers, `AddXxxCache`), `.Json`, `.Models`, `.Symbols` (attribute and type helpers).
+
+**Incrementality** (`.Incremental`): every emitter reads symbols, so every output takes the `Compilation`, which is new on each IDE keystroke. Outputs sit behind a gate (`CacheGate`; `DerivedGate` adds the `WithX` sites and global usings) that carries the compilation and compares on a fingerprint: compilation options, each `[DataCache]` declaration's text and position, and the shape (accessibility, members, attributes, base, interfaces, and the type's and each member's position, where diagnostics point) of every source type those reach, subclasses included (the clone/equality emitters look for subclasses of a polymorphic member anywhere: the roots are interfaces and unsealed classes among the cache types and those reached as a member's type or a type argument, here or in a referenced assembly (a referenced type isn't written, but its members and bases are reached for roots); every declaration with a base list is resolved and walked if a root is anywhere in its base chain or interfaces; not roots, so missed: `object` and `System`/`Microsoft` types). Referenced assemblies compare by reference. The semantic walk covers the reached types only; the subclass scan resolves declarations with a base list, never method bodies. Don't move the walk into a per-declaration syntax provider: Roslyn re-runs a semantic transform for every matched node on each compilation change (the step reports `Unchanged`, not `Cached`), so that walks every type in the project. An edit that leaves the fingerprint unchanged leaves the outputs `Cached` (`CacheGeneratorIncrementalTests`). **An emitter that starts reading something new must add it to the fingerprint**, or the IDE shows stale output until the next relevant edit; command-line builds run a fresh driver and are unaffected. Costs: while the fingerprint holds, Roslyn keeps the last gate, so its compilation stays in memory beside the live one; the derived gate builds its own cache gate (one snapshot for its sites and its compilation), so the walk runs twice per edit.
 
 Driven by `[DataCache]` POCOs. For each it emits a `partial XxxCache` with: index storage + `Cache.AddXxxIndex(...)` calls, the fluent `Query()` API, the `Cache` property, FK join-convenience methods, and the query-string API (`TryApplyParam`, `ApplyFilter`, `StringQueryInternal`). Every `[DataCache]` type must be `partial`.
 
@@ -23,7 +29,6 @@ Driven by `[DataCache]` POCOs. For each it emits a `partial XxxCache` with: inde
 | `[DataCacheTopic]` | Generates a cache topic constant. |
 | `[DataCacheFrom]` / `[DataCacheFromTimestamp]` | Copy properties from a source type. |
 | `[DataCacheHeader]` | Maps a property to a Kafka header (header SerDe in [`kafka-serde.md`](kafka-serde.md)). |
-| `[DataCacheJsonSerializables]` | Marks a partial `JsonSerializerContext` for JSON registrations. |
 
 ## FK join-convenience methods
 

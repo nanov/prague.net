@@ -507,6 +507,60 @@ public CurrencyCode Quote { get; init; }
 
 Remove `[DataCacheIndex]`.
 
+## CACHE053 — `[DataCacheStringIntern]` on a property that is not partial
+
+Fires when `[DataCacheStringIntern]` sits on a property not declared `partial`. Prague generates the property's implementing part, so the property needs the C# 13 `partial` modifier.
+
+```csharp
+[DataCacheStringIntern(false)]
+public string Note { get; set; }   // CACHE053: declare it `public partial string Note { get; set; }`
+```
+
+## CACHE054 — `[DataCacheStringIntern]` on a non-string property
+
+Fires when `[DataCacheStringIntern]` sits on a property whose type is not `string`. Only strings are interned.
+
+```csharp
+[DataCacheStringIntern(false)]
+public partial int Count { get; set; }   // CACHE054
+```
+
+## CACHE055 — String-intern opt-out ignored by MessagePack's source generator (warning)
+
+Fires when `[DataCacheStringIntern(false)]` sits on an instance property of a `[MessagePackObject]` type that MessagePack's source generator handles. Prague opts the property out by generating a `[MessagePackFormatter]` attribute for it. MessagePack's generator cannot see attributes another generator adds, and its formatter is consulted first, so the property would be interned anyway.
+
+```csharp
+[MessagePackObject]
+public partial class Order {
+    [Key(1)]
+    [DataCacheStringIntern(false)]   // CACHE055
+    public partial string Note { get; set; }
+}
+```
+
+Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type, or remove the attribute. Without source generation the type is served by MessagePack's reflection formatter, which honors the opt-out.
+
+## CACHE058 — Clock read once, when a prepared query is built (warning)
+
+Fires when a value in a `Prepare()` chain reads the clock: `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, `Stopwatch.GetTimestamp()` or a `TimeProvider`. A prepared query is built once and executed many times, so a value written in its chain is read once, when it is built. That is what a bound value is for, but a time window should slide: the query keeps the build's time for every execution. This holds on the chain itself, in range bounds and in `Or` / `If` / `Match` branches. A join's filter callback is reported too: `Build()` runs it on every execution, but a `BuildFrozen()` that fuses the join runs it once, so the two forms of the same query would disagree.
+
+```csharp
+var recent = customers.Prepare()
+    .UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))   // CACHE058
+    .BuildFrozen();
+```
+
+Pass the time as the query argument instead, so each execution supplies its own (`UpdatedAfter` needs the cache's global last-update index; a range index takes selectors the same way: `WithAt(static a => a.Since, static a => null)`):
+
+```csharp
+var changedSince = customers.Prepare<long>()
+    .UpdatedAfter(static since => since)
+    .BuildFrozen();
+using var rows = changedSince.ExecutePooled(nowMs - 300_000);
+```
+
+Argument selectors and `Where` predicates run per execution and per row, so a clock read inside them is not reported. Only what is written in the chain is visible to the check; a value passed in from elsewhere is not.
+
 ## DATACACHE001 — Generate properties from source type (info)
 
 Reported by the `[DataCacheFrom<TSource>]` analyzer when the attribute has no `sourceHash`, i.e. the properties have not been generated yet. The code fix appends them and records the hash. Not a build error; it appears in the IDE's light-bulb menu.
@@ -533,6 +587,5 @@ These are plain C# errors a mis-annotated model produces, each reproduced agains
 | `CS0311: The type 'byte[]' cannot be used as type parameter 'TKey'` | The key (or a `Unique` index) type does not implement `IEquatable<T>` | Use `string`, a number, `Guid`, or a record struct |
 | `CS0579: Duplicate 'DataCacheForeignKey<…>' attribute` | Two `[DataCacheForeignKey<T>]` with the same `T` on one property | One FK per target per property |
 | `CS0535: 'OrdersActivity' does not implement interface member …` on the index class | Comes with CACHE030/031/035: the generated half of the index class is withheld | Fix the `CACHE` error |
-| `CS0534: 'SamplesJsonContext' does not implement inherited abstract member` | A `[DataCacheJsonSerializables]` context with no `[JsonSerializable]` attributes; the Prague generator emits nothing for it | Add `[JsonSerializable(typeof(…))]` like any `JsonSerializerContext` |
 | `CS1061: 'Order' does not contain a definition for 'Nope'` in a generated comparer | `[DataCacheSort("ByNope", "Nope:1")]` names a property that does not exist | Fix the name; the generator does not validate sort specs |
 | `CS0117: 'OrderCache' does not contain a definition for 'ByIdComparer'` | `[DataCacheSort("ById", "Id")]` — an entry without `:1` / `:-1` is skipped, and a sort with no valid entries emits no comparer | Write `"Id:1"` |

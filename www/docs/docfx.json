@@ -7,6 +7,7 @@
 					"files": [
 						"Prague/Prague.csproj",
 						"Prague.Core/Prague.Core.csproj",
+						"Prague.DependencyInjection/Prague.DependencyInjection.csproj",
 						"Prague.Kafka/Prague.Kafka.csproj",
 						"Prague.Attributes/Prague.Attributes.csproj",
 						"Prague.Codegen/Prague.Codegen.csproj"

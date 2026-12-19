@@ -7,6 +7,7 @@ using MessagePack;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Prague.Core;
 using Prague.Kafka.IO;
 
 [TestFixture]
@@ -157,7 +158,7 @@ public class ValueFilterTests {
 
 	[Test]
 	public async Task WithValueFilter_TreatAsDelete_AfterBufferFlush_RemovesKey_DuringInitialLoad() {
-		var lastSpacer = 100 + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = 100 + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			Produce(seeder, 1, "active", 1);
 
@@ -211,9 +212,9 @@ public class ValueFilterTests {
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
 		extra?.Invoke(services);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			configure(b.AddCache<FilterEntityCache, int, FilterEntity>(_topic));
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

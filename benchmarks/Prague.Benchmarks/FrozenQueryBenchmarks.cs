@@ -54,6 +54,17 @@ public class FrozenQueryBenchmarks {
 	private InMemoryDataCache<int, PqbCustomer> _customers = null!;
 	// PK-to-PK right side of the orders (Id == order id), present for three orders in four: the inner join drops a quarter of a bucket.
 	private InMemoryDataCache<int, PqbCustomer> _orderDetails = null!;
+	private CacheKeyValueListIndex<int, PqbCustomer, string> _detailByRegion = null!;
+	private PreparedQuery<int, JoinResult<PqbOrder, PqbCustomer?>> _joinOneIndexFilteredPrepared = null!;
+	private FrozenQuery<int, JoinResult<PqbOrder, PqbCustomer?>> _joinOneIndexPassFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbOrder, PqbCustomer?>> _innerJoinOneIndexPassFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbOrder, PqbCustomer?>> _innerJoinOneIndexFilteredFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbOrder, PqbCustomer?>> _joinOneIndexFilteredFrozen = null!;
+	private CacheKeyValueListIndex<int, PqbLine, int> _lineByQty = null!;
+	private PreparedQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _joinManyIndexFilteredPrepared = null!;
+	private FrozenQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _joinManyIndexFilteredFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _innerJoinManyRejectFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbItem, int>> _innerCountRejectFrozen = null!;
 
 	private PreparedQuery<NoArgs, PqbItem> _uniqueBoundPrepared = null!;
 	private FrozenQuery<NoArgs, PqbItem> _uniqueBoundFrozen = null!;
@@ -233,6 +244,7 @@ public class FrozenQueryBenchmarks {
 		for (var c = 0; c < Buckets; c++)
 			_customers.AddOrUpdate(c, new PqbCustomer { Id = c, Region = c % 2 == 0 ? "EU" : "US" });
 		_orderDetails = new InMemoryDataCache<int, PqbCustomer>();
+		_detailByRegion = _orderDetails.CacheKeyValueListIndex<string>(static (_, d) => d.Region);
 		for (var i = 0; i < N; i++) {
 			_orders.AddOrUpdate(i, new PqbOrder { Id = i, CustomerId = i % Buckets, Qty = i % 13 });
 			if (i % 4 != 0)
@@ -241,6 +253,7 @@ public class FrozenQueryBenchmarks {
 
 		_lines = new InMemoryDataCache<int, PqbLine>();
 		_lineByItem = _lines.CacheKeyValueListIndex<int>(static (_, v) => v.ItemId);
+		_lineByQty = _lines.CacheKeyValueListIndex<int>(static (_, v) => v.Qty);
 		for (var i = 0; i < N; i++) {
 			if (i % 4 == 0)
 				continue;
@@ -286,6 +299,15 @@ public class FrozenQueryBenchmarks {
 		_joinOneFilteredDistinctPrepared = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).JoinOne(_orderDetails, static q => q.Where(static d => d.Region == "EU")).Build();
 		_joinOneFilteredDistinctFrozen = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).JoinOne(_orderDetails, static q => q.Where(static d => d.Region == "EU")).BuildFrozen();
 		_joinManyPrepared = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).JoinMany(_lines, _lineByItem).Build();
+		_joinOneIndexFilteredPrepared = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).JoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "EU")).Build();
+		_joinOneIndexFilteredFrozen = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).JoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "EU")).BuildFrozen();
+		_joinOneIndexPassFrozen = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).JoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "US")).BuildFrozen();
+		_innerJoinOneIndexPassFrozen = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).InnerJoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "US")).BuildFrozen();
+		_innerJoinOneIndexFilteredFrozen = _orders.Prepare<int, PqbOrder, int>().UseIndex(_byCustomer, static c => c).InnerJoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "EU")).BuildFrozen();
+		_joinManyIndexFilteredPrepared = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).JoinMany(_lines, _lineByItem, q => q.UseIndex(_lineByQty, 3)).Build();
+		_joinManyIndexFilteredFrozen = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).JoinMany(_lines, _lineByItem, q => q.UseIndex(_lineByQty, 3)).BuildFrozen();
+		_innerJoinManyRejectFrozen = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).InnerJoinMany(_lines, _lineByItem, q => q.UseIndex(_lineByQty, 999)).BuildFrozen();
+		_innerCountRejectFrozen = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).InnerCountJoin(_lines, _lineByItem, q => q.UseIndex(_lineByQty, 999)).BuildFrozen();
 		_joinManyFrozen = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).JoinMany(_lines, _lineByItem).BuildFrozen();
 		_innerJoinManyPrepared = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).InnerJoinMany(_lines, _lineByItem).Build();
 		_innerJoinManyFrozen = _items.Prepare<int, PqbItem, int>().UseIndex(_byGroup, static g => g).InnerJoinMany(_lines, _lineByItem).BuildFrozen();
@@ -638,6 +660,48 @@ public class FrozenQueryBenchmarks {
 		return r.Count;
 	}
 
+	// ── 7f. JoinOneIndexFiltered: 7e's shape with the filter narrowing by a right-side index instead of a
+	// predicate. Replayed until the planner admitted an unfused outer JoinOne: it keeps its paired read and runs it
+	// after the pass (measured ahead of a fused per-right test of the index, RESULTS.MD). ──
+
+	[BenchmarkCategory("JoinOneIndexFiltered"), Benchmark(Baseline = true)]
+	public int JoinOneIndexFiltered_Eager() {
+		using var r = _orders.Query().UseIndex(_byCustomer, _customer).JoinOne(_orderDetails, q => q.UseIndex(_detailByRegion, "EU")).ExecutePooled();
+		return r.Count;
+	}
+
+	[BenchmarkCategory("JoinOneIndexFiltered"), Benchmark]
+	public int JoinOneIndexFiltered_Prepared() {
+		using var r = _joinOneIndexFilteredPrepared.ExecutePooled(_customer);
+		return r.Count;
+	}
+
+	[BenchmarkCategory("JoinOneIndexFiltered"), Benchmark]
+	public int JoinOneIndexFiltered_Frozen() {
+		using var r = _joinOneIndexFilteredFrozen.ExecutePooled(_customer);
+		return r.Count;
+	}
+
+	// 7f'': the inner forms of 7f / 7f' (no right passes / every right passes).
+	[BenchmarkCategory("InnerJoinOneIndexFiltered"), Benchmark]
+	public int InnerJoinOneIndexFiltered_Frozen() {
+		using var r = _innerJoinOneIndexFilteredFrozen.ExecutePooled(_customer);
+		return r.Count;
+	}
+
+	[BenchmarkCategory("InnerJoinOneIndexPass"), Benchmark]
+	public int InnerJoinOneIndexPass_Frozen() {
+		using var r = _innerJoinOneIndexPassFrozen.ExecutePooled(_customer);
+		return r.Count;
+	}
+
+	// 7f': 7f with every right passing the filter ("US": customer 7's orders are odd, their details US).
+	[BenchmarkCategory("JoinOneIndexPass"), Benchmark]
+	public int JoinOneIndexPass_Frozen() {
+		using var r = _joinOneIndexPassFrozen.ExecutePooled(_customer);
+		return r.Count;
+	}
+
 	// ── 8. JoinMany (step 8): the narrowing is the pipeline pass, the fan-out runs after it over the rows the pass formed ──
 	// 8a. right-list family, outer: list (1k) → lines by item (two per item, none for every fourth: ~1.5k rights, no shared right).
 	[BenchmarkCategory("JoinMany"), Benchmark(Baseline = true)]
@@ -652,9 +716,42 @@ public class FrozenQueryBenchmarks {
 		return r.Count;
 	}
 
+	// Inner JoinMany / count join whose filter rejects every right (no line has qty 999).
+	[BenchmarkCategory("InnerJoinManyReject"), Benchmark]
+	public int InnerJoinManyReject_Frozen() {
+		using var r = _innerJoinManyRejectFrozen.ExecutePooled(_group);
+		return r.Count;
+	}
+
+	[BenchmarkCategory("InnerCountReject"), Benchmark]
+	public int InnerCountReject_Frozen() {
+		using var r = _innerCountRejectFrozen.ExecutePooled(_group);
+		return r.Count;
+	}
+
 	[BenchmarkCategory("JoinMany"), Benchmark]
 	public int JoinMany_Frozen() {
 		using var r = _joinManyFrozen.ExecutePooled(_group);
+		return r.Count;
+	}
+
+	// 8a'. 8a with a filter callback that narrows the lines by a list index: the eager two-pass fan-out after the
+	// pass until the build probe compiled the narrowing into a per-right check; fused into the fill since.
+	[BenchmarkCategory("JoinManyIndexFiltered"), Benchmark(Baseline = true)]
+	public int JoinManyIndexFiltered_Eager() {
+		using var r = _items.Query().UseIndex(_byGroup, _group).JoinMany(_lines, _lineByItem, q => q.UseIndex(_lineByQty, 3)).ExecutePooled();
+		return r.Count;
+	}
+
+	[BenchmarkCategory("JoinManyIndexFiltered"), Benchmark]
+	public int JoinManyIndexFiltered_Prepared() {
+		using var r = _joinManyIndexFilteredPrepared.ExecutePooled(_group);
+		return r.Count;
+	}
+
+	[BenchmarkCategory("JoinManyIndexFiltered"), Benchmark]
+	public int JoinManyIndexFiltered_Frozen() {
+		using var r = _joinManyIndexFilteredFrozen.ExecutePooled(_group);
 		return r.Count;
 	}
 

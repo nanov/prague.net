@@ -1,14 +1,15 @@
 namespace Prague.Api;
 
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Prague.DependencyInjection;
 using Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Kafka;
-using Kafka.Options;
 
 public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 	public static IEndpointRouteBuilder CacheMap<TCache, TKey, TValue>(IEndpointRouteBuilder endpoints)
@@ -57,16 +58,16 @@ public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 }
 
 public static class DataCachesEndpointsExtensions {
+	private static readonly ConditionalWeakTable<IServiceProvider, object> Mapped = new();
+	private static readonly object Marker = new();
+
 	public static IEndpointRouteBuilder MapPragueEndpoints(this IEndpointRouteBuilder endpoints) {
-		var opts = endpoints.ServiceProvider.GetRequiredService<IOptions<KafkaCachesGlobalOptions>>();
-		if (opts.Value.EndpointsMapped)
+		// Once per service provider: a second call would map duplicate routes.
+		if (!Mapped.TryAdd(endpoints.ServiceProvider, Marker))
 			return endpoints;
 
-		opts.Value.EndpointsMapped = true;
-		opts.Value.StatisticsEnabled = true;
-
-		endpoints.MapGet("/prague", (KafkaCachesStatistics stats) =>
-			Results.Json(stats, KafkaCachesJsonContext.Default.KafkaCachesStatistics));
+		endpoints.MapGet("/prague", (PragueFeedsStatistics stats) =>
+			Results.Json(new PragueStatisticsResponse(stats.Collect()), PragueApiJsonContext.Default.PragueStatisticsResponse));
 
 		var registry = endpoints.ServiceProvider.GetRequiredService<IDataCacheRegistry>();
 		var builder = endpoints.MapGroup("/prague");
@@ -74,3 +75,10 @@ public static class DataCachesEndpointsExtensions {
 		return endpoints;
 	}
 }
+
+/// <summary>The <c>GET /prague</c> body: the feeds that fill the caches.</summary>
+public sealed record PragueStatisticsResponse(IReadOnlyList<PragueFeedStatistics> Feeds);
+
+[JsonSerializable(typeof(PragueStatisticsResponse))]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, IncludeFields = true)]
+internal sealed partial class PragueApiJsonContext : JsonSerializerContext;

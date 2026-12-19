@@ -81,7 +81,7 @@ A one-to-one yields `TRight?` from either side; a one-to-many yields `QueryResul
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#one-to-many)]
 
-Caches created through `DataCacheRegistryBuilder` or `AddKafkaCaches` are joined automatically; stand-alone `new XxxCache()` instances need `leftCache.AddJoinedCaches(rightCache, …)` once before joining — the generated signature takes exactly the caches the left's foreign keys point at:
+Caches created through `DataCacheRegistryBuilder` or `AddPragueCaches` are joined automatically; stand-alone `new XxxCache()` instances need `leftCache.AddJoinedCaches(rightCache, …)` once before joining — the generated signature takes exactly the caches the left's foreign keys point at:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#standalone-wiring)]
 

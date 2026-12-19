@@ -1,5 +1,5 @@
 // docs: every code block of www/docs/articles/tutorial/build-an-order-service.md. The models are the shared
-// ones in Models/. Steps that need a broker (AddKafkaCaches wiring, waiting for the load, health checks,
+// ones in Models/. Steps that need a broker (AddKafka wiring, waiting for the load, health checks,
 // Program.cs) are compiled-only methods; every step that runs without one is a [Test].
 namespace Prague.Samples.Tutorial;
 
@@ -64,7 +64,7 @@ public sealed record OrderDto(string OrderId, decimal Total, string Status);
 public static class OrderServiceWiring {
 	#region tutorial-register-caches
 	public static void AddOrderCaches(this IServiceCollection services) {
-		services.AddKafkaCaches(
+		services.AddPragueCaches(caches => caches.AddKafka(
 			o => {
 				o.BootstrapServers = "kafka:9092";
 				o.Vars["env"] = "prod";                              // fills [v:env] in every topic template
@@ -75,7 +75,7 @@ public static class OrderServiceWiring {
 				b.AddCache<OrderLineCache, string, OrderLine>("order-lines.[v:env]");
 				b.AddCache<ShipmentCache, string, Shipment>("shipments.[v:env]")
 					.WithAfterHandler<ShipmentNotifier>();          // step 7
-			});
+			}));
 
 		services.AddSingleton<CustomerOrdersPage>();            // step 6: one frozen query for the process
 	}
@@ -152,7 +152,7 @@ public class BuildAnOrderService {
 	[SetUp]
 	public void SetUp() {
 		#region tutorial-seed
-		var registry = new DataCacheRegistryBuilder()           // in the service: AddKafkaCaches builds this for you
+		var registry = new DataCacheRegistryBuilder()           // in the service: AddKafka builds this for you
 			.Register<OrderCache>()                              // pulls in Customer, OrderLine and Shipment through the FKs
 			.Build();
 		var orders = registry.GetCache<OrderCache>();
@@ -301,7 +301,7 @@ public class BuildAnOrderService {
 	public async Task EndpointServesDtosFromTheCache() {
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
-		builder.Services.AddSingleton(_orders);                 // in the service these come from AddKafkaCaches
+		builder.Services.AddSingleton(_orders);                 // in the service these come from AddKafka
 		builder.Services.AddSingleton(_customers);
 		builder.Services.AddSingleton<CustomerOrdersPage>();
 		await using var app = builder.Build();

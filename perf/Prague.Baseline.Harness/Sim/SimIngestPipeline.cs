@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Nanov.Kafka;
 using Prague.Baseline.Scenario;
 using Nanov.HighPerformance.Threading.Workers;
+using Prague.Kafka.Generated;
 using Prague.Kafka.SerDe;
 
 /// <summary>

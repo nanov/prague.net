@@ -95,7 +95,7 @@ foreach (var row in rows)
 - Filtered: `.JoinWith{T}(q => q.WithStatus(x))` or `.JoinWith{T}(static (q, arg) => ..., arg)`; the callback builder takes `WithXxx` / `UseIndex` / `Or` only.
 - At most 5 joins per query. Pooled join results share one buffer: dispose the outer `QueryResults` exactly once.
 - A join that returns one holder per target, or drops holders, comes from a `OneToOne` foreign key over many-to-one data: make it `ManyToOne` (`prague-modeling`, Foreign keys and joins).
-- Caches from `DataCacheRegistryBuilder` or `AddKafkaCaches` are wired automatically. Hand-built caches need one call first: `orders.AddJoinedCaches(customers, lines, ...)`.
+- Caches from `DataCacheRegistryBuilder` or `AddKafka` are wired automatically. Hand-built caches need one call first: `orders.AddJoinedCaches(customers, lines, ...)`.
 
 ## Registry without Kafka
 
@@ -134,6 +134,9 @@ One writer per cache, lock-free readers, no snapshot isolation. A query never th
 | `Where` / `Sort` / join inside an `Or` branch | move it outside the branch |
 | relying on row order of an unsorted `BuildFrozen()` | sort with a total comparer, or `PreserveEagerOrder = true` |
 | building a prepared/frozen query per request | build once, store in a field |
+| `WithoutX(someVariable)` on a `DeriveIndexes` cache (CACHE057) | a constant argument, or a `[DataCacheNoValueIndex]` |
+| `DateTime.UtcNow` (any clock read) in a `Prepare()` chain or range bound (CACHE058): read once, at build; in a join callback, once when `BuildFrozen()` fuses the join | the time in TArgs through a selector: `Prepare<long>().UpdatedAfter(static since => since)` |
+| a `DeriveIndexes` builder passed around as `var` from an untyped source (CACHE056) | type the variable or parameter with the cache class |
 | `new DataCacheRegistry()` | `new DataCacheRegistryBuilder().Register<..>().Build()` |
 | changing a returned row in place | `row.Clone()`, change the clone, `AddOrUpdate` it |
 

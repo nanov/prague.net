@@ -16,7 +16,6 @@ public interface IResolvers {
 	int Execute<TExecutor>(ref TExecutor executor)
 		where TExecutor : struct, IResolverExecutor, allows ref struct;
 
-
 	static abstract int Clone<TFullResult>(ref TFullResult fullResult)
 		where TFullResult : struct, IJoinResult;
 
@@ -66,11 +65,8 @@ public interface IResolverExecutor {
 	void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver;
 }
 
-/// <summary>Marker interface for resolver chains in forward (flipped) order.</summary>
-public interface IFlippedResolvers { }
-
 [StructLayout(LayoutKind.Sequential)]
-public struct Resolvers<TResolver> : IResolvers, IFlippedResolvers
+public struct Resolvers<TResolver> : IResolvers
 	where TResolver : struct, IJoinResolver {
 	private TResolver _resolver;
 
@@ -104,7 +100,7 @@ public struct Resolvers<TResolver> : IResolvers, IFlippedResolvers
 }
 
 [StructLayout(LayoutKind.Sequential)]
-public struct Resolvers<TPrev, TResolver> : IResolvers, IFlippedResolvers
+public struct Resolvers<TPrev, TResolver> : IResolvers
 	where TPrev: struct, IResolvers
 	where TResolver: struct, IJoinResolver {
 	private TPrev _prev;
@@ -177,7 +173,6 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 	private ref TResolverChain _chainedResolvers;
 	public int TotalCount => _totalCont;
 
-
 	public JoinedResultContaier(ref TResolverChain chainedResolvers, bool pool, bool clone, int skip, int take,
 		int manyCount) {
 		_chainedResolvers = ref chainedResolvers;
@@ -206,8 +201,6 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 		_take = int.MaxValue;
 		_disposer = pool && manyCount > 0 ? new QueryResultsDisposer(manyCount) : default;
 	}
-
-
 
 	public void PrepareIndexedInner<TExecutor>(ref TExecutor leftQuery)
 		where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue> {
@@ -267,10 +260,6 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 		_chainedResolvers.Execute(ref p);
 		if (!p.DidSort && (_skip > 0 || _take < int.MaxValue))
 			_results.Crop(_skip, _take);
-	}
-
-	/// <summary>Finalize results — placeholder for post-execute work; currently a no-op.</summary>
-	public void FinalizeResults() {
 	}
 
 	// ── Bounded top-K path ───────────────────────────────────────────────────────
@@ -703,158 +692,5 @@ internal struct ReleaseNarrowedInnerProcessor : IResolverExecutor {
 	}
 }
 
-	// internal ref struct PrepareIndexedInnerProcessor<TLeftKey, TLeftValue, TExecutor>: IResolverExecutor
-	// 	where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue> where TLeftKey : notnull {
-	// 	private ref TExecutor _leftQuery;
-	// 	private readonly bool _cloneOnAdd;
-	// 	private readonly bool _shouldPool;
-	// 	internal bool _hadHit;
-	// 	private QueryResultsDisposer? _disposer;
-	//
-	// 	public PrepareIndexedInnerProcessor(ref TExecutor leftQuery,  bool cloneOnAdd, bool shouldPool, QueryResultsDisposer? disposer) {
-	// 		_leftQuery = ref leftQuery;
-	// 		_cloneOnAdd = cloneOnAdd;
-	// 		_shouldPool = shouldPool;
-	// 		_disposer = disposer;
-	// 	}
-	//
-	//
-	// 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
-	// 		if (!resolver.IndexedInner)
-	// 			return;
-	// 		_hadHit = true;
-	// 		resolver.PrepareIndexedInner(ref _leftQuery, _cloneOnAdd, _shouldPool, _disposer);
-	// 	}
-	// }
-	//
-	// internal ref struct ExecuteIndexedInnerProcessor<TLeftKey, TResult>: IResolverExecutor
-	// 	where TLeftKey : notnull, IEquatable<TLeftKey>
-	// 	where TResult : IJoinResult {
-	// 	private readonly bool _cloneOnAdd;
-	// 	private readonly bool _shouldPool;
-	// 	private ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> _results;
-	// 	private QueryResultsDisposer? _disposer;
-	//
-	// 	public ExecuteIndexedInnerProcessor(ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results, bool cloneOnAdd, bool shouldPool, QueryResultsDisposer? disposer) {
-	// 		_cloneOnAdd = cloneOnAdd;
-	// 		_shouldPool = shouldPool;
-	// 		_disposer = disposer;
-	// 		_results = ref results;
-	// 	}
-	//
-	//
-	// 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
-	// 		if (!resolver.IndexedInner)
-	// 			return;
-	// 		switch (position) {
-	// 			case 1: {
-	// 				var a = new UnsafeRightAccessor<TLeftKey, TResult>(ref _results);
-	// 				resolver.UnsafeExecuteIndexedInner(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 			}
-	// 				break;
-	// 			case 2: {
-	// 				var a = new UnsafeRight2Accessor<TLeftKey, TResult>(ref _results);
-	// 				resolver.UnsafeExecuteIndexedInner(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 			}
-	// 				break;
-	// 			case 3: {
-	// 				var a = new UnsafeRight3Accessor<TLeftKey, TResult>(ref _results);
-	// 				resolver.UnsafeExecuteIndexedInner(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 			}
-	// 				break;
-	// 			case 4: {
-	// 				var a = new UnsafeRight4Accessor<TLeftKey, TResult>(ref _results);
-	// 				resolver.UnsafeExecuteIndexedInner(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 			}
-	// 				break;
-	// 			case 5: {
-	// 				var a = new UnsafeRight5Accessor<TLeftKey, TResult>(ref _results);
-	// 				resolver.UnsafeExecuteIndexedInner(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 			}
-	// 				break;
-	// 		}
-	// 	}
-	// }
-	// internal ref struct ExecuteWithAccessorProcessor<TLeftKey, TResult> : IResolverExecutor
-	// 	where TLeftKey : notnull, IEquatable<TLeftKey> where TResult : struct, IJoinResult {
-	// 	private readonly bool _cloneOnAdd;
-	// 	private readonly bool _shouldPool;
-	// 	private readonly int _skip;
-	// 	private readonly int _take;
-	// 	private ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> _results;
-	// 	private QueryResultsDisposer? _disposer;
-	//
-	// 	internal bool DidSort = false;
-	//
-	// 	public ExecuteWithAccessorProcessor(ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results,
-	// 		int skip, int take,
-	// 		bool cloneOnAdd,
-	// 		bool shouldPool, QueryResultsDisposer? disposer) {
-	// 		_skip = skip;
-	// 		_take = take;
-	// 		_cloneOnAdd = cloneOnAdd;
-	// 		_shouldPool = shouldPool;
-	// 		_disposer = disposer;
-	// 		_results = ref results;
-	// 	}
-	//
-	//
-	// 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
-	// 		if (resolver.IsSorter) {
-	// 			resolver.UnsafeSortResults(ref _results, _skip, _take);
-	// 			DidSort = true;
-	// 			return;
-	// 		}
-	//
-	// 		switch (position) {
-	// 			case 0: {
-	// 				// handle only sorting
-	//
-	// 			}
-	// 				break;
-	// 			case 1: {
-	// 				if (resolver is { IndexedInner: false, IsForward: false }) {
-	// 					var a = new UnsafeRightAccessor<TLeftKey, TResult>(ref _results);
-	// 					resolver.UnsafeExecuteWithAccessor(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 				}
-	//
-	// 				break;
-	// 			}
-	// 			case 2: {
-	// 				if (resolver is { IndexedInner: false, IsForward: false }) {
-	// 					var a = new UnsafeRight2Accessor<TLeftKey, TResult>(ref _results);
-	// 					resolver.UnsafeExecuteWithAccessor(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 				}
-	//
-	// 				break;
-	//
-	// 			}
-	// 			case 3: {
-	// 				if (resolver is { IndexedInner: false, IsForward: false }) {
-	// 					var a = new UnsafeRight3Accessor<TLeftKey, TResult>(ref _results);
-	// 					resolver.UnsafeExecuteWithAccessor(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 				}
-	//
-	// 				break;
-	// 			}
-	// 			case 4: {
-	// 				if (resolver is { IndexedInner: false, IsForward: false }) {
-	// 					var a = new UnsafeRight4Accessor<TLeftKey, TResult>(ref _results);
-	// 					resolver.UnsafeExecuteWithAccessor(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 				}
-	//
-	// 				break;
-	//
-	// 			}
-	// 			case 5: {
-	// 				if (resolver is { IndexedInner: false, IsForward: false }) {
-	// 					var a = new UnsafeRight5Accessor<TLeftKey, TResult>(ref _results);
-	// 					resolver.UnsafeExecuteWithAccessor(ref a, _cloneOnAdd, _shouldPool, _disposer);
-	// 				}
-	//
-	// 				break;
-	//
-	// 			}
-	// 		}
 	// 	}
 	// }

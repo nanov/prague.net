@@ -7,7 +7,7 @@ description: Thirty minutes from annotated POCOs to an HTTP service that queries
 
 You will build a small order-lookup service end to end: define the models, register their caches with the Kafka integration, wait for the initial load, query and join, put the hot path behind a frozen query, react to live shipment updates, and expose health checks and an HTTP endpoint. Every code block is a region of [`BuildAnOrderService.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/Tutorial/BuildAnOrderService.cs), which compiles with the repository. Steps that need a broker are plain methods; every other step runs as a test, so `dotnet test samples/Prague.Samples --filter FullyQualifiedName~Tutorial` passes without Kafka.
 
-**Prerequisites:** the packages from [Installation](../getting-started/installation.md), .NET 9 or 10, and the [Quick Start](../getting-started/quick-start.md) if `[DataCache]` is new to you. A broker is needed only for the steps marked *broker*.
+**Prerequisites:** the packages from [Installation](../getting-started/installation.md), .NET 10 or 11, and the [Quick Start](../getting-started/quick-start.md) if `[DataCache]` is new to you. A broker is needed only for the steps marked *broker*.
 
 ## 1. Define the models
 
@@ -21,7 +21,7 @@ The other four are in [`samples/Prague.Samples/Models`](https://github.com/nanov
 
 ## 2. Register the caches (*broker*)
 
-`AddKafkaCaches` takes the connection options and a builder that lists which caches to consume. Topic names are templates: `[v:name]` is filled from `Vars`, `[e:NAME]` from an environment variable. `Order` declares its template on the class; the others get theirs here.
+`AddPragueCaches` registers the cache registry; its `AddKafka` takes the connection options and a builder that lists which caches to consume. Topic names are templates: `[v:name]` is filled from `Vars`, `[e:NAME]` from an environment variable. `Order` declares its template on the class; the others get theirs here.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-register-caches)]
 
@@ -31,7 +31,7 @@ The other four are in [`samples/Prague.Samples/Models`](https://github.com/nanov
 
 ## 3. Wait for the load (*broker*)
 
-The hosted service `AddKafkaCaches` registers replays every topic to its end-of-partition before its `StartAsync` returns, so `app.Run()` does not accept requests on empty caches. If your host starts services concurrently, or you built the provider yourself, await the load explicitly.
+The hosted service `AddKafka` registers replays every topic to its end-of-partition before its `StartAsync` returns, so `app.Run()` does not accept requests on empty caches. If your host starts services concurrently, or you built the provider yourself, await the load explicitly.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-wait-for-load)]
 
@@ -39,7 +39,7 @@ The hosted service `AddKafkaCaches` registers replays every topic to its end-of-
 
 ## 4. Seed and query
 
-From here the tutorial runs without a broker: it builds the same registry `AddKafkaCaches` would build and writes a few fixtures with `AddOrUpdate`, which is also what the consumer calls per message.
+From here the tutorial runs without a broker: it builds the same registry `AddPragueCaches` would build and writes a few fixtures with `AddOrUpdate`, which is also what the consumer calls per message.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-seed)]
 
@@ -93,7 +93,7 @@ Two checks ship with `Prague.Kafka`: liveness (the consumer is polling and no ha
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-health)]
 
-The endpoint injects the frozen query from step 6 and the generated `CustomerCache`, which `AddKafkaCaches` registered as a singleton.
+The endpoint injects the frozen query from step 6 and the generated `CustomerCache`, which `AddPragueCaches` registered as a singleton.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-http-endpoint)]
 

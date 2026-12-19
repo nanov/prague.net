@@ -10,7 +10,7 @@ using Core;
 ///   is the approved semantics change) but must stay ≤ <c>ExecutePooled_InnerJoin</c>; the
 ///   pooled path itself must be unaffected by the change.
 ///
-///   Run with: dotnet run -c Release --project benchmarks/Prague.Benchmarks -f net9.0 -- --filter "*JoinCountBenchmarks*" --job short
+///   Run with: dotnet run -c Release --project benchmarks/Prague.Benchmarks -f net10.0 -- --filter "*JoinCountBenchmarks*" --job short
 /// </summary>
 [MemoryDiagnoser]
 public class JoinCountBenchmarks {

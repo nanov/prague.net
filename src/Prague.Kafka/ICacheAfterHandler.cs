@@ -1,4 +1,5 @@
-namespace Prague.Kafka;
+// Feed-agnostic: lives in namespace Prague.Core so a cache consumer needs no Kafka using to implement a handler.
+namespace Prague.Core;
 
 public enum UpdateType {
 	/// <summary>

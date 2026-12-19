@@ -5,7 +5,7 @@ description: Documentation for Prague, a compile-time-safe in-memory event cache
 
 # Prague
 
-**Prague** is a compile-time-safe, in-memory event cache for .NET (`net9.0`, `net10.0` and `net11.0`). You annotate a `partial` POCO with `[DataCache]`, `[DataCacheKey]`, `[DataCacheIndex]` and `[DataCacheForeignKey<T>]`; a Roslyn source generator emits a typed cache with secondary indices, a fluent query API that the compiler checks, foreign-key joins, and prepared queries that plan once and execute at zero allocations. `Prague.Kafka` keeps those caches hydrated from compacted Kafka topics inside your process. No network hop, no reflection, no eviction.
+**Prague** is a compile-time-safe, in-memory event cache for .NET (`net10.0` and `net11.0`). You annotate a `partial` POCO with `[DataCache]`, `[DataCacheKey]`, `[DataCacheIndex]` and `[DataCacheForeignKey<T>]`; a Roslyn source generator emits a typed cache with secondary indices, a fluent query API that the compiler checks, foreign-key joins, and prepared queries that plan once and execute at zero allocations. `Prague.Kafka` keeps those caches hydrated from compacted Kafka topics inside your process. No network hop, no reflection, no eviction.
 
 Every C# block on this site is pulled from the [compiled samples project](https://github.com/nanov/prague.net/tree/main/samples/Prague.Samples) and runs as a test, so what you read is what compiles against the current release.
 
@@ -14,6 +14,7 @@ Every C# block on this site is pulled from the [compiled samples project](https:
 - [**Introduction**](articles/getting-started/introduction.md) — what Prague is and is not, and how data flows from a topic into a queryable cache.
 - [**Installation**](articles/getting-started/installation.md) — packages, project setup, platform requirements.
 - [**Quick Start**](articles/getting-started/quick-start.md) — a working cache in three steps.
+- [**Upgrade from 0.14**](articles/getting-started/upgrade-from-0.14.md) — the breaking changes since 0.14 and the code to change.
 - [**Tutorial: Build an Order Service**](articles/tutorial/build-an-order-service.md) — thirty minutes from annotated POCOs to an HTTP service that queries, joins and pages orders out of Kafka-fed caches, reacts to live shipments and reports health.
 
 ## Core concepts
@@ -64,5 +65,5 @@ Task-shaped pages: a prerequisite, the steps, the pitfalls.
 ## Elsewhere
 
 - [GitHub repository](https://github.com/nanov/prague.net) — source, issues, contributing.
-- [NuGet](https://www.nuget.org/packages/Prague/) — `Prague`, `Prague.Kafka`, `Prague.Api`, `Prague.Api.UI`.
+- [NuGet](https://www.nuget.org/packages/Prague/) — `Prague`, `Prague.DependencyInjection`, `Prague.Kafka`, `Prague.Api`, `Prague.Api.UI`.
 - [llms.txt](https://nanov.github.io/prague.net/llms.txt) and [llms-full.txt](https://nanov.github.io/prague.net/llms-full.txt) — machine-readable summaries for coding assistants; the `Prague` package also ships [agent skills](articles/how-to/use-with-ai-agents.md).

@@ -1,6 +1,6 @@
 ---
 name: prague-kafka
-description: "Wiring Prague caches to Kafka: AddKafkaCaches, [DataCacheTopic], AddOrUpdateAndProduce, WithMessagePackResolver, multi-partition topics, AddPragueKafkaLiveness/Readiness. Use when registering caches, waiting for the initial load, or producing to a cache topic. Not for filters (use prague-handlers)."
+description: "Wiring Prague caches to Kafka: AddKafka, [DataCacheTopic], AddOrUpdateAndProduce, WithMessagePackFormatterFactory, multi-partition topics, AddPragueKafkaLiveness/Readiness. Use when registering caches, waiting for the initial load, or producing to a cache topic. Not for filters (use prague-handlers)."
 license: MIT
 metadata:
   applies-to: "Prague >= 0.9.0"
@@ -21,7 +21,7 @@ Hydrates `[DataCache]` caches (see `prague-modeling`) from Kafka and keeps them 
 ## Registration
 
 ```csharp
-services.AddKafkaCaches(
+services.AddPragueCaches(caches => caches.AddKafka(
 	o => {
 		o.BootstrapServers = "kafka:9092";
 		o.ClientSettings["client.id"] = "orders-view";      // any librdkafka setting; leave group.id alone
@@ -30,17 +30,18 @@ services.AddKafkaCaches(
 	builder => {
 		builder.AddCache<OrderCache, string, Order>();                          // topic from [DataCacheTopic]
 		builder.AddCache<CustomerCache, int, Customer>("customers.[v:env]");   // explicit template
-	});
+	}));
 
 var orders = provider.GetRequiredService<OrderCache>();
 ```
 
 - Topic template: `[DataCacheTopic("orders.[v:env]")]` on the class (default `Cache.<ClassName>`), exposed as the static `XxxCache.TopicNameTemplate`; the instance property `orders.Topic` is the resolved name once the cache is registered. `[v:name]` resolves from `o.Vars`, `[e:NAME]` from environment variables. Placeholders expand in topic templates only: `BootstrapServers` and `ClientSettings` take plain values.
 - `builder.AddCache<X, K, V>(sp => topic)` computes the topic from DI. `builder.AddInternalCache<X, K, V>()` registers a cache in the registry (joinable) without consuming it. The generator also emits `builder.AddOrderCache()` / `AddInternalOrderCache()` as shorthands.
-- `KafkaCachesOptions` is always bound from the `kafkaCaches` configuration section first (so DI needs an `IConfiguration`), and the options lambda applies on top. `AddKafkaCaches("sectionName", ...)` registers another cluster from its own section. Calls for the same section add up: one consumer per section, options delegates applied in call order, and a cache added twice is registered once (`AddCache` returns the first builder, so filters chained on each call stack; `WithAfterHandler<T>()` does not). A cache added to two sections throws at registration; a cache added twice with topics that resolve differently, or two caches on one topic in one section, throws at startup.
-- MessagePack resolvers go in the last argument: `AddKafkaCaches(o => ..., b => ..., opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def)))`. Put your resolvers before `def`. The setting is process-wide (`PragueMessagePack.Options`); mutating `MessagePackSerializer.DefaultOptions` has no effect on Prague.
+- `KafkaCachesOptions` is always bound from the `kafkaCaches` configuration section first (so DI needs an `IConfiguration`), and the options lambda applies on top. `AddKafka("sectionName", ...)` registers another cluster from its own section. Calls for the same section add up: one consumer per section, options delegates applied in call order, and a cache added twice is registered once (`AddCache` returns the first builder, so filters chained on each call stack; `WithAfterHandler<T>()` does not). A cache added to two sections throws at registration; a cache added twice with topics that resolve differently, or two caches on one topic in one section, throws at startup.
+- MessagePack formatters go in the last argument, `serialization`: `AddKafka(o => ..., b => ..., s => s.WithMessagePackFormatterFactory(def => MessagePackFormatterFactory.Combine(Mine.Instance, def)))`. Put your factories before `def`. The setting is process-wide (`PragueMessagePack.Options`); mutating `MessagePackSerializer.DefaultOptions` has no effect on Prague.
 - SASL/OAUTHBEARER: set `o.OAuthBearerTokenRefreshHandler`.
-- A cache reached only through a foreign key is in the registry, not in DI: register `services.AddSingleton(sp => sp.GetRequiredService<IDataCacheRegistry>().GetCache<CustomerCache>())` to inject it.
+- `AddPragueCaches` (package `Prague.DependencyInjection`, pulled in by `Prague.Kafka`) registers the `IDataCacheRegistry` singleton. Calls add up. Its second argument sets `PragueCachesOptions.CollectStatistics` (per-cache operation counters, default on). Kafka client statistics are a separate switch: `KafkaCachesGlobalOptions.KafkaStatisticsEnabled` (default on; the broker readiness check needs it).
+- A cache with no Kafka feed: `caches.AddCache<ViewCache>()` next to `.AddKafka(...)`, filled by your code. A cache reached only through a foreign key is in the registry but not in DI; add it with `caches.AddCache<CustomerCache>()` to inject it.
 
 Payload attributes (`[DataCacheFromTimestamp]`, `[DataCacheHeader]`, `[DataCacheStringIntern(false)]`): see `prague-modeling`.
 
@@ -59,7 +60,7 @@ public sealed class PendingOrdersLogger(IDataCacheRegistry registry, OrderCache 
 }
 ```
 
-`StartAsync` returns at that `await`, so it works registered before or after `AddKafkaCaches`, and shutdown cancels the wait. Wait for the load only there: the host starts hosted services one at a time, so a `StartAsync` that waits, registered first, blocks the Kafka worker that completes the load and the host never starts. `host.StopAsync(token)` cancels the consume loops and drains each cache's live worker, bounded by the token.
+`StartAsync` returns at that `await`, so it works registered before or after `AddKafka`, and shutdown cancels the wait. Wait for the load only there: the host starts hosted services one at a time, so a `StartAsync` that waits, registered first, blocks the Kafka worker that completes the load and the host never starts. `host.StopAsync(token)` cancels the consume loops and drains each cache's live worker, bounded by the token.
 
 ## Producing
 
@@ -119,17 +120,16 @@ Query and handler logic needs no broker; Kafka paths need Testcontainers with on
 
 | Wrong | Right |
 |---|---|
-| `services.AddPragueKafka(...).AddConsumer(...)` | `services.AddKafkaCaches(o => ..., b => b.AddCache<..>())` |
+| `services.AddPragueKafka(...).AddConsumer(...)` | `services.AddPragueCaches(caches => caches.AddKafka(o => ..., b => b.AddCache<..>()))` |
 | `OrderCache.Topic` (static) | `OrderCache.TopicNameTemplate` for the template, `orders.Topic` on the instance for the resolved name |
 | `[DataCacheTopic("a.{version}")]` | `[DataCacheTopic("a.[v:version]")]` + `o.Vars["version"]` |
 | `[v:env]` in `BootstrapServers` or `ClientSettings` | a plain value; placeholders expand in topic templates only |
 | relying on registration order to run after the load | `await registry.LoadingCompletion.WaitAsync(stoppingToken)` first in `ExecuteAsync` |
 | waiting for the load in a hosted service's `StartAsync` | wait in `ExecuteAsync`; `StartAsync` must return |
-| deriving from `KafkaCachesBackgroundService` (obsolete) | a `BackgroundService` that waits in `ExecuteAsync`, as above |
 | expecting the local cache to see `producer.Produce(...)` | `AddOrUpdateAndProduce` / `RemoveAndProduce` |
 | `ticket.State = x; tickets.AddOrUpdateAndProduce(ticket);` on a resident row | `var next = ticket.Clone(); next.State = x; tickets.AddOrUpdateAndProduce(next);` |
 | a shared `group.id` across instances | leave the default, or one id per instance |
-| mutating `MessagePackSerializer.DefaultOptions` | `WithMessagePackResolver(...)` in `AddKafkaCaches`' last argument |
+| mutating `MessagePackSerializer.DefaultOptions` | `WithMessagePackFormatterFactory(...)` in `AddKafka`'s last argument |
 | a consumer producing from its own partial copy of the contract | only the topic's owner produces, from the full contract |
 | adding partitions to a cache topic in use | recreate the topic with the new count and restart consumers |
 | a liveness probe with no `startupProbe` on a default host | a `startupProbe` sized to the load, or `ServicesStartConcurrently = true` |

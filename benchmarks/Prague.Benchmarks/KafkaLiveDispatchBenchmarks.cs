@@ -5,6 +5,7 @@ using BenchmarkDotNet.Attributes;
 using Nanov.Kafka;
 using MessagePack;
 using Prague.Core;
+using Prague.Kafka.Generated;
 using Prague.Kafka;
 using Nanov.HighPerformance.Threading.Workers;
 using Prague.Kafka.SerDe;
@@ -32,7 +33,7 @@ public class KafkaLiveDispatchBenchmarks {
 	private byte[] _valueBytes = null!;
 	private byte[] _keyBytes = null!;
 	private byte[] _producerId = null!;
-	private Prague.Kafka.Internal.Enricher<LiveDispatchEntity> _enricher = null!;
+	private Prague.Kafka.Generated.Enricher<LiveDispatchEntity> _enricher = null!;
 	private AsyncValueSpWorker<Slot, NoOpHandler> _worker = null!;
 
 	// Native copy of the value payload — mirrors librdkafka's buffer for the zero-copy path.

@@ -182,9 +182,9 @@ public class LifecycleTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
-		});
+		}));
 		return services;
 	}
 }

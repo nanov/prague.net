@@ -43,7 +43,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		_totalCount = totalCount;
 	}
 
-
 	internal QueryResults(int capacity, bool shouldPool) {
 		_array = shouldPool ? PragueArrayPool<T>.Pool.Rent(capacity) : new T[capacity];
 		_offset = 0;
@@ -120,9 +119,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 	/// </summary>
 	public bool Truncated => _truncated;
 
-	internal ref T UnsafeGetRef(int index)
-		=> ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_array!), _offset + index);
-
 	public T this[int index] {
 		get => (uint)index >= (uint)_count
 			? throw new ArgumentOutOfRangeException(nameof(index))
@@ -165,7 +161,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		_pool = pool;
 		_disposer = disposer;
 	}
-
 
 	public Enumerator GetEnumerator() {
 		return new Enumerator(this);
@@ -223,7 +218,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		Dispose();
 		return results;
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public QueryResults<T> Slice(int index) {
@@ -448,7 +442,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		return dictionary;
 	}
 
-
 	public static bool operator ==(QueryResults<T> a, QueryResults<T> b) {
 		return a.Equals(b);
 	}
@@ -499,7 +492,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 			return _array![_offset + index];
 		}
 	}
-
 
 	bool ICollection<T>.IsReadOnly => true;
 

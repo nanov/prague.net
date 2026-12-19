@@ -6,7 +6,6 @@ using System.Runtime.CompilerServices;
 using Prague.Core.Collections;
 using Utils;
 
-
 public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinResolver<TLeftKey, TLeftValue>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TComparer : IComparer<TResult> {
@@ -25,7 +24,6 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 
 	public bool AllowsBounded => _allowBounded;
 
-
 	public void UnsafeExecuteIndexedInner<TAccessor, TExecutor>(ref TAccessor accessor, ref TExecutor executor, bool cloneOnAdd, bool isFirst,
 		ref QueryResultsDisposer disposer) where TAccessor : struct, IUnsafeValueAccessor, allows ref struct where TExecutor : struct, IUnsafeCandidatesExecutor =>
 		throw new NotImplementedException();
@@ -40,7 +38,6 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 
 	public static void Clone<TFullResult>(int index, ref TFullResult value) where TFullResult : struct, IJoinResult
 		=> throw new NotImplementedException();
-
 
 	void IJoinResolver.UnsafeSortResults<TFullResult>(ref QueryResults<TFullResult> results, int skip, int take) {
 		ref var res = ref Unsafe.As<QueryResults<TFullResult>, QueryResults<TResult>>(ref results);
@@ -103,7 +100,6 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 
 }
 
-
 public struct ResolveChainCloner<TLeftCloner, TResultChain, TLeftKey, TLeftValue, T1> : ICloner<JoinResult<TLeftValue, T1>>
 	where TLeftCloner : struct, ICloner<TLeftValue>
 	where TResultChain : IResolverChain<TLeftKey, TLeftValue, T1>
@@ -147,7 +143,6 @@ public interface ISortableResolverChain<TLeftKey, TLeftValue>
 	internal void SortResults<TFullResult>(ref ValueDictionary<TLeftKey, TFullResult, DefaultKeyComparer<TLeftKey>> results, int skip, int take)
 		where TFullResult : IJoinResult<TLeftValue>;
 }
-
 
 public interface IResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
@@ -248,7 +243,6 @@ public struct ResolverChain<TLeftKey, TLeftValue, TZeroResolver, TResolver, T1>
 
 }
 
-
 public struct ResolverChain<TLeftKey, TLeftValue, TPrev, TResolver, T1, T2> : IResolverChain<TLeftKey, TLeftValue, T1, T2>,
 	ISortableResolverChain<TLeftKey, TLeftValue, T1, T2>
 	where TLeftKey : IEquatable<TLeftKey>
@@ -284,7 +278,6 @@ public struct ResolverChain<TLeftKey, TLeftValue, TPrev, TResolver, T1, T2> : IR
 	}
 
 }
-
 
 public struct SortComparerWrapper<TFullResult, TLeftValue,TComparer> : IComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue>
@@ -386,8 +379,6 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2);
 }
 
-
-
 public struct BaseResolver<TKey, TValue> : IJoinResolver {
 	public static bool IsSorter { get; } = false;
 	public bool Inner { get; }
@@ -420,21 +411,3 @@ public struct NoResolver<TKey, TValue> : ISortableResolverChain<TKey, TValue>
 	void ISortableResolverChain<TKey, TValue>.SortResults<TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take) { }
 }
 
-/// <summary>
-/// Sorted zero-join resolver chain. Wraps a comparer for sorting non-join query results.
-/// </summary>
-public struct SortedNoResolver<TKey, TValue, TComparer> : ISortableResolverChain<TKey, TValue>
-	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-	where TComparer : IComparer<TValue> {
-	private TComparer _comparer;
-	public int SortLevel => 0;
-	public SortedNoResolver(TComparer comparer) => _comparer = comparer;
-	public void SortResults(ref QueryResults<TValue> results, int skip, int take) {
-		results.Sort(_comparer);
-		if (skip > 0 || take < int.MaxValue)
-			results.SliceLeaveTotalCount(skip, Math.Min(take, results.Count - skip));
-	}
-	void ISortableResolverChain<TKey, TValue>.SortResults<TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
-		=> results.SortAndCrop(new SortComparerWrapper<TFullResult, TValue, TComparer>(_comparer), skip, take);
-}

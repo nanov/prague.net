@@ -84,7 +84,6 @@ internal static class QueryResultMarshal {
 			Unsafe.Add(ref destStart, i) = Unsafe.Add(ref sourceStart, i).Clone();
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 	private static void CloneInPlaceValueType<T, TCloner>(Span<T> source, TCloner cloner) where TCloner : ICloner<T> {
 		var count = (nuint)source.Length;
@@ -162,61 +161,5 @@ internal static class QueryResultMarshal {
 			if (s is not null) cloner.Clone(ref s);// Unsafe.Add(ref destStart, i) = s.Clone();
 		}
 	}
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void DisposeInPlace<T>(Span<T> source) where T : IDisposable {
-		if (typeof(T).IsValueType)
-			DisposeInPlaceValueType(source);
-		else
-			DisposeInPlaceRefType(source);
-	}
 
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private static void DisposeInPlaceValueType<T>(Span<T> source) where T : IDisposable {
-		var count = (nuint)source.Length;
-
-		ref var sourceStart = ref MemoryMarshal.GetReference(source);
-
-		nuint i = 0;
-		var unrolledEnd = count >= 4 ? count - 3 : 0;
-
-		// unroll loop
-		for (; i < unrolledEnd; i += 4) {
-			Unsafe.Add(ref sourceStart, i).Dispose();
-			Unsafe.Add(ref sourceStart, i + 1).Dispose();
-			Unsafe.Add(ref sourceStart, i + 2).Dispose();
-			Unsafe.Add(ref sourceStart, i + 3).Dispose();
-		}
-
-		// fill reminder
-		for (; i < count; i++)
-			Unsafe.Add(ref sourceStart, i).Dispose();
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private static void DisposeInPlaceRefType<T>(Span<T> source) where T : IDisposable {
-		var count = (nuint)source.Length;
-
-		ref var sourceStart = ref MemoryMarshal.GetReference(source);
-
-		nuint i = 0;
-		var unrolledEnd = count >= 4 ? count - 3 : 0;
-
-		// unroll loop
-		for (; i < unrolledEnd; i += 4) {
-			ref var s0 = ref Unsafe.Add(ref sourceStart, i);
-			ref var s1 = ref Unsafe.Add(ref sourceStart, i + 1);
-			ref var s2 = ref Unsafe.Add(ref sourceStart, i + 2);
-			ref var s3 = ref Unsafe.Add(ref sourceStart, i + 3);
-			if (s0 is not null) s0.Dispose();
-			if (s1 is not null) s1.Dispose();
-			if (s2 is not null) s2.Dispose();
-			if (s3 is not null) s3.Dispose();
-		}
-
-		// fill reminder
-		for (; i < count; i++) {
-			ref var s = ref Unsafe.Add(ref sourceStart, i);
-			if (s is not null) s.Dispose();
-		}
-	}
 }

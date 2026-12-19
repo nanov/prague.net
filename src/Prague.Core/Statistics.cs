@@ -53,10 +53,6 @@ public static class DataCacheStatisticsMarshall {
 			entry.TakeSnapshot(timestmap, periodLength);
 	}
 
-	// [MethodImpl(MethodImplOptions.AggressiveInlining)]
-	// public static void TakeSnapshot(IDataCacheRegistry registry,  DateTimeOffset timestmap, TimeSpan periodLength) {
-	// 	TakeSnapshot(registry.Statistics, timestmap, periodLength);
-	// }
 	public static void AddIndex(DataCacheStatistics stats, string name, DataCacheIndexType type,
 		ICountableCacheIndex index) {
 		stats.AddIndex(name, type, index);

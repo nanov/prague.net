@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net9.0;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Title>It's like cache...</Title>
@@ -33,13 +33,13 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.Options" Version="$(MicrosoftRuntimeVersion)"/>
-    <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1"/>
     <PackageReference Include="OpenTelemetry.Api" Version="$(OpenTelemetryVersion)" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Prague.Attributes\Prague.Attributes.csproj"/>
     <ProjectReference Include="..\Prague.Core\Prague.Core.csproj"/>
+    <ProjectReference Include="..\Prague.DependencyInjection\Prague.DependencyInjection.csproj"/>
   </ItemGroup>
 
 </Project>

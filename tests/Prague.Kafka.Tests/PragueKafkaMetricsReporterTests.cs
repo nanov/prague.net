@@ -6,6 +6,7 @@ using Prague.Kafka.Health;
 using Prague.Kafka.OpenTelemetry;
 using Core;
 using Core.Collections;
+using Prague.Kafka.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using global::OpenTelemetry.Metrics;
 

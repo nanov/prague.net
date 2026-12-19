@@ -17,7 +17,7 @@ using Testcontainers.Kafka;
 ///   full-real ingest driver: spins up a real Kafka broker via Testcontainers, produces the
 ///   pre-encoded payloads as plain <c>Message&lt;byte[],byte[]&gt;</c> (no <c>X-Producer-Id</c> header,
 ///   so the Prague consumer ingests them), then wires the real Prague consumer through
-///   <c>AddKafkaCaches</c> and starts the load. Modeled on
+///   <c>AddKafka</c> and starts the load. Modeled on
 ///   <c>DualKafkaClusterFixture</c> + <c>SelfConsumeTests</c> in the Kafka integration tests.
 /// </summary>
 internal sealed class RealIngestPipeline : IAsyncDisposable {
@@ -80,11 +80,11 @@ internal sealed class RealIngestPipeline : IAsyncDisposable {
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton<IConfiguration>(config);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<BaselineProductCache, int, BaselineProduct>(ProductsTopic);
 			b.AddCache<BaselineProductInfoCache, int, BaselineProductInfo>(InfosTopic);
 			b.AddCache<BaselineOfferCache, int, BaselineOffer>(OffersTopic);
-		});
+		}));
 		_sp = services.BuildServiceProvider();
 		await _sp.GetRequiredService<IHostedService>().StartAsync(ct);
 		await _sp.GetRequiredService<KafkaCachesLoader>().StartAsync(ct);

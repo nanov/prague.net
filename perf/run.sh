@@ -11,7 +11,7 @@ while [ $# -gt 0 ]; do
 done
 export PRAGUE_PERF_MACHINE="${MACHINE:?set --machine or PRAGUE_PERF_MACHINE}"
 export PRAGUE_PERF_COMMIT="$(git rev-parse --short HEAD)"
-TFM=net9.0
+TFM=net10.0
 CONFIGS=()
 
 # core-only and core-sort run as separate processes on purpose: BDN's in-process toolchain shares

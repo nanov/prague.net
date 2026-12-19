@@ -91,7 +91,7 @@ public static class HeadersSerDe {
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static byte[] SerializeMessagePack<T>(T value) {
-		return MessagePackSerializer.Serialize(value, PragueMessagePack.Options);
+		return MessagePackSerializer.Serialize(value, PragueMessagePack.OptionsFor<T>());   // integers at v3's full width
 	}
 
 	/// <summary>
@@ -115,8 +115,14 @@ public static class HeadersSerDe {
 	///   (e.g. raw BitConverter bytes whose first byte happens to be a valid fixint).
 	/// </summary>
 	public static bool TryDeserializeMessagePackExact<T>(byte[] bytes, out T? value) {
+		// Empty is no MessagePack value, as the span overload says: the reader returns default with 0 bytes read.
+		if (bytes.Length == 0) {
+			value = default;
+			return false;
+		}
+
 		try {
-			value = MessagePackSerializer.Deserialize<T>(bytes.AsMemory(), options: PragueMessagePack.Options, out var bytesRead);
+			value = SpanMessagePackDeserializer.Deserialize<T>(bytes, out var bytesRead);
 			if (bytesRead == bytes.Length) {
 				return true;
 			}

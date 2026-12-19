@@ -135,9 +135,9 @@ public class NumericHeaderRoundtripTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<EventWithNumericHeadersCache, int, EventWithNumericHeaders>(_topic);
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

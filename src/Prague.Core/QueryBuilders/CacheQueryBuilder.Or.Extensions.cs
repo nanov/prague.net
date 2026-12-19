@@ -93,13 +93,6 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 			br1,
 			br2
 			);
-		// var narrowOnly = new NarrowOnlyQuery<TCache>(outer._discriminator.Cache);
-		// var br1 = new OrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>>(b1);
-		// var br2 = new OrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>>(b2);
-		// ApplyOr<TCache, TExecutor, TKey, TValue, TResolverChain, TResult,
-		// 	OrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>>,
-		// 	OrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>>>(
-		// 	ref outer._leftQuery, narrowOnly, outer._resolverChain, outer._manyCount, in br1, in br2);
 		return source;
 	}
 

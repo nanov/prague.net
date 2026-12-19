@@ -23,7 +23,6 @@ public readonly struct RangeValue<TIndexKey> where TIndexKey : IComparable<TInde
 	public void Deconstruct(out RangeValueType t, out TIndexKey v) => (t, v) = (Type, Value);
 }
 
-
 public interface IJoinResolver {
 	static abstract bool IsSorter { get; }
 	bool Inner { get; }
@@ -76,7 +75,6 @@ public interface IJoinResolver {
 	internal void UnsafeSortResults<TKey, TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
 		where TFullResult: struct, IJoinResult
 		where TKey : notnull, IEquatable<TKey> => throw new InvalidOperationException("Join resolver is not sortable");
-
 
 	/// <summary>
 	/// Whether this resolver supports narrow-only inner execution
@@ -141,17 +139,19 @@ public interface IJoinResolver {
 
 	/// <summary>
 	/// Decided once at build: can this resolver's right be looked up per left? False while a filter callback
-	/// is still a builder lambda over the paired core — that cannot become a point probe — and true once
-	/// <see cref="CompileFusedFilter" /> has turned it into a per-right check. Default: no.
+	/// is still a builder lambda over the paired core, and true once <see cref="CompileFusedFilter" /> has
+	/// turned it into a per-right check: its value predicate, plus its index narrowings for a <c>JoinMany</c>
+	/// and a count join (a <c>JoinOne</c> with index checks stays unfused). Default: no.
 	/// </summary>
 	bool CanFuse => false;
 
 	/// <summary>
 	///   Frozen build only, once per plan: turn a filter callback into the per-right check the fused fill
 	///   can run (<see cref="FusedJoinFilterProbe" />), which is what makes <see cref="CanFuse" /> true for a
-	///   filtered <c>JoinOne</c>. The four <c>JoinOne</c> families implement it; everything else, a
-	///   <c>JoinMany</c> included, keeps its paired read and does nothing here. Never called on an
-	///   execution path, so the callback still runs exactly once per execution.
+	///   filtered join. The four <c>JoinOne</c> families, the three fused <c>JoinMany</c> families and the
+	///   count join implement it; everything else keeps its paired read and does nothing here. Never called
+	///   on an execution path: a fused join's callback runs once, at build, and a join it cannot compile
+	///   still runs it once per execution.
 	/// </summary>
 	internal void CompileFusedFilter() { }
 
@@ -219,8 +219,6 @@ public interface IJoinResolver {
 }
 public interface IJoinResolver<TLeftKey, TLeftValue> : IJoinResolver
 	where TLeftKey : notnull, IEquatable<TLeftKey> {
-
-
 
 }
 
@@ -315,7 +313,6 @@ public interface IUnsafeValueAccessor<TLeftKey> : IUnsafeValueAccessor
 	ref TRightValue GetValueRefOrAddDefault<TRightValue>(TLeftKey key, out bool exists);
 }
 
-
 internal static class JoinedKeyPair {
 	public static JoinedKeyPair<TJoinedKey, TKey> Create<TJoinedKey, TKey>(TJoinedKey joinedKey, TKey key)
 		where TJoinedKey : notnull where TKey : notnull =>
@@ -351,18 +348,6 @@ internal struct JoinedKeyPair<TJoinedKey, TKey> : IEquatable<JoinedKeyPair<TJoin
 	public static IntoTrait Into = new();
 
 	public static IntoTrait IntoKeyed(TJoinedKey key) => new(key);
-
-	public static IntoJoinKeyTrait IntoJoinKey = new ();
-
-	public struct IntoJoinKeyTrait : IInto<JoinedKeyPair<TJoinedKey, TKey>, TJoinedKey> {
-
-		public IntoJoinKeyTrait() {
-		}
-
-		public TJoinedKey Into(JoinedKeyPair<TJoinedKey, TKey> i) => i.JoinedKey;
-
-		public JoinedKeyPair<TJoinedKey, TKey> From(TJoinedKey into) => throw new InvalidOperationException();
-	}
 
 	public struct IntoTrait : IInto<TKey, JoinedKeyPair<TJoinedKey, TKey>> {
 		private readonly TJoinedKey _key = default!;

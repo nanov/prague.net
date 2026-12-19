@@ -1,25 +1,67 @@
 ---
 title: Inspect over HTTP
-description: Mount Prague.Api to read consumer statistics and query any cache from a browser or curl, know the query-string syntax, and keep the endpoints off the public surface.
+description: Mount Prague.Api to read feed and cache statistics and query any cache from a browser or curl, know the query-string syntax, and keep the endpoints off the public surface.
 ---
 
 # Inspect over HTTP
 
 **Goal:** look inside a running service's caches without attaching a debugger: sizes, load times, and ad-hoc queries by index.
 
-**Prerequisite:** the `Prague.Api` package and an ASP.NET Core host with `AddKafkaCaches`. The code is in [`InspectOverHttp.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/InspectOverHttp.cs); the mounting blocks are compiled-only, the requests run against the real endpoints in-process over a hand-built registry.
+**Prerequisite:** the `Prague.Api` package and an ASP.NET Core host that registers its caches with `AddPragueCaches`. Kafka is optional: `Prague.Api` depends on `Prague.Core` and `Prague.DependencyInjection` only. The code is in [`InspectOverHttp.cs`](https://github.com/nanov/prague.net/blob/main/samples/Prague.Samples/HowTo/InspectOverHttp.cs); the mounting blocks are compiled-only, the requests run in-process against the real endpoints, over caches registered with `AddPragueCaches` and filled by hand.
 
 ## 1. Mount
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/InspectOverHttp.cs#inspect-mount)]
 
-`MapPragueEndpoints` resolves `IDataCacheRegistry`, `KafkaCachesStatistics` and `IOptions<KafkaCachesGlobalOptions>`; `AddKafkaCaches` registers all three. For `Prague.Api.UI`, add `builder.AddPragueUI()` and `app.MapPragueUI()` next to it.
+`MapPragueEndpoints` resolves `IDataCacheRegistry` and `PragueFeedsStatistics`, both registered by `AddPragueCaches`. It leaves statistics settings alone (`PragueCachesOptions.CollectStatistics` is on by default) and maps once per service provider: a second call is a no-op. For `Prague.Api.UI`, add `builder.AddPragueUI()` and `app.MapPragueUI()` next to it.
 
 ## 2. Statistics
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/InspectOverHttp.cs#inspect-statistics)]
 
-The JSON is `Consumers` → one entry per `AddKafkaCaches` section → `Caches` → per-cache size, load time, messages received and per-index sizes. Property names are PascalCase (the serializer is source-generated without a naming policy).
+The body lists the feeds that fill the caches. `AddKafka` registers one feed per configuration section, that is, per consumer. Property names are camelCase:
+
+```json
+{
+  "feeds": [
+    {
+      "name": "kafkaCaches",
+      "kind": "kafka",
+      "initialLoadTime": "00:00:02.4170000",
+      "caches": [
+        {
+          "source": "orders.prod",
+          "size": 120000,
+          "liveSize": 120412,
+          "indexes": {
+            "CustomerIdIndex": {
+              "liveKeysSize": 8010,
+              "liveCapacitySlots": 262144,
+              "liveValuesSize": 120412,
+              "type": 0,
+              "keysSize": 8000,
+              "valuesSize": 120000,
+              "capacitySlots": 262144
+            }
+          },
+          "collectedAt": "2026-12-17T10:15:00+00:00",
+          "periodLength": "00:01:00"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name`, `kind` | The feed: for Kafka, the configuration section name and `kafka`. |
+| `initialLoadTime` | Time to the end of the feed's initial load; zero while it is loading. |
+| `source` | Where the feed reads the cache from: for Kafka, the resolved topic. |
+| `size`, `collectedAt`, index `keysSize` / `valuesSize` / `capacitySlots` | A snapshot. The Kafka feed takes it on each librdkafka statistics callback, every `StatisticsIntervalSeconds` while `KafkaStatisticsEnabled` is on; with it off they keep their initial values. |
+| `liveSize`, index `liveKeysSize` / `liveValuesSize` / `liveCapacitySlots` | Read when the request is served. |
+
+Indexes are keyed by the generated index field name; `type` is the numeric `DataCacheIndexType` (`0` Many, `1` Unique, `2` Range). A host with no feed, such as caches filled only by your own code, gets `{ "feeds": [] }`; the per-cache routes below work either way. Broker state, message counts and consumer lag are not in this body: read them from `KafkaCachesStatistics`, the [OpenTelemetry metrics](../advanced/kafka-integration.md#opentelemetry-metrics) or the [health checks](health-and-metrics.md). To read the same feed list in your own code, inject `PragueFeedsStatistics` and call `Collect()`.
 
 ## 3. Query a cache
 

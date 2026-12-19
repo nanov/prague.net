@@ -1,6 +1,6 @@
 ---
 title: Kafka Integration
-description: Wire Prague caches to compacted Kafka topics - topic settings, AddKafkaCaches, filters, after-handlers, producer, health checks and OpenTelemetry.
+description: Wire Prague caches to compacted Kafka topics - topic settings, AddPragueCaches and AddKafka, filters, after-handlers, producer, health checks and OpenTelemetry.
 ---
 
 # Kafka Integration
@@ -55,14 +55,18 @@ The compaction settings keep an initial load short: the fewer superseded values 
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#wiring-up)]
 
+`AddPragueCaches` comes from `Prague.DependencyInjection` and registers the cache registry; `AddKafka` from `Prague.Kafka` plugs into its builder. Both extension methods are in namespace `Microsoft.Extensions.DependencyInjection`. Caches that no topic feeds can sit on the same builder (`caches.AddCache<ViewCache>().AddKafka(...)`); see [Host with DI](../how-to/host-with-di.md#4-caches-without-a-topic).
+
 Per-cluster options live in `KafkaCachesOptions` (namespace `Prague.Kafka.Options`):
 
 | Property | Meaning |
 | --- | --- |
-| `BootstrapServers` | Required. Comma-separated broker list. |
-| `ClientSettings` | Forwarded to librdkafka (`group.id`, `auto.offset.reset`, SASL settings, etc.). |
+| `BootstrapServers` | Comma-separated broker list. A `bootstrap.servers` (or `metadata.broker.list`) entry in `ClientSettings` overrides it. The property is `required` in an object initializer; bound from configuration, it can be left out when `ClientSettings` names the brokers. |
+| `ClientSettings` | Forwarded to librdkafka (`group.id`, `client.id`, SASL settings, etc.). |
 | `Vars` | String-string map; values are substituted into topic names as `[v:key]`. |
 | `OAuthBearerTokenRefreshHandler` | Optional. SASL/OAUTHBEARER token refresh callback, attached to the cluster's consumer and producer. |
+
+The cache consumer needs to read every topic from the start under its own control, so it sets these over `ClientSettings`: `auto.offset.reset=earliest`, `enable.auto.commit=false`, `enable.auto.offset.store=false`, `enable.partition.eof=true`, `partition.assignment.strategy=cooperative-sticky`, `allow.auto.create.topics=false`, `fetch.wait.max.ms=250` and the statistics interval. `group.id` defaults to a per-process id when `ClientSettings` sets none.
 
 Brokers that authenticate clients with SASL/OAUTHBEARER need a token refresh callback, which `ClientSettings` cannot carry. librdkafka invokes the handler whenever it needs a token, passing the client and the `sasl.oauthbearer.config` value. The handler must call `OAuthBearerSetToken` or `OAuthBearerSetTokenFailure` on the client.
 
@@ -72,17 +76,21 @@ If your identity provider speaks OIDC client credentials, librdkafka can fetch a
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#oauthbearer)]
 
-Multiple clusters are supported by calling `AddKafkaCaches` more than once with different `configsSectionName` arguments (the default section is `"kafkaCaches"`); each cluster has its own consumer + producer + handler set.
+Multiple clusters are supported by calling `AddKafka` more than once with different `configsSectionName` arguments (the default section is `"kafkaCaches"`); each cluster has its own consumer + producer + handler set.
 
 Global, library-wide options live in `KafkaCachesGlobalOptions`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#global-options)]
+
+`KafkaStatisticsEnabled` turns librdkafka's statistics on or off: broker state, lag and throughput, emitted every `StatisticsIntervalSeconds`. The same callback refreshes the cache-size snapshots that `GET /prague` and the metrics report. The per-cache operation counters are a separate switch, `PragueCachesOptions.CollectStatistics`, set through the second argument of `AddPragueCaches`.
 
 ## Cache registration
 
 `AddCache<TCacheEntity, TKey, TValue>` registers the cache with the consumer. The topic can come from the entity's attribute, from a literal, or from a resolver that runs against the container; `AddInternalCache<...>` registers a cache that participates in the DI registry but is **not** consumed from Kafka — useful for caches you populate manually (test fixtures, computed views):
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#cache-registration)]
+
+The source generator also emits four shorthands per cache on the same builder: `AddOrderCache()`, `AddOrderCache(string topicName)`, `AddOrderCache(Func<IServiceProvider, string>)` and `AddInternalOrderCache()`. Each forwards to the long form with the cache's own type arguments.
 
 The default topic template comes from `[DataCacheTopic]`, or is `Cache.<ClassName>` when the entity has no attribute. Two placeholder forms are resolved in every topic name — the attribute's, a literal's and a resolver's alike: `[v:name]` reads `KafkaCachesOptions.Vars["name"]`, `[e:NAME]` reads the environment variable `NAME`. An unknown name is left in place verbatim. The generated cache exposes the raw template as a constant:
 
@@ -100,7 +108,7 @@ The default topic template comes from `[DataCacheTopic]`, or is `Cache.<ClassNam
 
 - **Tombstones** (null-value delete messages) **skip the key and value filters entirely and still delete** the key — neither predicate is evaluated for a message that carries no value. A delete is the log's statement that the key is gone, and an ingress predicate cannot meaningfully judge it. Two header-side rules are the deliberate exceptions: a filter that saw its header and **explicitly rejected** the value still drops the tombstone (that is how a consumer selects a sub-stream of a shared topic), and so does the producer self-filter. A header that is merely **missing** does not — see `WithHeaderExistsFilter` above.
 - All filter methods (header, key, value) compose with **AND**; multiple `WithValueFilter` calls must all pass, and multiple `WithHeaderExistsFilter` calls all require their header (up to 64 distinct names).
-- **Every predicate runs on one thread.** All filters for every cache in the same `AddKafkaCaches` section are evaluated synchronously on the single long-running consume thread. A predicate that blocks or does I/O stalls the initial load *and* the live tail of every other cache in that section.
+- **Every predicate runs on one thread.** All filters for every cache in the same `AddKafka` section are evaluated synchronously on the single long-running consume thread. A predicate that blocks or does I/O stalls the initial load *and* the live tail of every other cache in that section.
 - **A filter is not an authorization boundary.** It is a retention / load-shedding device: cached entries reflect the state that was in force when they were ingested. Dynamic visibility policy belongs in a reader over `Query()`, where narrowing and widening both take effect immediately.
 
 - **Initial load**: rejected messages are silently dropped — except a tombstone, which still removes the key.
@@ -153,7 +161,7 @@ The supported way to re-admit them is a **process restart**, and it works out of
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#after-handler-registration)]
 
-`OrderProjector` is the handler shown in [Conditional Updates](../core-concepts/conditional-updates.md), which also explains the `UpdateType` enum. After-handlers run only in the live phase. Multiple handlers per cache run sequentially; exceptions in one don't skip the others.
+`OrderProjector` is the handler shown in [Conditional Updates](../core-concepts/conditional-updates.md), which also explains the `UpdateType` enum. `ICacheAfterHandler<,>` and `UpdateType` are in namespace `Prague.Core`, although they ship in the `Prague.Kafka` assembly. After-handlers run only in the live phase. Multiple handlers per cache run sequentially; exceptions in one don't skip the others.
 
 ## Enrichment
 
@@ -161,7 +169,7 @@ Two property attributes fill fields from the message rather than its payload: `[
 
 ## Awaiting initial load
 
-`AddKafkaCaches` registers a hosted service whose `StartAsync` returns only once every cache has reached its initial-load EOF, so a generic host does not finish starting (and an ASP.NET Core host does not start serving) before the caches are loaded. A load that stalls fails startup with a `TimeoutException` naming the caches still waiting, when the host's startup token fires.
+`AddKafka` registers a hosted service whose `StartAsync` returns only once every cache has reached its initial-load EOF, so a generic host does not finish starting (and an ASP.NET Core host does not start serving) before the caches are loaded. A load that stalls fails startup with a `TimeoutException` naming the caches still waiting, when the host's startup token fires.
 
 To wait for the load somewhere else — a host that starts its hosted services concurrently, or a test that builds the provider itself — await it explicitly. This is wiring for a running cluster, compiled but not executed by the samples:
 
@@ -182,7 +190,7 @@ To wait for the load somewhere else — a host that starts its hosted services c
 | | `BrokersDown` | fewer than `MinBrokersUp` brokers `UP` per librdkafka statistics |
 | | `PartitionsLost` | last rebalance lost partitions and nothing was re-assigned |
 
-`HealthCheckResult.Data` carries `<consumer>.failures` and `<consumer>.caches` so the output names the culprit. The healthy path allocates nothing. Disable the broker predicate (`MinBrokersUp = 0`) if you run with `StatisticsEnabled = false`. The default `MapHealthChecks` returns 200 for `Degraded`; map it to 503 for a Kubernetes readiness probe (wiring example, needs a `WebApplication`):
+`HealthCheckResult.Data` carries `<consumer>.failures` and `<consumer>.caches` so the output names the culprit. The healthy path allocates nothing. Disable the broker predicate (`MinBrokersUp = 0`) if you run with `KafkaStatisticsEnabled = false`. The default `MapHealthChecks` returns 200 for `Degraded`; map it to 503 for a Kubernetes readiness probe (wiring example, needs a `WebApplication`):
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#health-endpoints)]
 
@@ -209,13 +217,13 @@ The `health` gauges share their predicates with the health checks (`1` = healthy
 
 ## Producer
 
-`AddKafkaCaches` also registers a `KafkaCacheProducer` (namespace `Prague.Kafka.IO`) per configuration section, as a **keyed** singleton under the section name (`"kafkaCaches"` by default) — there is no unkeyed registration, so inject it with `[FromKeyedServices]`:
+`AddKafka` also registers a `KafkaCacheProducer` (namespace `Prague.Kafka.IO`) per configuration section, as a **keyed** singleton under the section name (`"kafkaCaches"` by default) — there is no unkeyed registration, so inject it with `[FromKeyedServices]`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#producer-service)]
 
 `Produce` takes any `[DataCache]` type (it needs the generated `IEnrichable<T>`); the topic does not have to be one this process consumes. A section with no cache at all is a producer-only registration: its consumer subscribes to nothing and its initial load completes at once.
 
-The producer is fire-and-forget. `Produce` and `Delete` return once the message is queued in librdkafka: there is no delivery report and no awaitable result, and a broker-side failure is only logged. It is built from the section's `ClientSettings` (the same dictionary the consumer uses) with gzip compression and topic auto-creation off; acks, idempotence and retries are librdkafka's defaults (`acks=all`, idempotence off) unless `ClientSettings` sets them. Only a full local queue (`Local_QueueFull`) is retried, up to five times with a short backoff, before it throws. `Dispose` flushes; after it, `Produce` and `Delete` do nothing.
+The producer is fire-and-forget. `Produce` and `Delete` return once the message is queued in librdkafka: there is no delivery report and no awaitable result, and a broker-side failure is only logged. It is built from the section's `ClientSettings` (the same dictionary the consumer uses) with topic auto-creation off and gzip compression unless `ClientSettings` sets `compression.type` (or its alias `compression.codec`); acks, idempotence and retries are librdkafka's defaults (`acks=all`, idempotence off) unless `ClientSettings` sets them. Only a full local queue (`Local_QueueFull`) is retried, up to five times with a short backoff, before it throws. `Dispose` flushes; after it, `Produce` and `Delete` do nothing.
 
 When a cache is registered with `AddCache` (not `AddInternalCache`), the generated `CacheMarshall.Produce(cache, key, value)` / `CacheMarshall.Delete(cache, key)` and the two extension methods below use that cache's producer and resolved topic, so no topic string is needed:
 
@@ -235,11 +243,15 @@ On a multi-partition topic each of these methods writes a resident key to the pa
 
 ## MessagePack isolation
 
-Prague routes every SerDe call through `PragueMessagePack.Options`, an internally-owned `MessagePackSerializerOptions`. Host mutations of `MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. To extend the resolver chain (custom formatters for your entity types), use the global options builder — the third `AddKafkaCaches` argument:
+Prague routes every SerDe call through `PragueMessagePack.Options`, an internally-owned `MessagePackSerializerOptions`. Host mutations of `MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Prague builds on MessagePack 4 (`4.0.0-preview.1`), where formatters come from a chain of `MessagePackFormatterFactory` instances rather than resolvers. To add formatters for your entity types, pass the `serialization` argument, the last parameter of every `AddKafka` overload:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#messagepack-resolver)]
 
-The lambda's input is the default Prague composite (`PragueStringInterningFormatter` + `PragueDateTimeResolver` + `TypelessContractlessStandardResolver`); return whatever composite you want active for SerDe. Put your own resolvers before `defaultResolver` so they win.
+The lambda receives Prague's default chain (the string-interning factory, the `DateTime` factory, then MessagePack's contractless chain) and returns the factory to use. Put yours first in `MessagePackFormatterFactory.Combine` so it wins. Calling `WithMessagePackFormatterFactory` twice on one builder keeps the last delegate. The options are process-wide and set while `AddKafka` runs, so pass `serialization` to one `AddKafka` call per process: once custom options are set, a second call that passes it throws `InvalidOperationException`.
+
+The default chain is contractless and has no typeless tier. An `interface`, `abstract` or `object`-typed member is serialized only when its declared type lists its implementations with `[UnionTag<T>(n)]`; Prague no longer embeds .NET type names in the payload, as the typeless resolver of earlier releases did.
+
+Integer keys and integer `[DataCacheHeader]` values are written at full width (`int` 7 is `d2 00 00 00 07`), as MessagePack 3 wrote them. Kafka compacts and partitions by key bytes, so this keeps an upgraded producer writing the same bytes for the same key. Your formatter factories do not apply to integer keys. Integer members inside an object are written in the compact form, as before.
 
 ### String interning
 
@@ -249,7 +261,7 @@ High-cardinality values such as ids or free text gain nothing from the pool and 
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#string-intern-opt-out)]
 
-The opt-out applies under Prague's default resolver composite, and under a `WithMessagePackResolver` chain that puts your resolvers before `defaultResolver`. It does not apply when MessagePack's source-generated resolver (`GeneratedMessagePackResolver`) comes first: that generator cannot see the attribute Prague generates, so a `[MessagePackObject]` property it serves stays interned. To keep the opt-out in such a chain, set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type: MessagePack then generates no formatter for it, and the type falls through to Prague's composite. The attribute on a non-partial property is a compile error (CACHE053), whatever its value; so is the attribute on a non-string property (CACHE054).
+The opt-out does not reach a `[MessagePackObject]` type that MessagePack's source generator handles. That generator cannot see the attribute Prague generates, and its formatter is consulted first, so the property would stay interned; the build reports CACHE055 instead. Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type to keep the opt-out. Contractless types are unaffected. The attribute on a non-partial property is a compile error (CACHE053), whatever its value; so is the attribute on a non-string property (CACHE054).
 
 ## Testing
 
@@ -260,7 +272,7 @@ There is no in-memory broker substitute (the former `Prague.Kafka.TestAdaptor` w
 
 ## HTTP inspection
 
-`Prague.Api` adds `app.MapPragueEndpoints()`: `GET /prague` (consumer and cache statistics), `GET /prague/{CacheName}` (accepts the generated query-string API, e.g. `?customerId=42&total>100`) and `GET /prague/{CacheName}/{id}`. `Prague.Api.UI` adds `builder.AddPragueUI()` + `app.MapPragueUI()`, a MudBlazor front end over the same registry.
+`Prague.Api` adds `app.MapPragueEndpoints()`: `GET /prague` (feed and cache statistics, see [Inspect over HTTP](../how-to/inspect-over-http.md#2-statistics)), `GET /prague/{CacheName}` (accepts the generated query-string API, e.g. `?customerId=42&total>100`) and `GET /prague/{CacheName}/{id}`. `Prague.Api.UI` adds `builder.AddPragueUI()` + `app.MapPragueUI()`, a MudBlazor front end over the same registry.
 
 ## Next
 
