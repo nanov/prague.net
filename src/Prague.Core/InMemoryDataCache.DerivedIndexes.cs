@@ -8,6 +8,8 @@ using System.ComponentModel;
 /// </summary>
 public sealed partial class InMemoryDataCache<TKey, TValue> {
 	private Dictionary<(string Member, DerivedIndexUse Use), object>? _derivedIndexes;
+	private List<(string Member, object Window, ICountableCacheIndex Index)>? _derivedWindows;
+	private List<(string Member, object Value, CacheKeySetIndex<TKey, TValue> Index)>? _derivedNotEqual;
 
 	/// <summary>
 	///   Adds the index <paramref name="create" /> makes for <paramref name="member" />, unless the cache already has
@@ -35,6 +37,74 @@ public sealed partial class InMemoryDataCache<TKey, TValue> {
 		=> _derivedIndexes is not null && _derivedIndexes.TryGetValue((member, use), out var index)
 			? (TIndex)index
 			: throw MissingDerivedIndex(member, use, cacheName);
+
+	/// <summary>
+	///   Adds a range index over <paramref name="member" /> that holds only the rows inside the constant window, unless
+	///   the cache already has one for that window. <paramref name="hasValue" /> is null for a non-nullable member.
+	/// </summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public void TryAddDerivedWindow<TIndexKey>(string member, RangeValueType lowerType, TIndexKey lower, RangeValueType upperType,
+		TIndexKey upper, Func<TKey, TValue, TIndexKey> indexer, Func<TKey, TValue, bool>? hasValue)
+		where TIndexKey : IComparable<TIndexKey> {
+		var window = new RangeWindow<TIndexKey>(lowerType, lower, upperType, upper);
+		var windows = _derivedWindows ??= new();
+		foreach (var entry in windows)
+			if (entry.Member == member && entry.Window.Equals(window))
+				return;
+		Func<TKey, TValue, bool> inWindow = hasValue is null
+			? (key, value) => window.Contains(indexer(key, value))
+			: (key, value) => hasValue(key, value) && window.Contains(indexer(key, value));
+		windows.Add((member, window, OptionalRangeIndex(indexer, inWindow)));
+	}
+
+	/// <summary>
+	///   The index a range with fixed bounds over <paramref name="member" /> runs on, decided when the query is built: the
+	///   window index for exactly those bounds if one was derived, else the member's range index (which throws if
+	///   missing).
+	/// </summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public CacheRangeIndex<TKey, TValue, TIndexKey>? FindDerivedWindow<TIndexKey, TQueryBuilder>(string member,
+		Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder)
+		where TIndexKey : IComparable<TIndexKey>
+		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey> {
+		if (_derivedWindows is null)
+			return null;
+		rangeBuilder(new()).Deconstruct(out var g, out var l);
+		var window = new RangeWindow<TIndexKey>(g.Type, g.Value, l.Type, l.Value);
+		foreach (var entry in _derivedWindows)
+			if (entry.Member == member && entry.Window.Equals(window))
+				return (CacheRangeIndex<TKey, TValue, TIndexKey>)entry.Index;
+		return null;
+	}
+
+	/// <summary>
+	///   Adds the key set of the rows whose <paramref name="member" /> is not <paramref name="value" /> (null rows
+	///   included), unless the cache already has it. <paramref name="hasValue" /> is null for a non-nullable member.
+	/// </summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public void TryAddDerivedNotEqual<TIndexKey>(string member, TIndexKey value, Func<TKey, TValue, TIndexKey> indexer,
+		Func<TKey, TValue, bool>? hasValue) {
+		var sets = _derivedNotEqual ??= new();
+		foreach (var entry in sets)
+			if (entry.Member == member && entry.Value is TIndexKey known && EqualityComparer<TIndexKey>.Default.Equals(known, value))
+				return;
+		Func<TKey, TValue, bool> differs = hasValue is null
+			? (key, row) => !EqualityComparer<TIndexKey>.Default.Equals(indexer(key, row), value)
+			: (key, row) => !hasValue(key, row) || !EqualityComparer<TIndexKey>.Default.Equals(indexer(key, row), value);
+		sets.Add((member, value!, AddKeySetIndex(differs)));
+	}
+
+	/// <summary>The key set for <c>WithoutX(value)</c>; throws when no query compiled into the executable used that constant.</summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public CacheKeySetIndex<TKey, TValue> GetDerivedNotEqual<TIndexKey>(string member, TIndexKey value, string cacheName) {
+		if (_derivedNotEqual is not null)
+			foreach (var entry in _derivedNotEqual)
+				if (entry.Member == member && entry.Value is TIndexKey known && EqualityComparer<TIndexKey>.Default.Equals(known, value))
+					return entry.Index;
+		throw new InvalidOperationException($"{cacheName} has no index for Without{member}({value}). Its indexes are generated in the "
+			+ $"executable from the Without{member} calls it sees at compile time, each with a constant argument: pass a constant, "
+			+ "from a project the executable references.");
+	}
 
 	/// <summary>
 	///   A many index over a nullable member: rows whose member is null are not in it. Its probes go through the
@@ -74,20 +144,22 @@ public sealed partial class InMemoryDataCache<TKey, TValue> {
 
 	/// <summary>
 	///   Lists the derived indexes in <paramref name="statistics" />, named as the explicit index would be
-	///   (<c>StatusIndex</c>, <c>StartsRangeIndex</c>). Key sets are left out, as explicit ones are.
+	///   (<c>StatusIndex</c>, <c>StartsRangeIndex</c>), a window as a value index would be (<c>StockGreaterThan0Index</c>).
+	///   Key sets are left out, as explicit ones are.
 	/// </summary>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public void AddDerivedIndexStatistics(DataCacheStatistics statistics) {
-		if (_derivedIndexes is null)
-			return;
-		foreach (var ((member, use), index) in _derivedIndexes) {
+		foreach (var ((member, use), index) in _derivedIndexes ?? new()) {
 			if (index is not ICountableCacheIndex countable || index is CacheKeySetIndex<TKey, TValue>)
 				continue;
-			if (use == DerivedIndexUse.Range)
+			if (use is DerivedIndexUse.Range)
 				statistics.AddIndex(member + "RangeIndex", DataCacheIndexType.Range, countable);
 			else
 				statistics.AddIndex(member + "Index", index is IUniqueCacheIndex ? DataCacheIndexType.Unique : DataCacheIndexType.Many, countable);
 		}
+		if (_derivedWindows is not null)
+			foreach (var (member, window, index) in _derivedWindows)
+				statistics.AddIndex(member + window + "Index", DataCacheIndexType.Range, index);
 	}
 
 	private void AddMaintained(ICacheIndex<TKey, TValue> index) {
@@ -159,4 +231,52 @@ internal sealed class OptionalMemberIndex<TKey, TValue> : ICacheIndex<TKey, TVal
 		else if (had)
 			_inner.Remove(key, keyHash, originalValue, timestampMs);
 	}
+}
+
+/// <summary>The constant bounds of a derived window; an open bound's value is ignored.</summary>
+internal readonly struct RangeWindow<TIndexKey> : IEquatable<RangeWindow<TIndexKey>> where TIndexKey : IComparable<TIndexKey> {
+	private readonly RangeValueType _lowerType;
+	private readonly TIndexKey _lower;
+	private readonly RangeValueType _upperType;
+	private readonly TIndexKey _upper;
+
+	internal RangeWindow(RangeValueType lowerType, TIndexKey lower, RangeValueType upperType, TIndexKey upper) {
+		_lowerType = lowerType;
+		_lower = lowerType == RangeValueType.None ? default! : lower;
+		_upperType = upperType;
+		_upper = upperType == RangeValueType.None ? default! : upper;
+	}
+
+	internal bool Contains(TIndexKey value) {
+		if (_lowerType != RangeValueType.None) {
+			var c = value.CompareTo(_lower);
+			if (c < 0 || (c == 0 && _lowerType == RangeValueType.Than))
+				return false;
+		}
+		if (_upperType != RangeValueType.None) {
+			var c = value.CompareTo(_upper);
+			if (c > 0 || (c == 0 && _upperType == RangeValueType.Than))
+				return false;
+		}
+		return true;
+	}
+
+	public bool Equals(RangeWindow<TIndexKey> other)
+		=> _lowerType == other._lowerType && _upperType == other._upperType
+			&& EqualityComparer<TIndexKey>.Default.Equals(_lower, other._lower)
+			&& EqualityComparer<TIndexKey>.Default.Equals(_upper, other._upper);
+
+	public override bool Equals(object? obj) => obj is RangeWindow<TIndexKey> other && Equals(other);
+
+	public override int GetHashCode() => HashCode.Combine(_lowerType, _lower, _upperType, _upper);
+
+	/// <summary>The name a value index would get: <c>GreaterThan0</c>, <c>GreaterThanOrEqual10LessThan20</c>.</summary>
+	public override string ToString() => Bound(_lowerType, "GreaterThan", _lower) + Bound(_upperType, "LessThan", _upper);
+
+	private static string Bound(RangeValueType type, string name, TIndexKey value)
+		=> type switch {
+			RangeValueType.Than => name + value,
+			RangeValueType.ThanOrEqual => name + "OrEqual" + value,
+			_ => ""
+		};
 }

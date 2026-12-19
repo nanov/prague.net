@@ -35,6 +35,9 @@ public partial class Show {
 
 	public string? Promoter { get; set; }
 
+	/// <summary>Seats left. Only ever compared to constants: it gets window indexes, never a range index.</summary>
+	public int Remaining { get; set; }
+
 	/// <summary>A collection member: <c>WithTags(tag)</c> matches the shows holding that tag.</summary>
 	public List<string> Tags { get; set; } = new();
 

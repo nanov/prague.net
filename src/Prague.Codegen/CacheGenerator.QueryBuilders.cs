@@ -44,7 +44,9 @@ public partial class CacheGenerator {
 		bool collectionOverloads,
 		string? extensionClassName = null,
 		bool unwrapNullable = false,
-		string? preparedExtensionClassName = null)
+		string? preparedExtensionClassName = null,
+		bool derivedWindows = false,
+		List<(IPropertySymbol Property, string IndexName)>? notEqualProperties = null)
 	{
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, TExecutor, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
 		var builderReturn = builderType;
@@ -136,7 +138,9 @@ public partial class CacheGenerator {
 				sb.AppendLine($"        {filterConstraints}");
 				sb.AppendLine($"        where TQueryBuilder : struct, IRangeQueryBuilder<{propertyType}>");
 				sb.AppendLine("        {");
-				sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{indexName}, rangeBuilder);");
+				// A derived range with fixed bounds runs on the window index for exactly those bounds, if one was derived.
+				var fixedIndex = derivedWindows ? $"{indexName}For(rangeBuilder)" : indexName;
+				sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{fixedIndex}, rangeBuilder);");
 				sb.AppendLine("        }");
 
 				sb.AppendLine();
@@ -188,6 +192,19 @@ public partial class CacheGenerator {
 			sb.AppendLine($"        {filterConstraints}");
 			sb.AppendLine("        {");
 			sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{hvnIndex.IndexName});");
+			sb.AppendLine("        }");
+		}
+
+		// Derived not-equal key sets: Without{X}(constant)
+		foreach (var notEqual in notEqualProperties ?? new()) {
+			var valueType = UnwrapNullable(notEqual.Property.Type).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			sb.AppendLine();
+			sb.AppendLine($"        /// <summary>Filters to the items whose {notEqual.Property.Name} is not <paramref name=\"value\" /> (null included); pass a constant.</summary>");
+			sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
+			sb.AppendLine($"        public static {builderReturn} Without{notEqual.Property.Name}<{genericParams}>({builderParam}, {valueType} value)");
+			sb.AppendLine($"        {filterConstraints}");
+			sb.AppendLine("        {");
+			sb.AppendLine($"            return Unsafe.AsRef(in builder).UseIndex({getDisc}.Cache.{notEqual.IndexName}(value));");
 			sb.AppendLine("        }");
 		}
 
@@ -824,7 +841,7 @@ public partial class CacheGenerator {
 		GeneratePreparedBuilderExtensions(sb, cacheClassName, indexedProperties, foreignKeyIndexes,
 			hasValueIndexProperties, hasNotValueIndexProperties, valueIndexProperties, noValueIndexProperties,
 			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed, hasGlobalKeyIndex, keyTypeName, documentTypeName, collectionOverloads,
-			preparedExtensionClassName, unwrapNullable);
+			preparedExtensionClassName, unwrapNullable, derivedWindows, notEqualProperties);
 	}
 
 	/// <summary>
@@ -863,7 +880,9 @@ public partial class CacheGenerator {
 		string documentTypeName,
 		bool collectionOverloads,
 		string? extensionClassName = null,
-		bool unwrapNullable = false)
+		bool unwrapNullable = false,
+		bool derivedWindows = false,
+		List<(IPropertySymbol Property, string IndexName)>? notEqualProperties = null)
 	{
 		var recorder = $"PreparedNarrowers<{keyTypeName}, {documentTypeName}, TArgs, TChain>";
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, {recorder}, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
@@ -945,7 +964,7 @@ public partial class CacheGenerator {
 				EmitForward($"{methodName}: range bounds fixed at build time, e.g. <c>rb =&gt; rb.Gte(10).Lt(20)</c>.",
 					ReturnType($"RangeNarrower<{keyTypeName}, {documentTypeName}, {propertyType}, TQueryBuilder, TArgs>"), methodName, ", TQueryBuilder",
 					$", System.Func<RangeQueryBuilder<{propertyType}>, TQueryBuilder> rangeBuilder", rangeConstraint,
-					$"{getDisc}.Cache.{indexName}, rangeBuilder");
+					$"{getDisc}.Cache.{(derivedWindows ? indexName + "For(rangeBuilder)" : indexName)}, rangeBuilder");
 				EmitForward($"{methodName}: range bounds taken from the execution arguments, <c>(rb, args) =&gt; rb.Gte(args.Min)</c> (use a static lambda).",
 					ReturnType($"RangeArgNarrower<{keyTypeName}, {documentTypeName}, {propertyType}, TQueryBuilder, TArgs>"), methodName, ", TQueryBuilder",
 					$", System.Func<RangeQueryBuilder<{propertyType}>, TArgs, TQueryBuilder> rangeBuilder", rangeConstraint,
@@ -976,6 +995,11 @@ public partial class CacheGenerator {
 		// Key-set indexes: has-value / has-not-value / value / no-value
 		foreach (var hvIndex in hasValueIndexProperties)
 			EmitKeySetMethod($"With{hvIndex.Property.Name}", hvIndex.IndexName, $"Filters to only include items where {hvIndex.Property.Name} has a value.");
+		foreach (var notEqual in notEqualProperties ?? new())
+			EmitForward($"Filters to the items whose {notEqual.Property.Name} is not <paramref name=\"value\" /> (null included); pass a constant.",
+				ReturnType($"KeySetNarrower<{keyTypeName}, {documentTypeName}, TArgs>"), $"Without{notEqual.Property.Name}", "",
+				$", {UnwrapNullable(notEqual.Property.Type).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} value", "",
+				$"{getDisc}.Cache.{notEqual.IndexName}(value)");
 		foreach (var hvnIndex in hasNotValueIndexProperties)
 			EmitKeySetMethod($"Without{hvnIndex.Property.Name}", hvnIndex.IndexName, $"Filters to only include items where {hvnIndex.Property.Name} is null.");
 		foreach (var vIndex in valueIndexProperties) {

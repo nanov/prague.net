@@ -25,8 +25,17 @@ public partial class CacheGenerator {
 	private const int UseHasValue = 2;
 	private const int UseNoValue = 3;
 	private const int UseForeignKey = 4;
-	private const int UseJoin = 5; // a JoinWith{T} call before it is resolved to a foreign key; never recorded
-	private static readonly string[] UseNames = { "Equality", "Range", "HasValue", "NoValue", "ForeignKey" };
+	private const int UseWindow = 5;
+	private const int UseNotEqual = 6;
+	private const int UseJoin = 7; // a JoinWith{T} call before it is resolved to a foreign key; never recorded
+	private static readonly string[] UseNames = { "Equality", "Range", "HasValue", "NoValue", "ForeignKey", "Window", "NotEqual" };
+
+	/// <summary>Separates a member from its window in a site (<c>Stock\u0001…</c>), and a window's four parts.</summary>
+	private const char WindowMark = '\u0001';
+	private const char WindowPart = '\u0002';
+
+	/// <summary>Separates a member from the constant of its <c>WithoutX(constant)</c>: <c>Severity\u0003"info"</c>.</summary>
+	private const char NotEqualMark = '\u0003';
 	private static readonly string[] JoinPrefixes = { "InnerCountJoinWith", "CountJoinWith", "InnerJoinWith", "JoinWith" };
 	private const string DataCacheUniqueName = "Prague.Core.DataCacheUniqueAttribute";
 	private const string PragueIndexUseName = "Prague.Core.PragueIndexUseAttribute";
@@ -51,6 +60,7 @@ public partial class CacheGenerator {
 		public string RangeIndexName => Property.Name + "DerivedRangeIndex";
 		public string HasValueIndexName => Property.Name + "DerivedHasValueIndex";
 		public string NoValueIndexName => Property.Name + "DerivedNoValueIndex";
+		public string NotEqualIndexName => Property.Name + "DerivedNotEqualIndexFor";
 	}
 
 	private static bool IsDeriveIndexes(INamedTypeSymbol documentType) {
@@ -154,10 +164,19 @@ public partial class CacheGenerator {
 			var name = member.Property.Name;
 			EmitDerivedIndexProperty(sb, EqualityIndexType(member, keyTypeName, documentTypeName), member.EqualityIndexName,
 				name, "Equality", cacheClassName);
-			if (member.IsOrderable)
-				EmitDerivedIndexProperty(sb,
-					$"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>",
-					member.RangeIndexName, name, "Range", cacheClassName);
+			if (member.IsOrderable) {
+				var rangeType = $"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>";
+				EmitDerivedIndexProperty(sb, rangeType, member.RangeIndexName, name, "Range", cacheClassName);
+				// Fixed bounds: the window index for exactly those bounds if one was derived, else the range index.
+				sb.AppendLine("        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]");
+				sb.AppendLine($"        public {rangeType} {member.RangeIndexName}For<TQueryBuilder>(System.Func<RangeQueryBuilder<{member.KeyTypeName}>, TQueryBuilder> rangeBuilder)");
+				sb.AppendLine($"            where TQueryBuilder : struct, IRangeQueryBuilder<{member.KeyTypeName}>");
+				sb.AppendLine($"            => Cache.FindDerivedWindow(\"{name}\", rangeBuilder) ?? {member.RangeIndexName};");
+			}
+			if (!member.IsCollection)
+				sb.AppendLine($"        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]\n"
+					+ $"        public CacheKeySetIndex<{keyTypeName}, {documentTypeName}> {member.NotEqualIndexName}({member.KeyTypeName} value)\n"
+					+ $"            => Cache.GetDerivedNotEqual(\"{name}\", value, \"{cacheClassName}\");");
 			if (member.IsOptional && !member.IsCollection) {
 				var keySet = $"CacheKeySetIndex<{keyTypeName}, {documentTypeName}>";
 				EmitDerivedIndexProperty(sb, keySet, member.HasValueIndexName, name, "HasValue", cacheClassName);
@@ -266,7 +285,10 @@ public partial class CacheGenerator {
 		var indexes = new List<(IPropertySymbol Property, AttributeData IndexAttribute, string IndexType, string IndexName, string? CustomIndexName)>();
 		var hasValue = new List<(IPropertySymbol Property, AttributeData Attribute, string IndexName)>();
 		var noValue = new List<(IPropertySymbol Property, AttributeData Attribute, string IndexName)>();
+		var notEqual = new List<(IPropertySymbol Property, string IndexName)>();
 		foreach (var member in members) {
+			if (!member.IsCollection)
+				notEqual.Add((member.Property, member.NotEqualIndexName));
 			indexes.Add((member.Property, null!, member.IsUnique ? "Unique" : "Many", member.EqualityIndexName, null));
 			if (member.IsOrderable)
 				indexes.Add((member.Property, null!, "Range", member.RangeIndexName, null));
@@ -279,7 +301,8 @@ public partial class CacheGenerator {
 			new(), hasValue, noValue, new(), new(), new(), new(), new(),
 			hasKeyProperty: true, keyPropertyName: null, keyPropertyAlreadyIndexed: true, hasGlobalKeyIndex: false, isKeyValueType: false,
 			keyTypeName, documentTypeName, collectionOverloads, $"{cacheClassName}{DerivedEagerExtensionsSuffix}", unwrapNullable: true,
-			preparedExtensionClassName: $"{cacheClassName}{DerivedExtensionsSuffix}");
+			preparedExtensionClassName: $"{cacheClassName}{DerivedExtensionsSuffix}", derivedWindows: true,
+			notEqualProperties: notEqual);
 	}
 
 	// ---- 2. every project: find every WithX call ------------------------------------------------------------------
@@ -384,19 +407,34 @@ public partial class CacheGenerator {
 			// parameters tell: a range builder, or two bounds or more.
 			var returnType = method.ReturnType.ToDisplayString();
 			var parameters = method.ReducedFrom is not null ? method.Parameters.Length : method.Parameters.Length - 1; // less the builder
-			var use = without ? UseNoValue
+			var use = without ? (parameters == 0 ? UseNoValue : UseNotEqual)
 				: returnType.Contains("KeySetNarrower") || parameters == 0 ? UseHasValue
 				: returnType.Contains("Range") || parameters >= 2
 				  || method.Parameters.Any(p => p.Type.ToDisplayString().Contains("RangeQueryBuilder")) ? UseRange
 				: UseEquality;
+			if (use == UseRange && ConstantWindow(model, call, ct) is { } boundWindow) {
+				use = UseWindow;
+				member += WindowMark + boundWindow;
+			}
+			if (use == UseNotEqual)
+				return ImmutableArray.Create(NotEqualSite(model, call, cache, SiteExact, member, "", ct));
 			return ImmutableArray.Create((cache, SiteExact, member, use, "", (Location?)null));
 		}
 
-		var classified = without ? UseNoValue : call.ArgumentList.Arguments.Count == 0 ? UseHasValue : ClassifyUse(call);
+		var classified = without ? (call.ArgumentList.Arguments.Count == 0 ? UseNoValue : UseNotEqual)
+			: call.ArgumentList.Arguments.Count == 0 ? UseHasValue : ClassifyUse(call);
+		if (classified == UseRange && ConstantWindow(model, call, ct) is { } window) {
+			classified = UseWindow;
+			member += WindowMark + window;
+		}
 		var found = TraceCache(model, access.Expression, ct, 0);
 		if (found is null)
 			return ImmutableArray.Create(("", SiteUnknown, member, classified, "", (Location?)access.Name.GetLocation()));
 		var (name, exact) = found.Value;
+		if (classified == UseNotEqual)
+			return ImmutableArray.Create(exact
+				? NotEqualSite(model, call, name, SiteExact, member, "", ct)
+				: NotEqualSite(model, call, name, SiteByName, member, LookupScope(model, call, BaseCacheName(name), ct), ct));
 		return ImmutableArray.Create(exact
 			? (name, SiteExact, member, classified, "", (Location?)null)
 			: (name, SiteByName, member, classified, LookupScope(model, call, BaseCacheName(name), ct), (Location?)access.Name.GetLocation()));
@@ -539,6 +577,100 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
+	///   The window of a range with fixed, constant bounds, <c>rb =&gt; rb.Gt(0).Lte(Max)</c>, encoded as
+	///   <c>lowerType, lower, upperType, upper</c> (types as <c>RangeValueType</c>, bounds as C# constants); null for any
+	///   other range.
+	/// </summary>
+	private static string? ConstantWindow(SemanticModel model, InvocationExpressionSyntax call, CancellationToken ct) {
+		var arguments = call.ArgumentList.Arguments;
+		if (arguments.Count != 1)
+			return null;
+		var parameter = arguments[0].Expression switch {
+			SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText,
+			ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 1 } p => p.ParameterList.Parameters[0].Identifier.ValueText,
+			_ => null
+		};
+		if (parameter is null || ((LambdaExpressionSyntax)arguments[0].Expression).Body is not InvocationExpressionSyntax body)
+			return null;
+		int lowerType = 0, upperType = 0;
+		string lower = "null", upper = "null";
+		ExpressionSyntax receiver = body;
+		while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments.Count: 1 } step) {
+			var bound = step.ArgumentList.Arguments[0].Expression;
+			var constant = model.GetConstantValue(bound, ct);
+			if (!constant.HasValue || constant.Value is null || ConstantLiteral(constant.Value, model.GetTypeInfo(bound, ct).Type) is not { } literal)
+				return null;
+			switch (access.Name.Identifier.ValueText) {
+				case "Gt" or "Gte" when lowerType == 0:
+					lowerType = access.Name.Identifier.ValueText == "Gt" ? 1 : 2;
+					lower = literal;
+					break;
+				case "Lt" or "Lte" when upperType == 0:
+					upperType = access.Name.Identifier.ValueText == "Lt" ? 1 : 2;
+					upper = literal;
+					break;
+				default:
+					return null;
+			}
+			receiver = access.Expression;
+		}
+		if (receiver is not IdentifierNameSyntax { Identifier.ValueText: var id } || id != parameter || lowerType + upperType == 0)
+			return null;
+		return string.Join(WindowPart.ToString(), lowerType, lower, upperType, upper);
+	}
+
+	/// <summary>
+	///   A constant as a C# expression of its own type, valid as an attribute argument: <c>(global::System.Int32)(0)</c>,
+	///   <c>"x"</c>. Null for what an attribute cannot hold (decimal) or a literal cannot spell (NaN, infinity).
+	/// </summary>
+	private static string? ConstantLiteral(object value, ITypeSymbol? type) {
+		if (type is null)
+			return null;
+		if (type.TypeKind == TypeKind.Enum)
+			return $"({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({SymbolDisplay.FormatPrimitive(value, false, false)})";
+		switch (value) {
+			case string text:
+				return SymbolDisplay.FormatLiteral(text, true);
+			case char c:
+				return SymbolDisplay.FormatLiteral(c, true);
+			case bool b:
+				return b ? "true" : "false";
+			case decimal:
+				return null;
+			case double d when double.IsNaN(d) || double.IsInfinity(d):
+				return null;
+			case float f when float.IsNaN(f) || float.IsInfinity(f):
+				return null;
+		}
+		return $"({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({SymbolDisplay.FormatPrimitive(value, false, false)})";
+	}
+
+	/// <summary>
+	///   A <c>WithoutX(value)</c> site: the member carries the constant (<c>Severity\u0003"info"</c>); a value that is not
+	///   a constant keeps the bare member and the argument's location, for CACHE057.
+	/// </summary>
+	private static (string Cache, int Kind, string Member, int Use, string Scope, Location? Location) NotEqualSite(SemanticModel model,
+		InvocationExpressionSyntax call, string cache, int kind, string member, string scope, CancellationToken ct) {
+		var argument = call.ArgumentList.Arguments[0].Expression;
+		var constant = model.GetConstantValue(argument, ct);
+		return constant.HasValue && constant.Value is not null && ConstantLiteral(constant.Value, model.GetTypeInfo(argument, ct).Type) is { } literal
+			? (cache, kind, member + NotEqualMark + literal, UseNotEqual, scope, null)
+			: (cache, kind, member, UseNotEqual, scope, argument.GetLocation());
+	}
+
+	private static readonly DiagnosticDescriptor NonConstantWithout = new(
+		"CACHE057",
+		"Derived index: WithoutX needs a constant",
+		"'Without{0}' is given a value that is not a constant, so no index was recorded for it and building the query throws unless another query passes the same constant. Pass a constant, or narrow with an Or of With{0} values.",
+		"CacheGenerator",
+		DiagnosticSeverity.Warning,
+		true);
+
+	/// <summary>A recorded window bound back as the literal it was written from: <c>"null"</c> for an open bound.</summary>
+	private static string? RecordedBound(TypedConstant bound)
+		=> bound.IsNull || bound.Value is null ? "null" : ConstantLiteral(bound.Value, bound.Type);
+
+	/// <summary>
 	///   Range or equality from the call's shape (it does not bind): two or more arguments are the optional-bounds
 	///   form, and a lambda whose body calls a method on its first parameter is a range builder (<c>rb =&gt; rb.Gte(1)</c>).
 	///   Anything else is an equality use.
@@ -587,7 +719,7 @@ public partial class CacheGenerator {
 		var anyDerived = own.Values.Any(o => IsDeriveIndexes(o.Document));
 		var globalUsings = anyDerived ? GlobalUsings(compilation) : new List<string>();
 
-		// cache full name -> (document, member -> uses)
+		// cache full name -> (document, member -> uses); a window is its own entry, "Stock\u0001<window>" -> Window
 		var uses = new Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)>();
 		void Add(string cacheFullName, INamedTypeSymbol document, string member, int use) {
 			if (!uses.TryGetValue(cacheFullName, out var entry))
@@ -598,6 +730,8 @@ public partial class CacheGenerator {
 		}
 
 		foreach (var (cache, kind, member, use, scope, location) in sites) {
+			var baseMember = member.Split(WindowMark, NotEqualMark)[0];
+			var nonConstant = use == UseNotEqual && baseMember == member; // WithoutX(value) whose value is not a constant
 			var steps = cache.Split(JoinStep);
 			var receiver = kind switch {
 				SiteExact => ResolveExactCache(compilation, own, steps[0]),
@@ -617,12 +751,15 @@ public partial class CacheGenerator {
 						Add(cacheFullName, document, foreignKey, UseForeignKey);
 				} else if (IsDerivedForeignKeyMember(t.Document, member)) {
 					Add(t.FullName, t.Document, member, UseForeignKey);
-				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, member)) {
-					Add(t.FullName, t.Document, member, use);
+				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, baseMember)) {
+					if (nonConstant)
+						context.ReportDiagnostic(Diagnostic.Create(NonConstantWithout, location, member));
+					else
+						Add(t.FullName, t.Document, member, use);
 				}
 			}
-			if (targets.Count == 0 && location is not null && own.Values.Any(o => IsDeriveIndexes(o.Document) && IsDerivedMember(o.Document, member))) {
-				context.ReportDiagnostic(Diagnostic.Create(UntracedWithCall, location, (use == UseNoValue ? "Without" : "With") + member, member));
+			if (targets.Count == 0 && location is not null && own.Values.Any(o => IsDeriveIndexes(o.Document) && IsDerivedMember(o.Document, baseMember))) {
+				context.ReportDiagnostic(Diagnostic.Create(UntracedWithCall, location, (use is UseNoValue or UseNotEqual ? "Without" : "With") + baseMember, baseMember));
 			}
 		}
 
@@ -635,15 +772,26 @@ public partial class CacheGenerator {
 		// An executable: add what every referenced assembly recorded.
 		foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
 		foreach (var attribute in assembly.GetAttributes()) {
-			if (attribute.AttributeClass?.ToDisplayString() != PragueIndexUseName || attribute.ConstructorArguments.Length != 3)
+			var arguments = attribute.ConstructorArguments;
+			if (attribute.AttributeClass?.ToDisplayString() != PragueIndexUseName || arguments.Length is not (3 or 4 or 7))
 				continue;
-			if (attribute.ConstructorArguments[0].Value is not INamedTypeSymbol cache
-			    || attribute.ConstructorArguments[1].Value is not string member
-			    || attribute.ConstructorArguments[2].Value is not int use)
+			if (arguments[0].Value is not INamedTypeSymbol cache
+			    || arguments[1].Value is not string member
+			    || arguments[2].Value is not int use)
 				continue;
 			var document = DocumentTypeOf(cache);
-			if (document is not null && (use == UseForeignKey ? IsDerivedForeignKeyMember(document, member) : IsDerivedMember(document, member)))
-				Add(cache.ToDisplayString(), document, member, use);
+			if (document is null || !(use == UseForeignKey ? IsDerivedForeignKeyMember(document, member) : IsDerivedMember(document, member)))
+				continue;
+			if (use == UseWindow) {
+				if (arguments.Length != 7 || RecordedBound(arguments[4]) is not { } lower || RecordedBound(arguments[6]) is not { } upper)
+					continue;
+				member += WindowMark + string.Join(WindowPart.ToString(), arguments[3].Value, lower, arguments[5].Value, upper);
+			} else if (use == UseNotEqual) {
+				if (arguments.Length != 4 || arguments[3].IsNull || RecordedBound(arguments[3]) is not { } value)
+					continue;
+				member += NotEqualMark + value;
+			}
+			Add(cache.ToDisplayString(), document, member, use);
 		}
 
 		if (uses.Count > 0)
@@ -799,8 +947,15 @@ public partial class CacheGenerator {
 		sb.AppendLine(OutputMarker + " DO NOT EDIT!");
 		foreach (var cache in uses.Keys.OrderBy(k => k, StringComparer.Ordinal))
 		foreach (var member in uses[cache].Members)
-		foreach (var use in member.Value)
-			sb.AppendLine($"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]})]");
+		foreach (var use in member.Value) {
+			var window = member.Key.Split(WindowMark);
+			var notEqual = member.Key.Split(NotEqualMark);
+			sb.AppendLine(notEqual.Length == 2
+				? $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{notEqual[0]}\", global::Prague.Core.DerivedIndexUse.NotEqual, {notEqual[1]})]"
+				: window.Length == 2
+				? $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{window[0]}\", global::Prague.Core.DerivedIndexUse.Window, {string.Join(", ", window[1].Split(WindowPart))})]"
+				: $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]})]");
+		}
 		return sb.ToString();
 	}
 
@@ -823,6 +978,29 @@ public partial class CacheGenerator {
 				if (member.Value.Contains(UseForeignKey)) {
 					// The cache's project emitted the factory: the foreign key's shape decides the index, not the use.
 					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.ForeignKey, static c => global::{cache}.{DerivedForeignKeyFactoryName(member.Key)}(c));");
+					continue;
+				}
+				if (member.Key.Split(NotEqualMark) is { Length: 2 } differs) {
+					// WithoutX(constant): the key set of the rows whose member is anything else, null included.
+					var notInfo = derived[differs[0]];
+					var notSelector = !notInfo.IsOptional ? $"doc.{differs[0]}"
+						: notInfo.Property.Type.IsValueType ? $"doc.{differs[0]}.GetValueOrDefault()" : $"doc.{differs[0]}!";
+					var notHasValue = !notInfo.IsOptional ? "null"
+						: notInfo.Property.Type.IsValueType ? $"static (key, doc) => doc.{differs[0]}.HasValue" : $"static (key, doc) => doc.{differs[0]} is not null";
+					sb.AppendLine($"                cache.Cache.TryAddDerivedNotEqual<{notInfo.KeyTypeName}>(\"{differs[0]}\", ({notInfo.KeyTypeName})({differs[1]}), static (key, doc) => {notSelector}, {notHasValue});");
+					continue;
+				}
+				if (member.Key.Split(WindowMark) is { Length: 2 } windowed) {
+					// A constant window: a range index holding only the rows inside it.
+					var windowInfo = derived[windowed[0]];
+					var parts = windowed[1].Split(WindowPart);
+					var keyType = windowInfo.KeyTypeName;
+					string Bound(string literal) => literal == "null" ? $"default({keyType})" : $"({keyType})({literal})";
+					var windowSelector = !windowInfo.IsOptional ? $"doc.{windowed[0]}"
+						: windowInfo.Property.Type.IsValueType ? $"doc.{windowed[0]}.GetValueOrDefault()" : $"doc.{windowed[0]}!";
+					var windowHasValue = !windowInfo.IsOptional ? "null"
+						: windowInfo.Property.Type.IsValueType ? $"static (key, doc) => doc.{windowed[0]}.HasValue" : $"static (key, doc) => doc.{windowed[0]} is not null";
+					sb.AppendLine($"                cache.Cache.TryAddDerivedWindow<{keyType}>(\"{windowed[0]}\", (global::Prague.Core.RangeValueType){parts[0]}, {Bound(parts[1])}, (global::Prague.Core.RangeValueType){parts[2]}, {Bound(parts[3])}, static (key, doc) => {windowSelector}, {windowHasValue});");
 					continue;
 				}
 				var info = derived[member.Key];

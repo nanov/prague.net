@@ -23,6 +23,9 @@ public partial class Ticket {
 	/// <summary>Narrowed only by an eager query in this project.</summary>
 	public string Gate { get; set; } = "";
 
+	/// <summary>Compared to a constant by an eager query, and to a runtime floor by a prepared one.</summary>
+	public int Price { get; set; }
+
 	/// <summary>A nullable collection in the same project: a null array holds no perk.</summary>
 	public long[]? Perks { get; set; }
 

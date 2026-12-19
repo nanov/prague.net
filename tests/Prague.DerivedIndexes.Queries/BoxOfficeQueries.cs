@@ -29,6 +29,16 @@ public static class BoxOfficeQueries {
 	public static FrozenQuery<NoArgs, JoinResult<Show, QueryResults<Booking>>> OnSaleWithBookings(ShowCache shows)
 		=> shows.Prepare().WithStatus(ShowStatus.OnSale).JoinWithBookingByShowId().BuildFrozen();
 
+	private const int Few = 10;
+
+	/// <summary>Constant bounds: the executable builds an index holding only the shows inside them.</summary>
+	public static FrozenQuery<NoArgs, Show> SellingOut(ShowCache shows)
+		=> shows.Prepare().WithRemaining(static rb => rb.Gt(0).Lte(Few)).BuildFrozen();
+
+	/// <summary>Not equal to a constant: a key set of the shows anywhere else.</summary>
+	public static FrozenQuery<NoArgs, Show> AwayFromTheClub(ShowCache shows)
+		=> shows.Prepare().WithoutVenue("Club").BuildFrozen();
+
 	/// <summary>An element of a collection member.</summary>
 	public static FrozenQuery<NoArgs, Show> TaggedWith(ShowCache shows, string tag)
 		=> shows.Prepare().WithTags(tag).BuildFrozen();

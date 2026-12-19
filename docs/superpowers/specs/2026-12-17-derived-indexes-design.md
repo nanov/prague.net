@@ -75,8 +75,8 @@ Existing attributes under `DeriveIndexes`:
 - `[DataCacheIndex]` is not needed. It is still honoured and adds to the derived set; its `InitialCapacity`
   hint cannot be derived and may return later as a hint attribute.
 - `[DataCacheHasValueIndex]` / `[DataCacheHasNotValueIndex]` are derived from the parameterless `WithX()` /
-  `WithoutX()` of a nullable member. `[DataCacheValueIndex]` / `[DataCacheNoValueIndex]` (a comparison
-  against a constant) are not derived yet.
+  `WithoutX()` of a nullable member. `[DataCacheValueIndex]` is derived from a range with constant bounds,
+  `[DataCacheNoValueIndex]` from `WithoutX(constant)` (see Constant bounds).
 
 ## The query surface
 
@@ -84,8 +84,8 @@ Without `DeriveIndexes`, `WithX` exists only for an indexed member. With it, eve
 type (scalars, strings, enums, `DateTime`, their nullable forms) gets the `WithX` overloads that exist today
 for indexed members, prepared (`{Cache}DerivedPreparedQueryExtensions`) and eager
 (`{Cache}DerivedQueryExtensions`, which `Query()` and a join's filter callback bind to): equality and `In`
-for every member, the range family for an orderable one, `WithX()` / `WithoutX()` for a nullable one. They
-are emitted in the cache's project, by the existing emitters fed the derived members.
+for every member, the range family for an orderable one, `WithX()` / `WithoutX()` for a nullable one,
+`WithoutX(value)` for every non-collection one, `WithX(element)` for a list or array. They are emitted in the cache's project, by the existing emitters fed the derived members.
 
 Per member, the uses decide the index:
 
@@ -97,6 +97,8 @@ Per member, the uses decide the index:
 | `WithX()` on a nullable member | key set of the rows with a value |
 | `WithoutX()` on a nullable member | key set of the null rows |
 | equality on a `List<T>` / `T[]` member (`WithTags(tag)`) | element → rows; a null list holds nothing |
+| a range with constant bounds (`rb => rb.Gt(0).Lte(Few)`) | a range index holding only the rows inside them |
+| `WithoutX(constant)` | key set of the rows whose member is anything else, null included |
 | none | none |
 
 ### Nullable members
@@ -107,6 +109,20 @@ member has a value, so existing indexes' write paths are unchanged. Queries: the
 by key; a list index over a nullable member is marked `IsOptional`, so its step probes the bucket instead of
 reading the selector (a null row cannot read as `0`); a range index carries `HasKey`, and the plan builds an
 `OptionalRangeStep` that checks it before comparing. All three are decided when the plan is built.
+
+### Constant bounds
+
+A range whose bounds are all constants (literals, `const` fields, enum members) is recorded as a `Window` use with
+its bounds, not as a `Range` use. The executable builds, per window, a range index whose writes admit only the
+rows inside it, so every query path (frozen steps, eager, `Or`) runs on it unchanged. The derived `WithX` with
+fixed bounds asks the cache, when the query is built, for the window matching exactly its bounds, and falls back
+to the member's range index. A member only ever compared to constants gets no full range index. In statistics a
+window is named as the value index would be: `RemainingGreaterThan0LessThanOrEqual10Index`.
+
+`WithoutX(value)` records `NotEqual` with its constant; the executable builds the key set of every other row,
+null rows included. A value that is not a constant gets warning CACHE057 at the argument and records nothing:
+building that query throws unless another query passes the same constant. An attribute cannot hold a decimal:
+a decimal window falls back to a range use, and `WithoutX(decimal)` gets CACHE057.
 
 ### Joins
 
@@ -130,7 +146,7 @@ After applying the registered sets, the cache's constructor lists its derived in
 - `WithX` / `WithoutX` calls in any shape, prepared and eager: chains, locals, helper methods, `Or` / `If` /
   `Match` branches, join filters. Equality, `In`, range and has-value narrowers.
 - Unique, many, range and key-set indexes; nullable members; direct-form foreign keys.
-- Not yet: dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
+- Not yet: windows on the optional-bounds form (`WithX(from, to)`), dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
   directly, `[DataCache<T>]` external caches.
 
 ## Later

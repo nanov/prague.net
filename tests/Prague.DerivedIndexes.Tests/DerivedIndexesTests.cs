@@ -69,8 +69,8 @@ public class DerivedIndexesTests {
 			.ToArray();
 
 		Assert.That(uses, Is.EqualTo(new[] {
-			"BookingCache.ShowId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality",
-			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality"
+			"BookingCache.ShowId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
+			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality", "ShowCache.Venue:NotEqual"
 		}));
 	}
 
@@ -312,4 +312,82 @@ public class DerivedIndexesTests {
 
 		Assert.That(Ids(perk, t => t.Id), Is.EqualTo(new[] { 1L, 3L }));
 	}
+
+	// ---- constant bounds: window indexes ----
+
+	[Test]
+	public void ConstantBounds_FromTheLibrary_GetAWindowIndex_AndNoRangeIndex() {
+		var shows = Shows();
+		shows.AddOrUpdate(new Show { Id = 5, Code = "C-5", Remaining = 3 });
+		shows.AddOrUpdate(new Show { Id = 6, Code = "C-6", Remaining = 10 });
+		shows.AddOrUpdate(new Show { Id = 7, Code = "C-7", Remaining = 11 });
+
+		var sellingOut = BoxOfficeQueries.SellingOut(shows);
+		using (var rows = sellingOut.ExecutePooled(default))
+			Assert.That(Ids(rows, s => s.Id), Is.EqualTo(new[] { 5L, 6L }));
+
+		shows.AddOrUpdate(new Show { Id = 6, Code = "C-6", Remaining = 0 });
+		shows.AddOrUpdate(new Show { Id = 7, Code = "C-7", Remaining = 4 });
+		using (var rows = sellingOut.ExecutePooled(default))
+			Assert.That(Ids(rows, s => s.Id), Is.EqualTo(new[] { 5L, 7L }));
+
+		Assert.Multiple(() => {
+			Assert.That(shows.Cache.HasDerivedIndex("Remaining", DerivedIndexUse.Range), Is.False);
+			Assert.That(shows.Statistics.Indexes["RemainingGreaterThan0LessThanOrEqual10Index"].Type, Is.EqualTo(DataCacheIndexType.Range));
+		});
+	}
+
+	[Test]
+	public void ConstantBounds_InTheSameProject_UseTheWindow_OtherBoundsTheRangeIndex() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Price = 50 });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Price = 100 });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Price = 150 });
+
+		using var premium = tickets.Query().WithPrice(rb => rb.Gte(100)).ExecutePooled();
+		using var fromFloor = PricedFrom(tickets, 120).ExecutePooled(default);
+
+		Assert.Multiple(() => {
+			Assert.That(Ids(premium, t => t.Id), Is.EqualTo(new[] { 2L, 3L }));
+			Assert.That(Ids(fromFloor, t => t.Id), Is.EqualTo(new[] { 3L }));
+			Assert.That(tickets.Statistics.Indexes.ContainsKey("PriceGreaterThanOrEqual100Index"), Is.True);
+			Assert.That(tickets.Cache.HasDerivedIndex("Price", DerivedIndexUse.Range), Is.True);
+		});
+	}
+
+	private static FrozenQuery<NoArgs, Ticket> PricedFrom(TicketCache tickets, int floor)
+		=> tickets.Prepare().WithPrice(rb => rb.Gte(floor)).BuildFrozen();
+
+	// ---- not equal to a constant ----
+
+	[Test]
+	public void WithoutAConstant_FromTheLibrary_IsEveryOtherRow() {
+		var shows = Shows();
+		var away = BoxOfficeQueries.AwayFromTheClub(shows);
+
+		using (var rows = away.ExecutePooled(default))
+			Assert.That(Ids(rows, s => s.Id), Is.EqualTo(new[] { 1L, 2L }));
+		shows.AddOrUpdate(new Show { Id = 1, Code = "A-1", Venue = "Club" });
+		using (var rows = away.ExecutePooled(default))
+			Assert.That(Ids(rows, s => s.Id), Is.EqualTo(new[] { 2L }));
+	}
+
+	[Test]
+	public void WithoutAConstant_OnANullableMember_InTheSameProject_KeepsTheNullRows() {
+		var tickets = Tickets();
+
+		using var notFive = tickets.Prepare().WithoutDiscount(5).BuildFrozen().ExecutePooled(default);
+		using var eager = tickets.Query().WithoutSection("B").ExecutePooled();
+
+		Assert.Multiple(() => {
+			Assert.That(Ids(notFive, t => t.Id), Is.EqualTo(new[] { 1L, 2L }));
+			Assert.That(Ids(eager, t => t.Id), Is.EqualTo(new[] { 1L, 3L }));
+			Assert.That(() => WithoutDiscount(tickets, 6), Throws.InvalidOperationException.With.Message.Contains("WithoutDiscount(6)"));
+		});
+	}
+
+	// Not a constant: CACHE057 says so at compile time, and nothing is built for it.
+#pragma warning disable CACHE057
+	private static void WithoutDiscount(TicketCache tickets, int discount) => tickets.Prepare().WithoutDiscount(discount);
+#pragma warning restore CACHE057
 }
