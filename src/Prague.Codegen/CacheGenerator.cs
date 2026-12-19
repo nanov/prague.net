@@ -28,29 +28,40 @@ public partial class CacheGenerator : IIncrementalGenerator {
 				static (ctx, _) => GetSemanticTargetForGeneration(ctx))
 			.Where(static m => m is not null);
 
-		var compilationAndClasses = context.CompilationProvider.Combine(classDeclarations.Collect());
+		// Every type declaration with a base list: an emitter looks for the subclasses of a polymorphic member anywhere,
+		// so the gate walks those that name a reached type. Syntax only, so cheap to re-run.
+		var headers = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (s, _) => HasBaseList(s),
+				static (ctx, _) => (TypeDeclarationSyntax)ctx.Node)
+			.Collect();
+
+		// The outputs read symbols, so they need the compilation; the gate lets an edit that changes nothing they read
+		// leave them cached (CacheGenerator.Incremental.cs).
+		var caches = context.CompilationProvider.Combine(classDeclarations.Collect()).Combine(headers)
+			.Select(static (source, ct) => CreateCacheGate(source.Left.Left, source.Left.Right, source.Right, ct));
 
 		// Get RootNamespace from build properties
 		var rootNamespace = context.AnalyzerConfigOptionsProvider
 			.Select(static (o, _) =>
 				o.GlobalOptions.TryGetValue("build_property.RootNamespace", out var ns) ? ns : "Generated");
 
-		var compilationAndNamespace = compilationAndClasses.Combine(rootNamespace);
+		var cachesAndNamespace = caches.Combine(rootNamespace);
 
-		context.RegisterSourceOutput(compilationAndNamespace,
-			static (spc, source) => Execute(source.Left.Left, source.Left.Right!, source.Right, spc));
+		context.RegisterSourceOutput(cachesAndNamespace,
+			static (spc, source) => Execute(source.Left.Compilation, source.Left.Types, source.Right, spc));
 
-		context.RegisterSourceOutput(compilationAndClasses,
-			static (spc, source) => ExecuteCloneMethods(source.Left, source.Right!, spc));
+		context.RegisterSourceOutput(caches,
+			static (spc, gate) => ExecuteCloneMethods(gate.Compilation, gate.Types, spc));
 
-		context.RegisterSourceOutput(compilationAndClasses,
-			static (spc, source) => ExecuteEqualityMethods(source.Left, source.Right!, spc));
+		context.RegisterSourceOutput(caches,
+			static (spc, gate) => ExecuteEqualityMethods(gate.Compilation, gate.Types, spc));
 
-		context.RegisterSourceOutput(compilationAndClasses,
-			static (spc, source) => ExecuteKafkaExtensions(source.Left, source.Right!, spc));
+		context.RegisterSourceOutput(caches,
+			static (spc, gate) => ExecuteKafkaExtensions(gate.Compilation, gate.Types, spc));
 
-		context.RegisterSourceOutput(compilationAndNamespace,
-			static (spc, source) => ExecuteJsonContextGeneration(source.Left.Left, source.Left.Right!, source.Right, spc));
+		context.RegisterSourceOutput(cachesAndNamespace,
+			static (spc, source) => ExecuteJsonContextGeneration(source.Left.Compilation, source.Left.Types!, source.Right, spc));
 
 		// Derived indexes: every WithX call this project makes (CacheGenerator.DerivedIndexes.cs).
 		var indexUses = context.SyntaxProvider
@@ -66,8 +77,16 @@ public partial class CacheGenerator : IIncrementalGenerator {
 				static (ctx, _) => ((UsingDirectiveSyntax)ctx.Node).Name!.ToString().Replace("global::", ""))
 			.Collect();
 
-		context.RegisterSourceOutput(compilationAndClasses.Combine(indexUses.Collect()).Combine(globalUsings),
-			static (spc, source) => ExecuteDerivedIndexes(source.Left.Left.Left, source.Left.Left.Right!, source.Left.Right, source.Right, spc));
+		// Its own gate over the same compilation: the sites come from the same snapshot as the compilation they are
+		// reported against.
+		var derived = context.CompilationProvider.Combine(classDeclarations.Collect()).Combine(headers)
+			.Combine(indexUses.Collect()).Combine(globalUsings)
+			.Select(static (source, ct) => CreateDerivedGate(
+				CreateCacheGate(source.Left.Left.Left.Left, source.Left.Left.Left.Right, source.Left.Left.Right, ct),
+				source.Left.Right, source.Right));
+
+		context.RegisterSourceOutput(derived,
+			static (spc, gate) => ExecuteDerivedIndexes(gate.Caches.Compilation, gate.Caches.Types, gate.Sites, gate.GlobalUsings, spc));
 	}
 
 	private static bool IsSyntaxTargetForGeneration(SyntaxNode node) {
