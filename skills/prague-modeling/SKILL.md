@@ -96,6 +96,31 @@ Every query on such a key opens above the sentinel so the null rows stay out: `q
 
 A key-set index (the has-value, value and no-value rows) stores keys only and is cheaper than a `Many` index for a fixed predicate. Without `IndexName` the verb spells out the predicate (`WithStockGreaterThan0()`, `WithStockLessThanOrEqual0()`); a value and a no-value index given the same `IndexName` do not compile. `Symmetric = true` on `Unique`/`Many` adds a reverse map for left-index-driven joins; `ManyToOne` foreign keys get it automatically.
 
+## Derived indexes (experimental)
+
+`[DataCache(DeriveIndexes = true)]` drops the index attributes: the indexes come from the `WithX` calls that use the cache. Mark a member `[DataCacheUnique]` when no two rows share its value; that is a fact about the data, and an equality query then gets a unique index instead of a many one.
+
+```csharp
+[DataCache(DeriveIndexes = true)]
+public partial class Show {
+	[DataCacheKey] public long Id { get; init; }
+	[DataCacheUnique] public required string Code { get; init; }
+	public ShowStatus Status { get; init; }      // WithStatus(x)               → many index
+	public long Starts { get; init; }            // WithStarts(q => q.Gte(a))   → range index
+	public int Remaining { get; init; }          // WithRemaining(q => q.Gt(0)) → key set, as [DataCacheValueIndex]
+	public long? CancelledAt { get; init; }      // WithCancelledAt()           → key set of non-null rows
+	public List<string> Tags { get; init; } = []; // WithTags(tag)              → element index
+}
+```
+
+- Every member of a supported type gets the `WithX` overloads an indexed member gets, prepared and eager. Types: `int`, `long`, `short`, `byte`, `uint`, `ulong`, `decimal`, `char`, `bool`, strings, enums, `DateTime`, `DateTimeOffset`, `Guid` and their nullable forms; `List<T>` / `T[]` of a non-nullable one of those. Overloads: equality and `In` always; the range family when orderable (not enums); `WithX()` / `WithoutX()` on a nullable scalar; `WithoutX(constant)` on a scalar, except `decimal`, `DateTime`, `DateTimeOffset`, `Guid`; `WithX(element)` on a collection, and nothing else.
+- The indexes are generated in the executable (`OutputType=Exe`; test projects are executables too) from its own calls and every referenced project's. A library that queries the cache writes nothing but its queries. A member no query uses gets no index.
+- The set is fixed at compile time: a query the executable was not compiled with (a plugin loaded at runtime) throws `InvalidOperationException` when it is built, naming the cache and member.
+- Bounds written as constants (`q => q.Gt(0).Lte(Few)`, `const` fields, enum members) build a key set of exactly those rows, not a range index. `WithoutX(value)` needs a constant: anything else is warning CACHE057, and the query throws when built unless another query passes the same constant.
+- In the project that generates the cache, the generator traces each `WithX` back to where the cache type is written: a parameter, field, property, typed local or return type. A builder it cannot trace is warning CACHE056 and records nothing; name the cache type in a variable or parameter.
+- `[DataCacheIndex]`, `[DataCacheHasValueIndex]` and the other index attributes still work beside it and keep their own `WithX`. A `[DataCacheIndex]` or foreign-key member gets no derived overloads; one with a key-set attribute keeps the derived ones that do not collide. A direct-form foreign key's index is derived from its joins and `With{Fk}` calls.
+- Not derived yet: `[DataCache<TExternal>]`, dual-form foreign keys, `JoinOne` / `JoinMany` called with an index directly.
+
 ## Foreign keys and joins
 
 Declare `[DataCacheForeignKey<TTarget>(DataCacheJoinType)]` on the property that holds the target's key. The FK is the index for that property: an explicit `[DataCacheIndex]` beside it is CACHE042 (`Many` without `Symmetric = true`; a warning, an error under `TreatWarningsAsErrors`) or CACHE041 (`Unique`/`Range`). To range-query the same value, index a separate property. Prefer `ManyToOne` (the holder's view; `OneToMany` is the legacy target's view).
@@ -170,6 +195,7 @@ invoices.AddOrUpdate(invoice, now, static (next, resident, ts) => {
 | a copied property renamed to "fix" the producer's naming | keep the wire name exactly |
 | implementing `IDataCacheItem` / `GetKey()` / `Equals` | remove; `[DataCacheKey]` is enough |
 | indexing every property | index what queries narrow by; `.Where` the rest |
+| index attributes on a `DeriveIndexes = true` cache "to be safe" | none: the queries decide; `[DataCacheUnique]` where values are unique |
 | `Many` index for a fixed predicate (`Stock > 0`) | `[DataCacheValueIndex(...)]` key-set index |
 | `WithoutInStock()` after a `[DataCacheValueIndex]` | a `[DataCacheNoValueIndex]`, then `With{ItsIndexName}()` |
 | `Range` on a `long?` (CACHE002) | a computed sentinel key, as in [Choosing indexes](#choosing-indexes) |

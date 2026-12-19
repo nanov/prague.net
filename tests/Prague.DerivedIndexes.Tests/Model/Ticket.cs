@@ -17,6 +17,9 @@ public partial class Ticket {
 
 	public string Holder { get; set; } = "";
 
+	/// <summary>Narrowed only from a namespace that sees <c>TicketCache</c> through a global using.</summary>
+	public string Seller { get; set; } = "";
+
 	/// <summary>Null when no discount applies; 0 is a real discount of nothing.</summary>
 	public int? Discount { get; set; }
 
