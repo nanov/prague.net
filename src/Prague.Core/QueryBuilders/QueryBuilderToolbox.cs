@@ -164,6 +164,13 @@ public interface IJoinResolver {
 	internal void CompileFusedFilter() { }
 
 	/// <summary>
+	///   Binds this execution's arguments into a fused lookup's per-row predicate, on the executor's copy of the chain.
+	///   Called only on <see cref="SupportsFusedLookup" /> resolvers, which all implement it: a default member on a
+	///   struct would box.
+	/// </summary>
+	internal void BindFusedArgs() { }
+
+	/// <summary>
 	/// Does this family's <b>inner</b> execution emit its rows in an order the fused per-left fill cannot
 	/// reproduce? True for the left-symmetric join alone: its pair set is keyed by the lookup key, so the
 	/// fan-out creates the rows grouped by right — several lefts of one bucket together — while the fused

@@ -97,9 +97,17 @@ public class PreparedGeneratedAllocationTests {
 		var eager = Measure(() => _authors.Query().WithId(id).JoinWithBook(q => q.Where(b => b.Year >= minYear)).ExecutePooled().Dispose());
 		var command = Measure(() => built.ExecutePooled((id, minYear)).Dispose());
 		var frozenCommand = Measure(() => frozen.ExecutePooled((id, minYear)).Dispose());
+		// The same join with a constant callback: the frozen query fuses both, and binding the arguments per execution
+		// (the steps, one pooled predicate box) adds nothing to what fusion costs.
+		var constant = _authors.Prepare<(int Id, int MinYear)>().WithId(static a => a.Id)
+			.JoinWithBook(static q => q.Where(static b => b.Year >= 1993)).BuildFrozen();
+		var constantCommand = Measure(() => constant.ExecutePooled((id, minYear)).Dispose());
 
-		TestContext.Out.WriteLine($"joinWith arg callback: eager {(double)eager / Iterations:F1} B/op, built {(double)command / Iterations:F1}, frozen {(double)frozenCommand / Iterations:F1} B/op");
+		TestContext.Out.WriteLine($"joinWith arg callback: eager {(double)eager / Iterations:F1} B/op, built {(double)command / Iterations:F1}, " +
+			$"frozen {(double)frozenCommand / Iterations:F1}, frozen constant {(double)constantCommand / Iterations:F1} B/op");
+		Assert.That(frozen.Explain(), Does.Contain("joins: 1 (fused: 1,"));
 		Assert.That(command, Is.LessThanOrEqualTo(eager + Iterations / 100));
 		Assert.That(frozenCommand, Is.LessThanOrEqualTo(eager + Iterations / 100));
+		Assert.That(frozenCommand, Is.LessThanOrEqualTo(constantCommand + Iterations / 100));
 	}
 }

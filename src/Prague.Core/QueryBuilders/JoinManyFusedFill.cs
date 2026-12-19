@@ -50,7 +50,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
 		where TMode : struct, IFusedRightMode {
 		var keys = accessor.GetKeys<TLeftKey>();
-		var binding = default(StepBinding);
+		var binding = default(FusedBinding);
 		if (TMode.IsFiltered)
 			filter!.Bind(ref binding);
 		var pooled = disposer.IsActive;
@@ -74,7 +74,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 						// The filter's key tests first: a right they reject is never fetched.
 						if (TMode.IsFiltered && !filter!.MatchesKey(rightKey, in binding))
 							continue;
-						if (!store.TryGet(rightKey, out var right) || (TMode.IsFiltered && !filter!.MatchesValue(rightKey, right)))
+						if (!store.TryGet(rightKey, out var right) || (TMode.IsFiltered && !filter!.MatchesValue(rightKey, right, in binding)))
 							continue;
 						Remember(rightKey, ref window, n, ref dedupe);
 						if (count == buffer.Length)
@@ -127,7 +127,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
 		where TKey : notnull, IEquatable<TKey>
 		where TMode : struct, IFusedRightMode {
-		var binding = default(StepBinding);
+		var binding = default(FusedBinding);
 		if (TMode.IsFiltered)
 			filter!.Bind(ref binding);
 		var n = 0;
@@ -145,7 +145,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool HasRight<TSource, TMode>(TLeftKey leftKey, ref TSource source, InMemoryDataCache<TRightKey, TRightValue> store, TMode mode, FusedRightFilter<TRightKey, TRightValue>? filter,
-		in StepBinding binding)
+		in FusedBinding binding)
 		where TSource : struct, IManyBucketSource<TLeftKey, TRightKey>
 		where TMode : struct, IFusedRightMode {
 		if (!source.TryGetBucket(leftKey, out var bucket))
@@ -155,7 +155,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 			var rightKey = rights.Current;
 			if (TMode.IsFiltered && !filter!.MatchesKey(rightKey, in binding))
 				continue;
-			if (store.TryGet(rightKey, out var right) && (!TMode.IsFiltered || filter!.MatchesValue(rightKey, right)))
+			if (store.TryGet(rightKey, out var right) && (!TMode.IsFiltered || filter!.MatchesValue(rightKey, right, in binding)))
 				return true;
 		}
 

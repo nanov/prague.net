@@ -211,12 +211,24 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
 	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
 		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(Cache, Filter, out var filter);
 		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
 		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
 		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
 		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
@@ -783,12 +795,24 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
 	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
 		var compiled = FusedJoinFilterProbe.TryCompile<LeftKeySetView<TLeftKey>, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out var filter);
 		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
 		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
 		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
 		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
@@ -1385,12 +1409,24 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
 	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
 		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out var filter);
 		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
 		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
 		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
 		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
@@ -1828,12 +1864,24 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
 	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
 		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out var filter);
 		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
 		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
 		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
 		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them

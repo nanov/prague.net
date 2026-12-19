@@ -64,15 +64,31 @@ The resolvers and the T4 join overloads do not change. The recorded chain hides 
 
 ## Frozen fusion
 
-The frozen planner's build probe calls the filter delegate with `PreparedJoinProbe` set, so the filter never sees
-an execution's arguments, even when `BuildFrozen()` runs inside one:
+A chain that reads no argument goes through the frozen planner's build probe, with `PreparedJoinProbe` set so it
+never sees an execution's arguments, even when `BuildFrozen()` runs inside one. It replays with `default`, its values
+being constants, and fuses exactly as before.
 
-- A chain that reads no argument replays with `default`, its values being constants, and fuses exactly as before.
-- A chain that reads an argument throws there. The probe reads that as "not fusable", and the join runs after the
-  narrowing pass, correct at unfused speed.
+A chain that reads the arguments cannot be probed: its values are not known at build. It compiles itself instead,
+into the same steps the main chain's pipeline binds per execution:
 
-Fusing an argument-reading callback needs the fused checks to rebind per execution, as the pipeline's own steps do.
-That is a later step; nothing here blocks it.
+- `FusedJoinFilterProbe` finds `IPreparedFusable` on the delegate target and asks the recorded filter to compile.
+  `FusedArgChecks<TKey, TValue, TArgs>.TryCreate` turns its descriptors into pipeline steps
+  (`IPipelineStepSource.CreatePipelineStep`) and composes its `Where`s, constant and argument ones in declaration
+  order, into one `ArgFilter`.
+- It refuses, and the join stays unfused, for a composite (`Or`, `If`, `Match`), a narrowing without a step, a step
+  that rents per execution (`NeedsRelease`), or more than `FusedArgLimits.MaxSteps` (4) narrowings.
+- Each execution binds once. `FusedRightFilter.Bind(ref FusedBinding)` binds every step from `PreparedJoinArgs<TArgs>`
+  into a binding on the fill's stack, as the pipeline binds its own, and rents one predicate box released with the
+  scope. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
+  over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
+  replay does.
+- A `JoinOne` fuses a `Where`-only callback, as before, and tests one predicate per row with no binding to carry
+  it. Each execution binds that predicate into the executor's own copy of the resolver chain
+  (`IJoinResolver.BindFusedArgs`, through `FusedArgBinder`).
+
+Cost: a recorded filter allocates nothing extra per execution (72 B, as eager and as a constant callback). Timed
+interleaved in one process, on a loaded machine (load 80–95, so indicative only), minimums per execution for one
+author's books: fused with arguments 680 ns, fused constant 596 ns, unfused 3,537 ns.
 
 ## Breaking changes
 
@@ -103,7 +119,10 @@ it is ever needed.
   - a cache joined to itself with an argument `Where` on both sides, which must leave the predicate pool where it
     found it;
   - `BuildFrozen()` inside a running execution, which must not keep that execution's arguments;
-  - `PreparedJoinPlan.BindsArgs`: only a chain with a recorded filter binds.
+  - `PreparedJoinPlan.BindsArgs`: only a chain with a recorded filter binds;
+  - the fused path, against every author and window: an argument `Where` (outer, inner, pooled, `Count`), count and
+    inner-count joins, an argument key step with constant and argument `Where`s, `JoinOne` outer and inner, a branch
+    that stays unfused, concurrent executions, and a fused self-join that must return the predicate pool.
 - `PreparedGeneratedAllocationTests.GeneratedJoinWith_ArgumentCallback_AllocatesNoMoreThanEager`: 72 B per
   execution, the same as eager, for `Build()` and `BuildFrozen()`.
 - Sample: `samples/Prague.Samples/Concepts/PreparedQueries.cs#join-callback-args`, shown in the prepared-queries

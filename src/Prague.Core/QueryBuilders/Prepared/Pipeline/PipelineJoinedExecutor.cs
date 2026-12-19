@@ -100,6 +100,12 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 
 	public static string Name => "Pipeline";
 
+	// Only a plan holding a recorded prepared filter that reads the arguments (_bindsArgs) walks its chain for this.
+	private static void BindFusedArgs(ref TResolverChain chain) {
+		var binder = new FusedArgBinder();
+		chain.Execute(ref binder);
+	}
+
 	/// <summary>
 	///   The chain shapes this executor drives, decided once at build: at most one sorter, and every join
 	///   either fusable (then fused), a <c>JoinMany</c> (its fan-out runs after the pass, step 8) or an outer
@@ -143,6 +149,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			if (!_core.Open(in args, ref frame))
 				return QueryResults<TResult>.Empty;
 			var chain = _resolvers;
+			if (_bindsArgs)
+				BindFusedArgs(ref chain);
 			return _bounded && PipelineCore<TKey, TValue, TArgs>.IsBoundedPage(skip, take)
 				? ExecuteTop(in args, ref frame, ref chain, pool, clone, skip, take)
 				: ExecuteClassic(in args, ref frame, ref chain, pool, clone, skip, take);
@@ -173,6 +181,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		if (_hasUnfusedInnerMany)
 			return CountThroughFill(in args);
 		var chain = _resolvers;
+		if (_bindsArgs)
+			BindFusedArgs(ref chain);
 		var rows = new RowBuffer(withValues: false);
 		try {
 			_core.Count(in args, ref rows);
@@ -194,6 +204,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			if (!_core.Open(in args, ref frame, freeSeed: true))
 				return 0;
 			var chain = _resolvers;
+			if (_bindsArgs)
+				BindFusedArgs(ref chain);
 			var sampled = _core.BeginSampling();
 			var container = new JoinedResultContaier<TKey, TValue, TResolverChain, TResult>(ref chain, true, false, 0, int.MaxValue, _manyCount);
 			try {
@@ -441,6 +453,17 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			ref var rows = ref Unsafe.AsRef<RowBuffer>(_rows);
 			Count = resolver.UnsafeNarrowFused(rows.Keys[..Count], rows.Values.Length == 0 ? default : rows.Values[..Count]);
 		}
+	}
+}
+
+/// <summary>
+///   Binds a fused <c>JoinOne</c>'s argument predicate for one execution (<see cref="IJoinResolver.BindFusedArgs" />),
+///   on the chain copy that execution walks. The static test keeps the call off the resolvers that do not implement it.
+/// </summary>
+internal struct FusedArgBinder : IResolverExecutor {
+	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
+		if (TResolver.SupportsFusedLookup)
+			resolver.BindFusedArgs();
 	}
 }
 

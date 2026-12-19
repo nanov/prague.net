@@ -71,8 +71,8 @@ public class PreparedJoinCallbackArgsTests {
 			var eager = () => _authors.Query().JoinWithBook(q => q.Where(b => b.Year >= w.MinYear));
 			AssertSame(eager().Execute(), built.Execute(w), ManyRow);
 			AssertSame(eager().Execute(), frozen.Execute(w), ManyRow);
-			using var pooled = frozen.ExecutePooled(w);
-			AssertSame(eager().Execute(), pooled, ManyRow);
+			// AssertSame disposes both: the pooled result is handed over, not disposed again.
+			AssertSame(eager().Execute(), frozen.ExecutePooled(w), ManyRow);
 			Assert.That(frozen.Count(w), Is.EqualTo(eager().Count()));
 		}
 	}
@@ -141,18 +141,124 @@ public class PreparedJoinCallbackArgsTests {
 	[Test]
 	public void AConstantCallback_StillFuses() {
 		var frozen = _authors.Prepare<Window>().WithId(static a => a.BookId % 12).JoinWithBook(static q => q.Where(static b => b.Year >= 1993)).BuildFrozen();
-		Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("fused: 1"));
+		Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 1,"));
 		foreach (var w in Windows)
 			AssertSame(_authors.Query().WithId(w.BookId % 12).JoinWithBook(q => q.Where(b => b.Year >= 1993)).Execute(), frozen.Execute(w), ManyRow);
 	}
 
-	[Test]
-	public void AnArgumentCallback_RunsUnfused_AfterTheNarrowing() {
-		var frozen = _authors.Prepare<Window>().WithId(static a => a.BookId % 12)
-			.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
-		TestContext.Out.WriteLine(frozen.Explain());
+	// ── Fused: an argument callback compiled into checks bound per execution ─────────────────────────────
+
+	private readonly record struct At(int AuthorId, int MinYear, int BookId, bool OddOnly);
+
+	// Every author against every window: the frozen pipeline's fused fill against the eager query written with the values.
+	private static IEnumerable<At> Everywhere() {
 		foreach (var w in Windows)
-			AssertSame(_authors.Query().WithId(w.BookId % 12).JoinWithBook(q => q.Where(b => b.Year >= w.MinYear)).Execute(), frozen.Execute(w), ManyRow);
+			for (var author = 0; author < 12; author++)
+				yield return new(author, w.MinYear, w.BookId, w.OddOnly);
+	}
+
+	private static void AssertFused<T>(FrozenQuery<At, T> frozen)
+		=> Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 1,"), frozen.Explain());
+
+	[Test]
+	public void AnArgumentWhere_Fuses() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		var inner = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.InnerJoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(frozen);
+		AssertFused(inner);
+		var depth = ArgPredicatePool<Book, At>.Mark();
+		foreach (var at in Everywhere()) {
+			var eager = () => _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(b => b.Year >= at.MinYear));
+			var eagerInner = () => _authors.Query().WithId(at.AuthorId).InnerJoinWithBook(q => q.Where(b => b.Year >= at.MinYear));
+			AssertSame(eager().Execute(), frozen.Execute(at), ManyRow);
+			AssertSame(eager().Execute(), frozen.ExecutePooled(at), ManyRow);
+			AssertSame(eagerInner().Execute(), inner.Execute(at), ManyRow);
+			Assert.That(inner.Count(at), Is.EqualTo(eagerInner().Count()));
+		}
+		Assert.That(ArgPredicatePool<Book, At>.Mark(), Is.EqualTo(depth));
+	}
+
+	[Test]
+	public void CountJoins_WithAnArgumentWhere_Fuse() {
+		var count = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.CountJoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		var innerCount = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.InnerCountJoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(count);
+		AssertFused(innerCount);
+		foreach (var at in Everywhere()) {
+			AssertSame(_authors.Query().WithId(at.AuthorId).CountJoinWithBook(q => q.Where(b => b.Year >= at.MinYear)).Execute(), count.Execute(at), CountRow);
+			AssertSame(_authors.Query().WithId(at.AuthorId).InnerCountJoinWithBook(q => q.Where(b => b.Year >= at.MinYear)).Execute(), innerCount.Execute(at), CountRow);
+			Assert.That(innerCount.Count(at), Is.EqualTo(_authors.Query().WithId(at.AuthorId).InnerCountJoinWithBook(q => q.Where(b => b.Year >= at.MinYear)).Count()));
+		}
+	}
+
+	// An index narrowing from the arguments next to constant and argument Wheres: one step bound per execution, the
+	// Wheres composed into one predicate in declaration order.
+	[Test]
+	public void AnArgumentKeyStep_WithMixedWheres_Fuses() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.WithId(static a => a.BookId).Where(static b => b.Id % 2 == 0).Where(static (b, in a) => b.Year >= a.MinYear))
+			.BuildFrozen();
+		var wheres = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Where(static b => b.Id % 2 == 0).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(frozen);
+		AssertFused(wheres);
+		foreach (var at in Everywhere()) {
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Id % 2 == 0).Where(b => b.Year >= at.MinYear)).Execute(),
+				frozen.Execute(at), ManyRow);
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(b => b.Id % 2 == 0).Where(b => b.Year >= at.MinYear)).Execute(),
+				wheres.Execute(at), ManyRow);
+		}
+	}
+
+	[Test]
+	public void JoinOne_AnArgumentWhere_Fuses() {
+		var outer = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithAuthorProfile(static q => q.Where(static (p, in a) => p.Id % 2 == (a.OddOnly ? 1 : 0))).BuildFrozen();
+		var inner = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.InnerJoinWithAuthorProfile(static q => q.Where(static (p, in a) => p.Id % 2 == (a.OddOnly ? 1 : 0))).BuildFrozen();
+		AssertFused(outer);
+		AssertFused(inner);
+		var depth = ArgPredicatePool<AuthorProfile, At>.Mark();
+		foreach (var at in Everywhere()) {
+			var parity = at.OddOnly ? 1 : 0;
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithAuthorProfile(q => q.Where(p => p.Id % 2 == parity)).Execute(), outer.Execute(at), OneRow);
+			AssertSame(_authors.Query().WithId(at.AuthorId).InnerJoinWithAuthorProfile(q => q.Where(p => p.Id % 2 == parity)).Execute(), inner.Execute(at), OneRow);
+			Assert.That(inner.Count(at), Is.EqualTo(_authors.Query().WithId(at.AuthorId).InnerJoinWithAuthorProfile(q => q.Where(p => p.Id % 2 == parity)).Count()));
+		}
+		Assert.That(ArgPredicatePool<AuthorProfile, At>.Mark(), Is.EqualTo(depth));
+	}
+
+	// A composite in the callback keeps the join unfused (replayed after the pass), still following the arguments.
+	[Test]
+	public void AnArgumentBranch_StaysUnfused_AndCorrect() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.If(static a => a.OddOnly, static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
+		Assert.That(frozen.Explain(), Does.Contain("joins: 1 (fused: 0,"));
+		foreach (var at in Everywhere()) {
+			var eager = at.OddOnly
+				? _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(x => x.Year >= at.MinYear)).Execute()
+				: _authors.Query().WithId(at.AuthorId).JoinWithBook().Execute();
+			AssertSame(eager, frozen.Execute(at), ManyRow);
+		}
+	}
+
+	[Test]
+	public void FusedExecutions_RunConcurrently_EachWithItsOwnArguments() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(frozen);
+		var cases = Everywhere().ToArray();
+		var expected = cases.Select(at => Rows(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Where(b => b.Year >= at.MinYear)).Execute())).ToArray();
+		Parallel.For(0, 4000, i => {
+			var at = cases[i % cases.Length];
+			Assert.That(Rows(frozen.Execute(at)), Is.EqualTo(expected[i % cases.Length]));
+		});
+
+		static string Rows(QueryResults<JoinResult<Author, QueryResults<Book>>> rows) => string.Join(";", rows.Select(ManyRow).Order());
 	}
 
 	[Test]
@@ -189,8 +295,8 @@ public class PreparedJoinCallbackArgsTests {
 			foreach (var min in new[] { 0, 4, 9, 30 }) {
 				var eager = _categories.Query().Where(c => c.Id >= min).JoinWithFknCategory(q => q.Where(p => p.Id >= min / 2)).Execute();
 				AssertSame(eager, built.Execute(min), CategoryRow);
-				using var rows = frozen.ExecutePooled(min);
-				AssertSame(_categories.Query().Where(c => c.Id >= min).JoinWithFknCategory(q => q.Where(p => p.Id >= min / 2)).Execute(), rows, CategoryRow);
+				AssertSame(_categories.Query().Where(c => c.Id >= min).JoinWithFknCategory(q => q.Where(p => p.Id >= min / 2)).Execute(), frozen.ExecutePooled(min),
+					CategoryRow);
 			}
 		}
 		Assert.That(ArgPredicatePool<FknCategory, int>.Mark(), Is.EqualTo(depth));
@@ -268,5 +374,23 @@ public class PreparedJoinCallbackArgsTests {
 			var target = map.TargetMethods[Array.IndexOf(map.InterfaceMethods, getter)];
 			Assert.That(target.DeclaringType, Is.EqualTo(resolver), resolver.Name);
 		}
+	}
+
+	// Fused, a cache joined to itself: the main chain's argument Where and the join's fused predicate rent from one
+	// pool, and each execution hands both back.
+	[Test]
+	public void SelfJoin_Fused_ReturnsThePool() {
+		var frozen = _categories.Prepare<int>().WithId(static id => id % 20).Where(static (c, in id) => c.Id >= id / 3)
+			.JoinWithFknCategory(static q => q.Where(static (p, in id) => p.Id <= id)).BuildFrozen();
+		Assert.That(frozen.Explain(), Does.Contain("executor: Pipeline").And.Contain("joins: 1 (fused: 1,"), frozen.Explain());
+		var depth = ArgPredicatePool<FknCategory, int>.Mark();
+		for (var round = 0; round < 20; round++)
+			for (var id = 0; id < 40; id++) {
+				AssertSame(_categories.Query().WithId(id % 20).Where(c => c.Id >= id / 3).JoinWithFknCategory(q => q.Where(p => p.Id <= id)).Execute(), frozen.Execute(id),
+					CategoryRow);
+				AssertSame(_categories.Query().WithId(id % 20).Where(c => c.Id >= id / 3).JoinWithFknCategory(q => q.Where(p => p.Id <= id)).Execute(),
+					frozen.ExecutePooled(id), CategoryRow);
+			}
+		Assert.That(ArgPredicatePool<FknCategory, int>.Mark(), Is.EqualTo(depth));
 	}
 }

@@ -20,14 +20,23 @@ internal sealed class FusedRightFilter<TKey, TValue>
 	private readonly FusedRightCheck<TKey, TValue>[] _keyChecks;
 	private readonly FusedRightCheck<TKey, TValue>[] _valueChecks;
 	private readonly Predicate<TValue>? _predicate;
+	// A recorded prepared callback that reads the arguments: its checks and predicate bind per execution.
+	private readonly FusedArgChecks<TKey, TValue>? _args;
 
 	private FusedRightFilter(FusedRightCheck<TKey, TValue>? bound, FusedRightCheck<TKey, TValue>[] keyChecks,
-		FusedRightCheck<TKey, TValue>[] valueChecks, Predicate<TValue>? predicate) {
+		FusedRightCheck<TKey, TValue>[] valueChecks, Predicate<TValue>? predicate, FusedArgChecks<TKey, TValue>? args = null) {
 		_bound = bound;
 		_keyChecks = keyChecks;
 		_valueChecks = valueChecks;
 		_predicate = predicate;
+		_args = args;
 	}
+
+	/// <summary>The filter for a recorded prepared callback that reads the arguments.</summary>
+	internal static FusedRightFilter<TKey, TValue> ForArgs(FusedArgChecks<TKey, TValue> args) => new(null, [], [], null, args);
+
+	/// <summary>The argument part, or null for a callback compiled from constants.</summary>
+	internal FusedArgChecks<TKey, TValue>? Args => _args;
 
 	/// <summary>The filter for what a probe recorded, or null when the callback configured nothing.</summary>
 	internal static FusedRightFilter<TKey, TValue>? Create(FusedRightCheck<TKey, TValue>? last, Predicate<TValue>? predicate) {
@@ -53,41 +62,50 @@ internal sealed class FusedRightFilter<TKey, TValue>
 		return new(bound, keyChecks.ToArray(), valueChecks.ToArray(), predicate);
 	}
 
-	internal int CheckCount => (_bound is null ? 0 : 1) + _keyChecks.Length + _valueChecks.Length;
+	internal int CheckCount => (_bound is null ? 0 : 1) + _keyChecks.Length + _valueChecks.Length + (_args is { HasSteps: true } ? 1 : 0);
 
 	/// <summary>
 	///   A filter without index checks as its bare predicate (one delegate call per right, no hop through the filter),
 	///   anything else as itself.
 	/// </summary>
 	internal static (Predicate<TValue>? Predicate, FusedRightFilter<TKey, TValue>? Filter) Split(FusedRightFilter<TKey, TValue>? filter)
-		=> filter is { CheckCount: 0 } ? (filter._predicate, null) : (null, filter);
+		=> filter is { CheckCount: 0, _args: null } ? (filter._predicate, null) : (null, filter);
 
 	/// <summary>True when some test needs the fetched right; without one, a right the key tests admit needs no read.</summary>
-	internal bool TestsValue => _valueChecks.Length != 0 || _predicate is not null;
+	internal bool TestsValue => _valueChecks.Length != 0 || _predicate is not null || _args is { TestsValue: true };
 
-	/// <summary>One execution's lookups, into a binding on the executing thread's stack: the filter is shared across threads.</summary>
-	internal void Bind(ref StepBinding binding) => _bound?.Bind(ref binding);
+	/// <summary>
+	///   One execution's lookups and predicate, into a binding on the executing thread's stack: the filter is shared
+	///   across threads. A recorded prepared callback binds the execution's arguments here.
+	/// </summary>
+	internal void Bind(ref FusedBinding binding) {
+		_bound?.Bind(ref binding.Bound);
+		binding.Predicate = _predicate;
+		_args?.Bind(ref binding);
+	}
 
 	/// <summary>The tests on the right's key, before it is fetched.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal bool MatchesKey(TKey key, in StepBinding binding) {
-		if (_bound is not null && !_bound.MatchesBound(key, in binding))
+	internal bool MatchesKey(TKey key, in FusedBinding binding) {
+		if (_bound is not null && !_bound.MatchesBound(key, in binding.Bound))
 			return false;
 		var checks = _keyChecks;
 		for (var i = 0; i < checks.Length; i++)
 			if (!checks[i].Matches(key, default!))
 				return false;
-		return true;
+		return _args is null || _args.MatchesKey(key, in binding);
 	}
 
-	/// <summary>The tests on the fetched right, after <see cref="MatchesKey" />.</summary>
+	/// <summary>The tests on the fetched right, after <see cref="MatchesKey" />; the predicate is this execution's.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal bool MatchesValue(TKey key, TValue value) {
+	internal bool MatchesValue(TKey key, TValue value, in FusedBinding binding) {
 		var checks = _valueChecks;
 		for (var i = 0; i < checks.Length; i++)
 			if (!checks[i].Matches(key, value))
 				return false;
-		return _predicate is null || _predicate(value);
+		if (_args is not null && !_args.MatchesValue(key, value, in binding))
+			return false;
+		return binding.Predicate is null || Unsafe.As<Predicate<TValue>>(binding.Predicate)(value);
 	}
 }
 

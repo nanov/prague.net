@@ -85,9 +85,12 @@ value the joined side is narrowed by can change from one execution to the next:
 
 The callback runs once, when the query is built, like a branch: anything it reads directly (a captured local, the
 clock) is fixed at that point, and anything that varies goes in `TArgs`. That is also why a prepared join has no
-`(q, state) => …, state` form: a captured value is already a bound one. A frozen query can fuse a callback whose
-values are all bound, under the usual rules (a `JoinOne` fuses a `Where` only; an `If` or `Match` in the callback
-does not fuse). A callback that reads the arguments runs the join after the narrowing pass instead.
+`(q, state) => …, state` form: a captured value is already a bound one.
+
+A frozen query fuses the callback into its narrowing pass whether its values are bound or come from the arguments:
+each execution binds the arguments once, then tests every right in the pass. The usual rules apply: a `JoinOne`
+fuses a `Where` only, and an `If`, `Match` or `Or` in the callback keeps the join out of the pass, run after it.
+A callback that reads the arguments fuses up to four index narrowings.
 
 ## What `BuildFrozen()` does
 

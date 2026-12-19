@@ -18,7 +18,7 @@ using TypeSystem;
 ///   </para>
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArgs, TFilterChain> : IPreparedJoinRelease
+public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArgs, TFilterChain> : IPreparedJoinRelease, IPreparedFusable<TRightKey, TRightValue>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
@@ -57,7 +57,17 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 
 	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates;
 
+	bool IPreparedFusable<TRightKey, TRightValue>.NeedsArgs => _readsArgs || _rentsPredicates;
+
 	void IPreparedJoinRelease.Release(int mark) => ArgPredicatePool<TRightValue, TArgs>.Reset(mark);
+
+	bool IPreparedFusable<TRightKey, TRightValue>.TryCompileFused(out FusedRightFilter<TRightKey, TRightValue>? filter) {
+		var plan = new List<NarrowerDescriptor>();
+		_chain.Describe(plan);
+		var checks = FusedArgChecks<TRightKey, TRightValue, TArgs>.TryCreate(plan);
+		filter = checks is null ? null : FusedRightFilter<TRightKey, TRightValue>.ForArgs(checks);
+		return checks is not null;
+	}
 
 	private static void Scan(IReadOnlyList<NarrowerDescriptor> plan, ref bool readsArgs, ref bool rentsPredicates) {
 		foreach (var narrower in plan) {
@@ -94,6 +104,18 @@ public static class PreparedJoinFilters {
 		var recorded = filter(PreparedBranchSeeds.Conditional<TRightCache, TRightKey, TRightValue, TArgs>(cache, cache.Cache));
 		return new(in recorded._leftQuery._chain);
 	}
+}
+
+/// <summary>
+///   A recorded prepared join filter the frozen planner can fuse although it reads the arguments: it compiles its
+///   chain into checks bound per execution (<see cref="FusedArgChecks{TKey,TValue,TArgs}" />) instead of being probed.
+/// </summary>
+internal interface IPreparedFusable<TRightKey, TRightValue>
+	where TRightKey : notnull, IEquatable<TRightKey>
+	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+	bool NeedsArgs { get; }
+
+	bool TryCompileFused(out FusedRightFilter<TRightKey, TRightValue>? filter);
 }
 
 internal interface IPreparedJoinRelease {

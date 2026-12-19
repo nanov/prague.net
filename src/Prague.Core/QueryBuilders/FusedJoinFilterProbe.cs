@@ -42,6 +42,10 @@ internal static class FusedJoinFilterProbe {
 		predicate = null;
 		if (TFilter.IsNoOp)
 			return true;
+		// A recorded prepared callback that reads the arguments cannot run ahead of them: it compiles its own
+		// chain into steps bound per execution. One that reads none replays below with constants, as any callback.
+		if (filter.Target is IPreparedFusable<TRightKey, TRightValue> { NeedsArgs: true } prepared)
+			return prepared.TryCompileFused(out predicate);
 		var probe = new PairedCacheQueryBuilderCoreCombined<TLeft, TRightKey, TRightValue>(cache.Cache, probe: true);
 		var builder = new CacheQueryBuilderCombined<
 			NonExecutableQuery<TRightCache>,

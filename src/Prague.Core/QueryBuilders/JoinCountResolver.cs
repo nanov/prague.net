@@ -217,13 +217,13 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	private readonly int Count(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket)
 		=> TBuckets.KeysAreReferences ? CountResident(bucket) : bucket.Count;
 
-	private readonly int FusedCount(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket, in StepBinding binding)
+	private readonly int FusedCount(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket, in FusedBinding binding)
 		=> TFilter.IsNoOp || _fusedFilter is null ? Count(bucket) : CountMatching(bucket, _fusedFilter, false, in binding);
 
 	/// <summary>One execution's filter lookups, on this thread's stack (<see cref="FusedRightFilter{TKey,TValue}.Bind" />); empty unfiltered.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private readonly StepBinding BindFusedFilter() {
-		var binding = default(StepBinding);
+	private readonly FusedBinding BindFusedFilter() {
+		var binding = default(FusedBinding);
 		if (!TFilter.IsNoOp)
 			_fusedFilter?.Bind(ref binding);
 		return binding;
@@ -233,14 +233,14 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	// tests decide without a read; a right is fetched only for the value tests, or for residency where the bucket
 	// holds references (as the unfiltered count reads it), so a key-only filter over primary keys reads nothing.
 	private readonly int CountMatching(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket, FusedRightFilter<TRightKey, TRightValue> filter, bool firstOnly,
-		in StepBinding binding) {
+		in FusedBinding binding) {
 		var cache = _rightCache.Cache;
 		var read = TBuckets.KeysAreReferences || filter.TestsValue;
 		var n = 0;
 		foreach (var rightKey in bucket) {
 			if (!filter.MatchesKey(rightKey, in binding))
 				continue;
-			if (read && (!cache.TryGet(rightKey, out var right) || !filter.MatchesValue(rightKey, right)))
+			if (read && (!cache.TryGet(rightKey, out var right) || !filter.MatchesValue(rightKey, right, in binding)))
 				continue;
 			n++;
 			if (firstOnly)
