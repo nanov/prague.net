@@ -34,4 +34,10 @@ public partial class Show {
 	public long? CancelledAt { get; set; }
 
 	public string? Promoter { get; set; }
+
+	/// <summary>A collection member: <c>WithTags(tag)</c> matches the shows holding that tag.</summary>
+	public List<string> Tags { get; set; } = new();
+
+	/// <summary>A collection no query narrows.</summary>
+	public List<string> Sponsors { get; set; } = new();
 }

@@ -96,6 +96,7 @@ Per member, the uses decide the index:
 | equality only | many |
 | `WithX()` on a nullable member | key set of the rows with a value |
 | `WithoutX()` on a nullable member | key set of the null rows |
+| equality on a `List<T>` / `T[]` member (`WithTags(tag)`) | element → rows; a null list holds nothing |
 | none | none |
 
 ### Nullable members

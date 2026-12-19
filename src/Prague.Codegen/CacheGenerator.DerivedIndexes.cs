@@ -41,6 +41,10 @@ public partial class CacheGenerator {
 		/// <summary>Declared nullable: null rows are left out of its indexes, which are keyed by <see cref="KeyType" />.</summary>
 		public bool IsOptional { get; set; }
 
+		/// <summary>A list or array: its index maps each element to the rows holding it, and <c>WithX</c> takes one element.</summary>
+		public bool IsCollection { get; set; }
+
+		/// <summary>The index key: the underlying type of a nullable member, the element type of a collection.</summary>
 		public ITypeSymbol KeyType { get; set; } = null!;
 		public string KeyTypeName => KeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		public string EqualityIndexName => Property.Name + "DerivedIndex";
@@ -75,6 +79,15 @@ public partial class CacheGenerator {
 			if (property.Name == keyPropertyName || alreadyIndexed.Contains(property.Name))
 				continue;
 			var keyType = UnwrapNullable(property.Type);
+			if (IsDerivableCollection(keyType, out var elementType)) {
+				members.Add(new DerivedMember {
+					Property = property,
+					IsCollection = true,
+					IsOptional = IsNullableMember(property.Type),
+					KeyType = elementType
+				});
+				continue;
+			}
 			if (!IsDerivableEqualityType(keyType))
 				continue;
 			members.Add(new DerivedMember {
@@ -107,8 +120,26 @@ public partial class CacheGenerator {
 			|| type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset";
 	}
 
+	/// <summary>
+	///   A <c>List&lt;T&gt;</c> or <c>T[]</c> of a derivable element type: the shapes the collection index's selector
+	///   (an <c>IReadOnlyList&lt;T&gt;</c>) and the <c>WithX</c> emitters both take.
+	/// </summary>
+	private static bool IsDerivableCollection(ITypeSymbol type, out ITypeSymbol elementType) {
+		elementType = null!;
+		if (type.SpecialType == SpecialType.System_String || !IsCollectionType(type, out var element) || element is null)
+			return false;
+		if (type is not IArrayTypeSymbol && type.OriginalDefinition.ToDisplayString() != "System.Collections.Generic.List<T>")
+			return false;
+		elementType = UnwrapNullable(element);
+		return element.NullableAnnotation != NullableAnnotation.Annotated
+			&& element.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+			&& IsDerivableEqualityType(elementType);
+	}
+
 	private static string EqualityIndexType(DerivedMember member, string keyTypeName, string documentTypeName) {
 		var propertyType = member.KeyTypeName;
+		if (member.IsCollection)
+			return $"CacheCollectionSymmetricKeyValueListIndex<{keyTypeName}, {documentTypeName}, {propertyType}>";
 		return member.IsUnique
 			? $"CacheUniqueIndex<{keyTypeName}, {documentTypeName}, {propertyType}>"
 			: $"CacheKeyValueListIndex<{keyTypeName}, {documentTypeName}, {propertyType}>";
@@ -127,7 +158,7 @@ public partial class CacheGenerator {
 				EmitDerivedIndexProperty(sb,
 					$"CacheRangeIndex<{keyTypeName}, {documentTypeName}, {member.KeyTypeName}>",
 					member.RangeIndexName, name, "Range", cacheClassName);
-			if (member.IsOptional) {
+			if (member.IsOptional && !member.IsCollection) {
 				var keySet = $"CacheKeySetIndex<{keyTypeName}, {documentTypeName}>";
 				EmitDerivedIndexProperty(sb, keySet, member.HasValueIndexName, name, "HasValue", cacheClassName);
 				EmitDerivedIndexProperty(sb, keySet, member.NoValueIndexName, name, "NoValue", cacheClassName);
@@ -239,7 +270,7 @@ public partial class CacheGenerator {
 			indexes.Add((member.Property, null!, member.IsUnique ? "Unique" : "Many", member.EqualityIndexName, null));
 			if (member.IsOrderable)
 				indexes.Add((member.Property, null!, "Range", member.RangeIndexName, null));
-			if (member.IsOptional) {
+			if (member.IsOptional && !member.IsCollection) {
 				hasValue.Add((member.Property, null!, member.HasValueIndexName));
 				noValue.Add((member.Property, null!, member.NoValueIndexName));
 			}
@@ -795,6 +826,13 @@ public partial class CacheGenerator {
 					continue;
 				}
 				var info = derived[member.Key];
+				if (info.IsCollection) {
+					// A null list holds no element: the row is in no bucket.
+					var list = $"global::System.Collections.Generic.IReadOnlyList<{info.KeyTypeName}>";
+					var elements = info.IsOptional ? $"({list})doc.{member.Key} ?? global::System.Array.Empty<{info.KeyTypeName}>()" : $"doc.{member.Key}";
+					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.Equality, static c => c.CacheCollectionSymmetricKeyValueListIndex<{info.KeyTypeName}>(static (key, doc) => {elements}));");
+					continue;
+				}
 				// A nullable member's index skips null rows: its selector reads only present values.
 				var selector = !info.IsOptional ? $"doc.{member.Key}"
 					: info.Property.Type.IsValueType ? $"doc.{member.Key}.GetValueOrDefault()" : $"doc.{member.Key}!";

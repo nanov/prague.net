@@ -29,6 +29,10 @@ public static class BoxOfficeQueries {
 	public static FrozenQuery<NoArgs, JoinResult<Show, QueryResults<Booking>>> OnSaleWithBookings(ShowCache shows)
 		=> shows.Prepare().WithStatus(ShowStatus.OnSale).JoinWithBookingByShowId().BuildFrozen();
 
+	/// <summary>An element of a collection member.</summary>
+	public static FrozenQuery<NoArgs, Show> TaggedWith(ShowCache shows, string tag)
+		=> shows.Prepare().WithTags(tag).BuildFrozen();
+
 	/// <summary>The eager surface: a derived WithX on Query().</summary>
 	public static long[] OfGenre(ShowCache shows, string genre) {
 		using var rows = shows.Query().WithGenre(genre).ExecutePooled();

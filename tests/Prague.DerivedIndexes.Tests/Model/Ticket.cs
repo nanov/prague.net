@@ -23,6 +23,9 @@ public partial class Ticket {
 	/// <summary>Narrowed only by an eager query in this project.</summary>
 	public string Gate { get; set; } = "";
 
+	/// <summary>A nullable collection in the same project: a null array holds no perk.</summary>
+	public long[]? Perks { get; set; }
+
 	/// <summary>A forward join from this project to a cache in the library: <c>JoinWithShow()</c>.</summary>
 	[DataCacheForeignKey<Show>(DataCacheJoinType.ManyToOne)]
 	public long ShowId { get; set; }

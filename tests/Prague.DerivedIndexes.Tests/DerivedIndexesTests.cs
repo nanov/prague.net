@@ -70,7 +70,7 @@ public class DerivedIndexesTests {
 
 		Assert.That(uses, Is.EqualTo(new[] {
 			"BookingCache.ShowId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality",
-			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Venue:Equality"
+			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality"
 		}));
 	}
 
@@ -281,5 +281,35 @@ public class DerivedIndexesTests {
 			Assert.That(bookings.ContainsKey("ShowIdIndex"), Is.True);
 			Assert.That(bookings.ContainsKey("ReplacesShowIdIndex"), Is.False);
 		});
+	}
+
+	// ---- collection members ----
+
+	[Test]
+	public void CollectionMember_FromTheLibrary_MatchesTheRowsHoldingTheElement() {
+		var shows = Shows();
+		shows.AddOrUpdate(new Show { Id = 5, Code = "C-5", Tags = ["jazz", "late"] });
+		shows.AddOrUpdate(new Show { Id = 6, Code = "C-6", Tags = ["late"] });
+
+		using var late = BoxOfficeQueries.TaggedWith(shows, "late").ExecutePooled(default);
+		Assert.That(Ids(late, s => s.Id), Is.EqualTo(new[] { 5L, 6L }));
+
+		shows.AddOrUpdate(new Show { Id = 6, Code = "C-6", Tags = ["early"] });
+		using var after = BoxOfficeQueries.TaggedWith(shows, "late").ExecutePooled(default);
+		Assert.That(Ids(after, s => s.Id), Is.EqualTo(new[] { 5L }));
+		Assert.That(shows.Statistics.Indexes["TagsIndex"].Type, Is.EqualTo(DataCacheIndexType.Many));
+		Assert.That(shows.Cache.HasDerivedIndex("Sponsors", DerivedIndexUse.Equality), Is.False);
+	}
+
+	[Test]
+	public void NullableCollectionMember_InTheSameProject_NullHoldsNothing() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Perks = [7, 8] });
+		tickets.AddOrUpdate(new Ticket { Id = 2 });
+		tickets.AddOrUpdate(new Ticket { Id = 3, Perks = [8] });
+
+		using var perk = tickets.Prepare().WithPerks(8L).BuildFrozen().ExecutePooled(default);
+
+		Assert.That(Ids(perk, t => t.Id), Is.EqualTo(new[] { 1L, 3L }));
 	}
 }
