@@ -1092,13 +1092,17 @@ public partial class CacheGenerator {
 		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs});");
 		sb.AppendLine("        }");
 
+		// The filtered forms take an eager callback, so they bind on live (eager) queries only; a prepared query
+		// gets the twin (d) below.
+		var liveConstraints = constraints.Replace("IBaseJoinable,", "IBaseJoinable, Prague.Core.TypeSystem.ILiveQuery,");
+
 		// (b) filter
 		sb.AppendLine();
 		sb.AppendLine($"        /// <summary>{summary} Narrows the joined-in right side via the filter callback.</summary>");
 		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
 		sb.AppendLine($"        public static {ReturnType($"JoinFilter<{nonExec}>")}");
 		sb.AppendLine($"            {methodName}<{methodGenericParams}>({builderParam}, Func<{nonExec}, {nonExec}> filter)");
-		sb.AppendLine($"        {constraints}");
+		sb.AppendLine($"        {liveConstraints}");
 		sb.AppendLine("        {");
 		sb.AppendLine($"            var cache = {getCacheCode};");
 		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs}, filter);");
@@ -1110,10 +1114,77 @@ public partial class CacheGenerator {
 		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
 		sb.AppendLine($"        public static {ReturnType($"JoinFilterWithArg<{nonExec}, TArg>")}");
 		sb.AppendLine($"            {methodName}<{methodGenericParams}, TArg>({builderParam}, Func<{nonExec}, TArg, {nonExec}> filter, TArg arg)");
-		sb.AppendLine($"        {constraints}");
+		sb.AppendLine($"        {liveConstraints}");
 		sb.AppendLine("        {");
 		sb.AppendLine($"            var cache = {getCacheCode};");
 		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs}, filter, arg);");
+		sb.AppendLine("        }");
+
+		EmitPreparedFkJoinWithOverload(sb, summary, methodName, methodGenericParams, builderParam, constraints, getCacheCode,
+			keyTypeName, documentTypeName, nonExec, ReturnType($"JoinFilter<{nonExec}>"), delegateName, baseDelegateArgs);
+	}
+
+	/// <summary>
+	///   (d) The prepared twin of a filtered <c>JoinWith{T}</c>: on a <c>Prepare()</c> builder the callback gets the
+	///   right cache's prepared builder, with the query's <c>TArgs</c>, so it narrows the right side exactly as the
+	///   main chain narrows the left — bound values, <c>Func&lt;TArgs, …&gt;</c> selectors, <c>Where((v, in a) =&gt; …)</c>,
+	///   <c>Or</c> / <c>If</c> / <c>Match</c>. It runs once, here, and records a chain; the join replays it per
+	///   execution with that execution's arguments (<c>PreparedJoinFilter</c>), through the same resolver the eager
+	///   form builds. The right cache, key and value are read back from the eager builder type this generator
+	///   wrote, and the right cache instance from the join's own arguments.
+	/// </summary>
+	private static void EmitPreparedFkJoinWithOverload(
+		StringBuilder sb,
+		string summary,
+		string methodName,
+		string methodGenericParams,
+		string builderParam,
+		string constraints,
+		string getCacheCode,
+		string keyTypeName,
+		string documentTypeName,
+		string nonExec,
+		string eagerReturnType,
+		string delegateName,
+		string baseDelegateArgs) {
+		const string CacheMarker = "NonExecutableQuery<";
+		const string PairedMarker = ">, PairedCacheQueryBuilderCoreCombined<";
+		const string BaseMarker = "Resolvers<BaseResolver<";
+		var rightCache = nonExec.Substring(nonExec.IndexOf(CacheMarker, StringComparison.Ordinal) + CacheMarker.Length);
+		rightCache = rightCache.Substring(0, rightCache.IndexOf(PairedMarker, StringComparison.Ordinal));
+		var keyAndValue = nonExec.Substring(nonExec.IndexOf(BaseMarker, StringComparison.Ordinal) + BaseMarker.Length);
+		keyAndValue = keyAndValue.Substring(0, keyAndValue.IndexOf(">>", StringComparison.Ordinal));
+		var rightValue = nonExec.Substring(nonExec.LastIndexOf(">>, ", StringComparison.Ordinal) + 4).TrimEnd('>');
+		var rightKey = keyAndValue.Substring(0, keyAndValue.Length - rightValue.Length - 2);
+
+		var cacheClass = constraints.Substring(constraints.IndexOf("ICacheCarrier<", StringComparison.Ordinal) + "ICacheCarrier<".Length);
+		cacheClass = cacheClass.Substring(0, cacheClass.IndexOf('>'));
+		var rightCacheInstance = baseDelegateArgs.Split([", "], StringSplitOptions.None)
+			.First(a => a.StartsWith("cache.", StringComparison.Ordinal) && a.EndsWith("!", StringComparison.Ordinal));
+
+		string Prepared(string text)
+			=> text.Replace("TDiscriminator, TExecutor,",
+				$"Prague.Core.TypeSystem.PreparedQueryDiscriminator<{cacheClass}>, PreparedNarrowers<{keyTypeName}, {documentTypeName}, TArgs, TChain>,");
+		string RightBuilder(string chain)
+			=> $"CacheQueryBuilderCombined<Prague.Core.TypeSystem.PreparedConditionalBranch<{rightCache}>, PreparedNarrowers<{rightKey}, {rightValue}, TArgs, {chain}>, " +
+			   $"{rightKey}, {rightValue}, Resolvers<BaseResolver<{rightKey}, {rightValue}>>, {rightValue}>";
+
+		var genericParams = methodGenericParams.Replace("TDiscriminator, TExecutor, ", "") + ", TArgs, TChain, TFilterChain";
+		var seed = RightBuilder($"EmptyNarrowers<{rightKey}, {rightValue}, TArgs>");
+
+		sb.AppendLine();
+		sb.AppendLine($"        /// <summary>{summary} Narrows the joined-in right side with a prepared callback: the query arguments flow into it, and it runs once, at build.</summary>");
+		sb.AppendLine("        [MethodImpl(MethodImplOptions.AggressiveInlining)]");
+		sb.AppendLine($"        public static {Prepared(eagerReturnType)}");
+		sb.AppendLine($"            {methodName}<{genericParams}>({Prepared(builderParam)}, Func<{seed}, {RightBuilder("TFilterChain")}> filter)");
+		sb.AppendLine("        where TArgs : struct");
+		sb.AppendLine($"        where TChain : struct, INarrowerChain<{keyTypeName}, {documentTypeName}, TArgs>");
+		sb.AppendLine($"        where TFilterChain : struct, INarrowerChain<{rightKey}, {rightValue}, TArgs>");
+		sb.AppendLine("        where TResolverChain : struct, IResolvers");
+		sb.AppendLine("        {");
+		sb.AppendLine($"            var cache = {Prepared(getCacheCode)};");
+		sb.AppendLine($"            var recorded = PreparedJoinFilters.Record({rightCacheInstance}, filter);");
+		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs}, q => recorded.Apply(q));");
 		sb.AppendLine("        }");
 	}
 

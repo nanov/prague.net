@@ -165,6 +165,27 @@ public class PreparedQueries {
 	}
 
 	[Test]
+	public void JoinCallbackTakesTheArguments() {
+		var lines = _registry.GetCache<OrderLineCache>();
+		lines.AddOrUpdate(new OrderLine { LineId = "ORD-001/1", OrderId = "ORD-001", ProductId = 1, Quantity = 1, UnitPrice = 50m });
+		lines.AddOrUpdate(new OrderLine { LineId = "ORD-001/2", OrderId = "ORD-001", ProductId = 2, Quantity = 4, UnitPrice = 25m });
+
+		#region join-callback-args
+		var withBigLines = _orders.Prepare<(int CustomerId, int MinQuantity)>()
+			.WithCustomerId(static a => a.CustomerId)
+			.JoinWithOrderLine(static q => q.Where(static (l, in a) => l.Quantity >= a.MinQuantity))
+			.BuildFrozen();
+
+		using var rows = withBigLines.ExecutePooled((42, 3));    // each order with its lines of 3 or more
+		#endregion
+
+		var first = rows.Single(r => r.Left.OrderId == "ORD-001");
+		Assert.That(first.Right.Select(l => l.LineId), Is.EqualTo(new[] { "ORD-001/2" }));
+		using var all = withBigLines.ExecutePooled((42, 1));
+		Assert.That(all.Single(r => r.Left.OrderId == "ORD-001").Right.Count, Is.EqualTo(2));
+	}
+
+	[Test]
 	public void ExplainPrintsThePlan() {
 		#region explain
 		var frozen = _orders.Prepare<(int CustomerId, OrderStatus Status)>()

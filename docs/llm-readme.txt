@@ -325,8 +325,12 @@ HARD RULES (compile errors):
   * Prepared builders have no Execute*; Build()/BuildFrozen() are the only terminals.
   * Write selector lambdas `static` so the delegate is created once at build.
   * A value written in the chain is read once, at build. CACHE058 (warning) flags a clock read
-    (DateTime.UtcNow, TimeProvider, ...) there or in a join callback (once when BuildFrozen fuses the
-    join): pass the time through TArgs with a selector, e.g. UpdatedAfter(static since => since).
+    (DateTime.UtcNow, TimeProvider, ...) there or in a join callback: pass the time through TArgs with
+    a selector, e.g. UpdatedAfter(static since => since).
+  * A prepared JoinWith{T}(q => ...) callback is a nested prepared query over the right cache: q is the
+    right cache's prepared builder with the same TArgs (selectors, Where(static (v, in a) => ...),
+    Or/If/Match), recorded once at build and bound per execution. No state-argument form on prepared
+    joins; a capture is a bound value. Low-level JoinOne/JoinMany(filter) keep the eager callback.
 ORDERING CONTRACT of BuildFrozen(): same rows, Count, TotalCount, Truncated as eager; UNSORTED order
 is NOT guaranteed and ties of a sorted result are unspecified. Sorted with a total comparer ==
 byte-identical to eager. `new FrozenOptions { PreserveEagerOrder = true }` restores eager order at

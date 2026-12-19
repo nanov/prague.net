@@ -118,8 +118,18 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 
 	// SkipLocalsInit: the seed's stack buffer is written before it is read; the frame's constructor
 	// zeroes the rest (its bindings hold references and an activation state the steps read back).
-	[SkipLocalsInit]
+	// The scope binds the arguments for the recorded (prepared) join filters an unfused join replays.
 	public QueryResults<TResult> Execute(in TArgs args, bool pool, bool clone, int skip, int take) {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
+		try {
+			return ExecuteCore(in args, pool, clone, skip, take);
+		} finally {
+			PreparedJoinArgs<TArgs>.Exit(in scope);
+		}
+	}
+
+	[SkipLocalsInit]
+	private QueryResults<TResult> ExecuteCore(in TArgs args, bool pool, bool clone, int skip, int take) {
 		Span<long> stack = stackalloc long[PipelineLimits.SeedStackLongs];
 		var frame = new PipelineFrame<TKey>(SeedKeys<TKey>.Over(stack));
 		try {
@@ -142,6 +152,15 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	// inner JoinMany's answer per left is its fan-out's (the filter callback decides too), so that count
 	// forms the rows and runs the inner fills — what eager's CountCoreJoined does when it runs the inner phase.
 	public int Count(in TArgs args) {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
+		try {
+			return CountCore(in args);
+		} finally {
+			PreparedJoinArgs<TArgs>.Exit(in scope);
+		}
+	}
+
+	private int CountCore(in TArgs args) {
 		if (!_hasInner)
 			return _core.Count(in args);
 		if (_hasUnfusedInnerMany)

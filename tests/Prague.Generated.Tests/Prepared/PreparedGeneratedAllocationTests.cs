@@ -82,4 +82,24 @@ public class PreparedGeneratedAllocationTests {
 		TestContext.Out.WriteLine($"generated joinWith: eager {(double)eager / Iterations:F1} B/op, prepared {(double)command / Iterations:F1} B/op");
 		Assert.That(command, Is.LessThanOrEqualTo(eager + Iterations / 100));
 	}
+
+	// A join callback that reads the arguments: the eager twin closes over the value (a delegate per call), the
+	// prepared one replays its recorded chain with the execution's arguments and rents the predicate box.
+	[Test]
+	public void GeneratedJoinWith_ArgumentCallback_AllocatesNoMoreThanEager() {
+		var built = _authors.Prepare<(int Id, int MinYear)>().WithId(static a => a.Id)
+			.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).Build();
+		var frozen = _authors.Prepare<(int Id, int MinYear)>().WithId(static a => a.Id)
+			.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		var id = 7;
+		var minYear = 1993;
+
+		var eager = Measure(() => _authors.Query().WithId(id).JoinWithBook(q => q.Where(b => b.Year >= minYear)).ExecutePooled().Dispose());
+		var command = Measure(() => built.ExecutePooled((id, minYear)).Dispose());
+		var frozenCommand = Measure(() => frozen.ExecutePooled((id, minYear)).Dispose());
+
+		TestContext.Out.WriteLine($"joinWith arg callback: eager {(double)eager / Iterations:F1} B/op, built {(double)command / Iterations:F1}, frozen {(double)frozenCommand / Iterations:F1} B/op");
+		Assert.That(command, Is.LessThanOrEqualTo(eager + Iterations / 100));
+		Assert.That(frozenCommand, Is.LessThanOrEqualTo(eager + Iterations / 100));
+	}
 }

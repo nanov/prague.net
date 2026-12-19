@@ -333,6 +333,7 @@ internal static class FrozenReplay {
 		where TResult : struct, IJoinResult<TValue>
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		var sampled = fused is not null && fused.BeginExecution();
 		try {
@@ -345,6 +346,7 @@ internal static class FrozenReplay {
 			return results;
 		} finally {
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
+			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 
@@ -357,6 +359,7 @@ internal static class FrozenReplay {
 		where TResolverChain : struct, IResolvers
 		where TResult : struct, IJoinResult<TValue>
 		where TArgs : struct {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		var sampled = fused is not null && fused.BeginExecution();
 		try {
@@ -369,6 +372,7 @@ internal static class FrozenReplay {
 			return count;
 		} finally {
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
+			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 }

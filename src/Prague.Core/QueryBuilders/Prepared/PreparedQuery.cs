@@ -206,12 +206,14 @@ internal static class PreparedReplay {
 		where TResult : struct, IJoinResult<TValue>
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return TPlan.Execute(ref builder, pool, clone, skip, take);
 		} finally {
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
+			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 
@@ -226,12 +228,14 @@ internal static class PreparedReplay {
 		where TResolverChain : struct, IResolvers
 		where TResult : struct, IJoinResult<TValue>
 		where TArgs : struct {
+		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return builder.CountCoreJoined<TResult>();
 		} finally {
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
+			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 

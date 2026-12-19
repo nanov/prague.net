@@ -8,16 +8,16 @@ using Microsoft.CodeAnalysis.Text;
 /// <summary>
 ///   CACHE058: a prepared query (<c>Prepare()…Build()</c> / <c>BuildFrozen()</c>) is built once and executed many
 ///   times, so a value written in its chain is read once, when it is built — a bound value, on purpose. A clock read
-///   never means that: <c>UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))</c> is a window that should slide. On the
-///   chain, in a range bound and in an <c>Or</c> / <c>If</c> / <c>Match</c> branch it is read once, always; in a join's
-///   filter callback it is read per execution by <c>Build()</c> but once by a <c>BuildFrozen()</c> that fuses the join,
-///   so the two disagree. Only what is written in the chain is visible here.
+///   never means that: <c>UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))</c> is a window that should slide. That
+///   holds on the chain, in a range bound, in an <c>Or</c> / <c>If</c> / <c>Match</c> branch and in a join's filter
+///   callback, which a prepared <c>JoinWith{T}</c> records once, at build, like a branch. Only what is written in the
+///   chain is visible here.
 /// </summary>
 public partial class CacheGenerator {
 	private static readonly DiagnosticDescriptor PreparedClockRead = new(
 		"CACHE058",
-		"Prepared query: a clock read can be read once, when the query is built",
-		"'{0}' reads the clock in a prepared query. A value in the chain, a range bound or a branch is read once, when the query is built, and so is one in a join callback that BuildFrozen() fuses: every execution then uses that one time. Pass the time through the query arguments with a selector (since => since).",
+		"Prepared query: the clock is read once, when the query is built",
+		"'{0}' reads the clock in a prepared query: it is read once, when the query is built, and every execution uses that one time. Pass the time through the query arguments with a selector (since => since); join callbacks take selectors too.",
 		"CacheGenerator",
 		DiagnosticSeverity.Warning,
 		true);
