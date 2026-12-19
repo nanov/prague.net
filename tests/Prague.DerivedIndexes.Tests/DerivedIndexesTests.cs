@@ -412,6 +412,16 @@ public class DerivedIndexesTests {
 		});
 	}
 
+	[Test]
+	public void ACacheNamedThroughAGlobalUsing_IsTraced() {
+		var tickets = new TicketCache();
+		tickets.AddOrUpdate(new Ticket { Id = 1, Seller = "Ann" });
+		tickets.AddOrUpdate(new Ticket { Id = 2, Seller = "Bo" });
+
+		using var rows = GlobalUsingProbe.SellerQueries.SoldBy(tickets, "Bo").ExecutePooled(default);
+		Assert.That(Ids(rows, t => t.Id), Is.EqualTo(new[] { 2L }));
+	}
+
 	private static FrozenQuery<NoArgs, Ticket> PricedFrom(TicketCache tickets, int floor)
 		=> tickets.Prepare().WithPrice(rb => rb.Gte(floor)).BuildFrozen();
 

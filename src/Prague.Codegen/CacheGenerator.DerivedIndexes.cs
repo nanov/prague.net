@@ -725,7 +725,8 @@ public partial class CacheGenerator {
 	// ---- 2 + 3. record the uses; in an executable, register the index sets ---------------------------------------
 
 	private static void ExecuteDerivedIndexes(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
-		ImmutableArray<(string Cache, int Kind, string Member, int Use, string Scope, Location? Location)> sites, SourceProductionContext context) {
+		ImmutableArray<(string Cache, int Kind, string Member, int Use, string Scope, Location? Location)> sites,
+		ImmutableArray<string> globalUsings, SourceProductionContext context) {
 		// The caches this run generates, by full name; derived or not (a reverse join from a plain cache can need a
 		// derived cache's foreign-key index).
 		var own = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>(StringComparer.Ordinal);
@@ -735,8 +736,15 @@ public partial class CacheGenerator {
 			if (CacheFullNameOf(document) is { } fullName)
 				own[fullName] = (fullName, document);
 		}
-		var anyDerived = own.Values.Any(o => IsDeriveIndexes(o.Document));
-		var globalUsings = anyDerived ? GlobalUsings(compilation) : new List<string>();
+		// A document's derived members, built once per run rather than once per call site.
+		var derivedMembers = new Dictionary<INamedTypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default);
+		bool IsDerivedMember(INamedTypeSymbol document, string member) {
+			if (!derivedMembers.TryGetValue(document, out var names))
+				derivedMembers[document] = names = new HashSet<string>(
+					GetDerivedMembers(document, GetKeyPropertyName(document), ExplicitlyIndexed(document)).Select(m => m.Property.Name),
+					StringComparer.Ordinal);
+			return names.Contains(member);
+		}
 
 		// cache full name -> (document, member -> uses); a window is its own entry, "Stock\u0001<window>" -> Window
 		var uses = new Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)>();
@@ -895,7 +903,7 @@ public partial class CacheGenerator {
 	///   untraceable, which the compiler would reject too.
 	/// </summary>
 	private static (string FullName, INamedTypeSymbol Document)? ResolveByScope(
-		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string name, string scope, List<string> globalUsings) {
+		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string name, string scope, ImmutableArray<string> globalUsings) {
 		var namespaces = new HashSet<string>(globalUsings, StringComparer.Ordinal);
 		foreach (var entry in scope.Split('|')) {
 			if (entry.StartsWith("=", StringComparison.Ordinal))
@@ -917,15 +925,10 @@ public partial class CacheGenerator {
 		return match;
 	}
 
-	private static List<string> GlobalUsings(Compilation compilation) {
-		var namespaces = new List<string>();
-		foreach (var tree in compilation.SyntaxTrees)
-		foreach (var directive in ((CompilationUnitSyntax)tree.GetRoot()).Usings)
-			if (directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is null
-			    && directive.Name is not null && !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
-				namespaces.Add(directive.Name.ToString().Replace("global::", ""));
-		return namespaces;
-	}
+	/// <summary>A <c>global using Some.Namespace;</c>: neither an alias nor <c>static</c>.</summary>
+	private static bool IsGlobalNamespaceUsing(SyntaxNode node)
+		=> node is UsingDirectiveSyntax { Alias: null, Name: not null } directive
+			&& directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword);
 
 	/// <summary>The <c>TValue</c> of a compiled cache class, from its <c>IDataCache&lt;TCache, TKey, TValue&gt;</c>.</summary>
 	private static INamedTypeSymbol? DocumentTypeOf(INamedTypeSymbol cache) {
@@ -933,13 +936,6 @@ public partial class CacheGenerator {
 			if (face.TypeArguments.Length == 3 && face.ToDisplayString().StartsWith(DataCacheItemPrefix, StringComparison.Ordinal))
 				return face.TypeArguments[2] as INamedTypeSymbol;
 		return null;
-	}
-
-	private static bool IsDerivedMember(INamedTypeSymbol document, string member) {
-		foreach (var candidate in GetDerivedMembers(document, GetKeyPropertyName(document), ExplicitlyIndexed(document)))
-			if (candidate.Property.Name == member)
-				return true;
-		return false;
 	}
 
 	private static string? GetKeyPropertyName(INamedTypeSymbol document) {

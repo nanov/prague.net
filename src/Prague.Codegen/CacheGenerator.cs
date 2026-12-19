@@ -59,8 +59,15 @@ public partial class CacheGenerator : IIncrementalGenerator {
 				static (ctx, ct) => GetIndexUse(ctx, ct))
 			.SelectMany(static (uses, _) => uses);
 
-		context.RegisterSourceOutput(compilationAndClasses.Combine(indexUses.Collect()),
-			static (spc, source) => ExecuteDerivedIndexes(source.Left.Left, source.Left.Right!, source.Right, spc));
+		// Global usings come from their own provider, cached per file, instead of a walk over every tree per run.
+		var globalUsings = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (s, _) => IsGlobalNamespaceUsing(s),
+				static (ctx, _) => ((UsingDirectiveSyntax)ctx.Node).Name!.ToString().Replace("global::", ""))
+			.Collect();
+
+		context.RegisterSourceOutput(compilationAndClasses.Combine(indexUses.Collect()).Combine(globalUsings),
+			static (spc, source) => ExecuteDerivedIndexes(source.Left.Left.Left, source.Left.Left.Right!, source.Left.Right, source.Right, spc));
 	}
 
 	private static bool IsSyntaxTargetForGeneration(SyntaxNode node) {
