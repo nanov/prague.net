@@ -253,12 +253,13 @@ public class PreparedJoinCallbackArgsTests {
 	}
 
 	// BindsArgs reads FilterTarget; a filtered resolver that kept the interface's null default would make an
-	// argument-reading callback throw at its first execution. Every Core resolver with a TFilter overrides it.
+	// argument-reading callback throw at its first execution. Every Core resolver with a parameter constrained to IJoinFilter<> overrides it.
 	[Test]
 	public void EveryFilteredResolver_ExposesItsFilterTarget() {
 		var resolvers = typeof(IJoinResolver).Assembly.GetTypes()
 			.Where(t => t.IsValueType && typeof(IJoinResolver).IsAssignableFrom(t)
-				&& t.GetGenericArguments().Any(a => a.Name == "TFilter"))
+				&& t.GetGenericArguments().Any(a => a.GetGenericParameterConstraints()
+					.Any(c => c.IsGenericType && c.GetGenericTypeDefinition() == typeof(IJoinFilter<>))))
 			.ToArray();
 		Assert.That(resolvers, Has.Length.GreaterThanOrEqualTo(8));
 		var getter = typeof(IJoinResolver).GetProperty("FilterTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!;
