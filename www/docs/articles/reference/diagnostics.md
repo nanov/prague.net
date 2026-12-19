@@ -540,6 +540,27 @@ public partial class Order {
 
 Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type, or remove the attribute. Without source generation the type is served by MessagePack's reflection formatter, which honors the opt-out.
 
+## CACHE058 — Clock read once, when a prepared query is built (warning)
+
+Fires when a value in a `Prepare()` chain reads the clock: `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, `Stopwatch.GetTimestamp()` or a `TimeProvider`. A prepared query is built once and executed many times, so a value written in its chain is read once, when it is built. That is what a bound value is for, but a time window should slide: the query keeps the build's time for every execution. The check covers the chain itself, range bounds, `Or` / `If` / `Match` branches, and a join's filter callback, which a frozen query runs once at `BuildFrozen()`.
+
+```csharp
+var recent = customers.Prepare()
+    .UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))   // CACHE058
+    .BuildFrozen();
+```
+
+Pass the time as the query argument instead, so each execution supplies its own:
+
+```csharp
+var changedSince = customers.Prepare<long>()
+    .UpdatedAfter(static since => since)
+    .BuildFrozen();
+using var rows = changedSince.ExecutePooled(nowMs - 300_000);
+```
+
+Argument selectors and `Where` predicates run per execution and per row, so a clock read inside them is not reported. Only what is written in the chain is visible to the check; a value passed in from elsewhere is not.
+
 ## DATACACHE001 — Generate properties from source type (info)
 
 Reported by the `[DataCacheFrom<TSource>]` analyzer when the attribute has no `sourceHash`, i.e. the properties have not been generated yet. The code fix appends them and records the hash. Not a build error; it appears in the IDE's light-bulb menu.

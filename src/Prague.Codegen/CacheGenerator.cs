@@ -87,6 +87,14 @@ public partial class CacheGenerator : IIncrementalGenerator {
 
 		context.RegisterSourceOutput(derived,
 			static (spc, gate) => ExecuteDerivedIndexes(gate.Caches.Compilation, gate.Caches.Types, gate.Sites, gate.GlobalUsings, spc));
+
+		// Prepared chains: a clock read is read once, when the query is built (CACHE058, CacheGenerator.PreparedCallbacks.cs).
+		var clockReads = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (s, _) => IsPreparedCallCandidate(s),
+				static (ctx, ct) => GetPreparedClockReads(ctx, ct))
+			.Where(static r => !r.IsEmpty);
+		context.RegisterSourceOutput(clockReads, static (spc, reads) => ReportPreparedClockReads(spc, reads));
 	}
 
 	private static bool IsSyntaxTargetForGeneration(SyntaxNode node) {
