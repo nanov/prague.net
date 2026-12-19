@@ -152,6 +152,8 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	// The planned form.
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;
 	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps = [];
+	// The Or steps by index, null elsewhere: which value probe is an Or is known at build, not asked per row.
+	private readonly OrStep<TKey, TValue, TArgs>?[] _ors = [];
 	private readonly FilterStep<TValue, TArgs>[] _filters = [];
 	private readonly FilterStep<TValue, TArgs>[] _branchFilters = [];
 	private readonly bool _planned;
@@ -171,9 +173,11 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 		_branchFilters = branchFilters;
 		_planned = true;
 		_testsValue = filters.Length != 0 || branchFilters.Length != 0;
-		foreach (var step in steps) {
-			_testsValue |= step.Side == ProbeSide.Value;
-			_needsRelease |= step.NeedsRelease;
+		_ors = new OrStep<TKey, TValue, TArgs>?[steps.Length];
+		for (var i = 0; i < steps.Length; i++) {
+			_testsValue |= steps[i].Side == ProbeSide.Value;
+			_needsRelease |= steps[i].NeedsRelease;
+			_ors[i] = steps[i] as OrStep<TKey, TValue, TArgs>;
 		}
 	}
 
@@ -256,7 +260,16 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	[SkipLocalsInit]
 	private void BindPlanned(ref FusedBinding binding, in TArgs args) {
 		var stack = new PipelineFrame<TKey>(default);
-		if (!_core.BindProbes(in args, ref stack)) {
+		bool bound;
+		try {
+			bound = _core.BindProbes(in args, ref stack);
+		} catch {
+			// A selector threw mid-bind: what bound before it goes back to its pool, as the main chain's finally does.
+			_core.Release(ref stack);
+			throw;
+		}
+
+		if (!bound) {
 			// A step bound to "no rows": nothing passes. What bound before it is released now.
 			_core.Release(ref stack);
 			binding.Empty = true;
@@ -309,14 +322,15 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 			return true;
 		var frame = Unsafe.As<FusedArgFrame<TArgs>>(binding.Args!);
 		var steps = _steps;
+		var ors = _ors;
 		var probes = ((ReadOnlySpan<byte>)frame.ValueProbes)[..frame.ValueProbeCount];
 		foreach (var s in probes) {
-			var step = steps[s];
 			// An Or probes its branches over the frame's bindings: its own binding points at the stack frame it was
 			// bound in, gone by now.
-			var pass = step.Kind == NarrowerKind.Or
-				? Unsafe.As<OrStep<TKey, TValue, TArgs>>(step).ProbeValue(key, value, in frame.Bindings[s], frame.Bindings)
-				: step.ProbeValue(key, value, in frame.Bindings[s]);
+			var or = ors[s];
+			var pass = or is not null
+				? or.ProbeValue(key, value, in frame.Bindings[s], frame.Bindings)
+				: steps[s].ProbeValue(key, value, in frame.Bindings[s]);
 			if (!pass)
 				return false;
 		}

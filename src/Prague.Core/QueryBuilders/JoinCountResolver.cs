@@ -50,6 +50,8 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	private TFilter _filter;
 
 	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private readonly bool _isInner;
 
 	internal JoinCountResolver(TRightCache rightCache, TBuckets buckets, TFilter filter, bool isInner = false) {

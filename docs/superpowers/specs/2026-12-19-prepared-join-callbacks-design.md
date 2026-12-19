@@ -55,8 +55,9 @@ The resolvers and the T4 join overloads do not change. The recorded chain hides 
   pattern `ArgPredicatePool` already uses. A joined prepared execution enters a scope and exits it in its
   `finally`: `PreparedReplay` and `FrozenReplay` `RunJoined` / `CountJoined`, and `PipelineJoinedExecutor`
   `Execute` / `Count`. Whether it does is decided at build: `PreparedJoinPlan.BindsArgs` walks the resolver chain
-  once and looks for a filter delegate whose target is a `PreparedJoinFilter` that reads the arguments. A plan
-  without one, a constant callback included, pays nothing.
+  once and looks for a filter delegate whose target is a `PreparedJoinFilter` that reads the arguments, or a
+  resolver holding a fused filter bound through the pipeline (`IJoinResolver.HoldsFusedFrame`), whose pooled frame
+  the scope hands back. A plan without either, a constant callback included, pays nothing.
   Scopes nest: an execution inside a predicate restores the outer arguments. Concurrent executions bind their own.
 - **Argument `Where` on the right.** It rents from `ArgPredicatePool<TRightValue, TArgs>`; the filter registers a
   deferred release with the scope. The scope releases it before the left side's pool resets, last in, first out,
@@ -84,12 +85,14 @@ into the same steps the main chain's pipeline binds per execution:
   runs the pipeline's key probes, value probes, top-level `Where`s and the taken arms' `Where`s. An `Or` probes over
   the copied bindings (`OrStep.ProbeValue(…, bindings)`), since its binding's own pointer names the stack frame.
 - A constant prepared callback the probe refuses (an `Or`) falls back to the same compile, so it fuses too; the
-  plan then binds a scope to hand its frame back. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
-  over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
+  resolver that adopts it reports `HoldsFusedFrame`, so the plan binds a scope to hand its frame back. A `JoinOne`
+  never adopts it, and a replay fallback runs the uncompiled chain, so neither pays for a scope.
+- Per execution the shared filter is only read, so concurrent executions do not interfere. An empty step (a unique
+  `In` over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
   replay does.
 - A `JoinOne` fuses a `Where`-only callback, as before (one that narrows by an index keeps its paired read, which
-  measures faster), and tests one predicate per row with no binding to carry it. Each execution binds that predicate into the executor's own copy of the resolver chain
-  (`IJoinResolver.BindFusedArgs`, through `FusedArgBinder`).
+  measures faster), and tests one predicate per row with no binding to carry it. Each execution binds that predicate
+  into the executor's own copy of the resolver chain (`IJoinResolver.BindFusedArgs`, through `FusedArgBinder`).
 
 The steps are built with `FrozenOptions.Default`, not the query's options: under `IndexSideProbes` a join callback's
 argument steps still probe the fetched value where the option would read the index. Only the staleness window
@@ -130,8 +133,12 @@ it is ever needed.
   - `BuildFrozen()` inside a running execution, which must not keep that execution's arguments;
   - `PreparedJoinPlan.BindsArgs`: only a chain with a recorded filter binds;
   - the fused path, against every author and window: an argument `Where` (outer, inner, pooled, `Count`), count and
-    inner-count joins, an argument key step with constant and argument `Where`s, `JoinOne` outer and inner, a branch
-    that stays unfused, concurrent executions, and a fused self-join that must return the predicate pool.
+    inner-count joins, an argument key step with constant and argument `Where`s, `JoinOne` outer and inner,
+    concurrent executions, and a fused self-join that must return the predicate pool;
+  - composites fused: `If`, `Match` (outer, inner, `Count`) and `Or` (outer, count join) reading the arguments, six
+    narrowings, a constant `Or`, an `Or` of empty branches, a projected list `In` (its frame handed back), a
+    selector throwing mid-bind, a `JoinOne` with a constant `Or`, and composites executed concurrently;
+  - reflection guards: every resolver keeping a fused filter reports `HoldsFusedFrame`.
 - `PreparedGeneratedAllocationTests.GeneratedJoinWith_ArgumentCallback_AllocatesNoMoreThanEager`: 72 B per
   execution, the same as eager, for `Build()` and `BuildFrozen()`.
 - Sample: `samples/Prague.Samples/Concepts/PreparedQueries.cs#join-callback-args`, shown in the prepared-queries

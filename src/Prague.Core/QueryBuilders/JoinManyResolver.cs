@@ -53,6 +53,8 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	private TFilter _filter;
 
 	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -380,6 +382,8 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 	private TFilter _filter;
 
 	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private TSelector _selector;
 	private readonly bool _isInner;
 

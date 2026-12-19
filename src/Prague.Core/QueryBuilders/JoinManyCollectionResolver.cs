@@ -69,6 +69,8 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 	private TFilter _filter;
 
 	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private readonly bool _isInner;
 
 	static JoinManyCollectionResolver() {

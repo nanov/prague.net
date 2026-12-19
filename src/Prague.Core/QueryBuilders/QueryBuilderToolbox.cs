@@ -36,6 +36,13 @@ public interface IJoinResolver {
 	internal object? FilterTarget => null;
 
 	/// <summary>
+	///   Read once at build, like <see cref="FilterTarget" />: has this resolver adopted a fused filter whose callback
+	///   binds through the pipeline (<see cref="FusedArgChecks{TKey,TValue}.HasSteps" />)? Its frame is pooled per
+	///   execution, so the plan binds a scope to hand it back, even for a callback that reads no argument.
+	/// </summary>
+	internal bool HoldsFusedFrame => false;
+
+	/// <summary>
 	/// Sorter-only: did the caller ask for the bounded top-K plan (<c>SortBounded</c>) rather than the
 	/// classic full sort (<c>Sort</c>)? The two plans order comparer-equal rows differently — bounded
 	/// breaks ties by encounter order so consecutive pages partition the result, classic leaves them

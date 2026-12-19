@@ -400,6 +400,22 @@ public class PreparedJoinCallbackArgsTests {
 		}
 	}
 
+	// A resolver that keeps a compiled filter may hold a pipeline frame, pooled per execution: without HoldsFusedFrame
+	// the plan binds no scope, and the frame is never handed back. Every resolver with a _fusedFilter reports it.
+	[Test]
+	public void EveryResolverKeepingAFusedFilter_ReportsItsFrame() {
+		var holds = typeof(IJoinResolver).GetProperty("HoldsFusedFrame", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!;
+		var resolvers = typeof(IJoinResolver).Assembly.GetTypes()
+			.Where(t => t.IsValueType && typeof(IJoinResolver).IsAssignableFrom(t))
+			.Where(t => t.GetField("_fusedFilter", BindingFlags.Instance | BindingFlags.NonPublic) is not null)
+			.ToArray();
+		Assert.That(resolvers, Has.Length.GreaterThanOrEqualTo(4));
+		foreach (var resolver in resolvers) {
+			var map = resolver.GetInterfaceMap(typeof(IJoinResolver));
+			Assert.That(map.TargetMethods[Array.IndexOf(map.InterfaceMethods, holds)].DeclaringType, Is.EqualTo(resolver), resolver.Name);
+		}
+	}
+
 	// A fused execution inside a fused predicate on the same thread: the inner one binds, rents and hands back its own
 	// frame and box; the outer one's are where it left them.
 	[Test]
@@ -523,5 +539,55 @@ public class PreparedJoinCallbackArgsTests {
 			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Or(b => b.WithId(3), b => b.WithId(14)).Where(x => x.Year >= 1993)).Execute(),
 				frozen.Execute(at), ManyRow);
 		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
+	}
+
+	// ── Edges of the pipeline-bound form (review of the composite fusion) ─────────────────────────────
+
+	// Both branches narrowed to nothing: no right passes.
+	[Test]
+	public void AnOrOfEmptyBranches_Fuses() {
+		var empty = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.Or(static b => b.WithId(static a => a.BookId + 1000), static b => b.WithId(static a => a.BookId + 2000))).BuildFrozen();
+		AssertFused(empty);
+		foreach (var at in Everywhere())
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.Or(b => b.WithId(at.BookId + 1000), b => b.WithId(at.BookId + 2000))).Execute(),
+				empty.Execute(at), ManyRow);
+	}
+
+	// A projected list In rents when it binds: the frame's owner hands it back when the execution ends.
+	[Test]
+	public void AProjectedListIn_Fuses_AndReturnsItsFrame() {
+		var index = _books.AuthorIdIndex;
+		var values = new ReadOnlyMemory<string>(["2", "5", "7"]);
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(q => q.UseIndex(index, values, int.Parse).Where(static (x, in a) => x.Year >= a.MinYear)).BuildFrozen();
+		AssertFused(frozen);
+		foreach (var at in Everywhere()) {
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.UseIndex(index, values.Span, int.Parse).Where(x => x.Year >= at.MinYear)).Execute(),
+				frozen.Execute(at), ManyRow);
+			Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
+		}
+	}
+
+	// A JoinOne keeps its paired read for a constant Or, and its results.
+	[Test]
+	public void AJoinOneWithAConstantOr_StaysCorrect() {
+		var frozen = _authors.Prepare<At>().JoinWithAuthorProfile(static q => q.Or(static b => b.WithId(1), static b => b.WithId(3))).BuildFrozen();
+		foreach (var at in Everywhere().Take(3))
+			AssertSame(_authors.Query().JoinWithAuthorProfile(q => q.Or(b => b.WithId(1), b => b.WithId(3))).Execute(), frozen.Execute(at), OneRow);
+		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
+	}
+
+	// A selector that throws mid-bind leaves the pools where it found them; the next execution is unaffected.
+	[Test]
+	public void ASelectorThrowingMidBind_LeavesThePoolsClean() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.If(static a => a.BookId < 0 ? throw new InvalidOperationException("boom") : a.OddOnly,
+				static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
+		AssertFused(frozen);
+		Assert.That(() => frozen.Execute(new At(1, 1990, -1, true)), Throws.InvalidOperationException);
+		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
+		var at = new At(1, 1993, 3, true);
+		AssertSame(_authors.Query().WithId(1).JoinWithBook(q => q.Where(x => x.Year >= 1993)).Execute(), frozen.Execute(at), ManyRow);
 	}
 }

@@ -58,11 +58,7 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 		return builder;
 	}
 
-	// A constant chain fused through the pipeline (an Or the probe refused): its frame is pooled per execution, so the
-	// plan binds a scope for it to be handed back in. Set once, at build.
-	private bool _fusedThroughPipeline;
-
-	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates || _fusedThroughPipeline;
+	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates;
 
 	bool IPreparedFusable<TRightKey, TRightValue>.NeedsArgs => _readsArgs || _rentsPredicates;
 
@@ -73,8 +69,6 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 		_chain.Describe(plan);
 		var checks = FusedArgChecks<TRightKey, TRightValue, TArgs>.TryCreate(_cache, plan);
 		filter = checks is null ? null : FusedRightFilter<TRightKey, TRightValue>.ForArgs(checks);
-		if (checks is not null)
-			_fusedThroughPipeline = true;
 		return checks is not null;
 	}
 
@@ -146,8 +140,9 @@ internal static class PreparedJoinProbe {
 }
 
 /// <summary>
-///   Decided at build: does a resolver chain hold a recorded (prepared) join filter? Only then does an execution
-///   bind its arguments for the joins; a plan without one pays nothing.
+///   Decided at build: does a resolver chain hold a recorded (prepared) join filter that reads the arguments, or a
+///   fused filter bound through the pipeline (whose pooled frame the scope hands back)? Only then does an execution
+///   bind a scope for the joins; a plan without one pays nothing.
 /// </summary>
 internal static class PreparedJoinPlan {
 	internal static bool BindsArgs<TResolverChain>(in TResolverChain resolvers) where TResolverChain : struct, IResolvers {
@@ -161,7 +156,7 @@ internal static class PreparedJoinPlan {
 		public bool Found;
 
 		public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver
-			=> Found |= resolver.FilterTarget is IPreparedJoinRelease { NeedsArgs: true };
+			=> Found |= resolver.FilterTarget is IPreparedJoinRelease { NeedsArgs: true } || resolver.HoldsFusedFrame;
 	}
 }
 
