@@ -78,13 +78,17 @@ into the same steps the main chain's pipeline binds per execution:
 - It refuses, and the join stays unfused, for a composite (`Or`, `If`, `Match`), a narrowing without a step, a step
   that rents per execution (`NeedsRelease`), or more than `FusedArgLimits.MaxSteps` (4) narrowings.
 - Each execution binds once. `FusedRightFilter.Bind(ref FusedBinding)` binds every step from `PreparedJoinArgs<TArgs>`
-  into a binding on the fill's stack, as the pipeline binds its own, and rents one predicate box released with the
-  scope. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
+  into a frame rented from `FusedArgFramePool`, and rents one predicate box; the scope hands both back. The frame is
+  pooled, not on the stack, so a constant or unfiltered fused fill keeps its small binding. The shared filter is never written, so concurrent executions do not interfere. An empty step (a unique `In`
   over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
   replay does.
 - A `JoinOne` fuses a `Where`-only callback, as before, and tests one predicate per row with no binding to carry
   it. Each execution binds that predicate into the executor's own copy of the resolver chain
   (`IJoinResolver.BindFusedArgs`, through `FusedArgBinder`).
+
+The steps are built with `FrozenOptions.Default`, not the query's options: under `IndexSideProbes` a join callback's
+argument steps still probe the fetched value where the option would read the index. Only the staleness window
+differs (index state against the fetched row); the answer for a consistent cache is the same.
 
 Cost: a recorded filter allocates nothing extra per execution (72 B, as eager and as a constant callback). Timed
 interleaved in one process, on a loaded machine (load 80–95, so indicative only), minimums per execution for one

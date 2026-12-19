@@ -393,4 +393,52 @@ public class PreparedJoinCallbackArgsTests {
 			}
 		Assert.That(ArgPredicatePool<FknCategory, int>.Mark(), Is.EqualTo(depth));
 	}
+
+	// A fused JoinOne's argument predicate is bound per execution through BindFusedArgs; one that kept the interface's
+	// default would run it on a boxed copy and pass every right. Every fused-lookup resolver implements it.
+	[Test]
+	public void EveryFusedLookupResolver_BindsItsArguments() {
+		var getter = typeof(IJoinResolver).GetMethod("BindFusedArgs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+		var supports = typeof(IJoinResolver).GetProperty("SupportsFusedLookup", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!.GetMethod!;
+		var resolvers = typeof(IJoinResolver).Assembly.GetTypes()
+			.Where(t => t.IsValueType && typeof(IJoinResolver).IsAssignableFrom(t))
+			.Where(t => {
+				var map = t.GetInterfaceMap(typeof(IJoinResolver));
+				return map.TargetMethods[Array.IndexOf(map.InterfaceMethods, supports)].DeclaringType == t;
+			})
+			.ToArray();
+		Assert.That(resolvers, Has.Length.GreaterThanOrEqualTo(4));
+		foreach (var resolver in resolvers) {
+			var map = resolver.GetInterfaceMap(typeof(IJoinResolver));
+			Assert.That(map.TargetMethods[Array.IndexOf(map.InterfaceMethods, getter)].DeclaringType, Is.EqualTo(resolver), resolver.Name);
+		}
+	}
+
+	// More narrowings than a fused argument callback holds: the join stays out of the pass, still right.
+	[Test]
+	public void FiveNarrowings_StayUnfused_AndCorrect() {
+		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId).WithId(static a => a.BookId)
+				.WithId(static a => a.BookId).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		Assert.That(frozen.Explain(), Does.Contain("joins: 1 (fused: 0,"));
+		foreach (var at in Everywhere())
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute(), frozen.Execute(at), ManyRow);
+	}
+
+	// A fused execution inside a fused predicate on the same thread: the inner one binds, rents and hands back its own
+	// frame and box; the outer one's are where it left them.
+	[Test]
+	public void AFusedExecutionInsideAFusedPredicate_KeepsTheOuterBinding() {
+		var innerQuery = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(static q => q.WithId(static a => a.BookId).Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+		var outer = _authors.Prepare<At>().WithId(static a => a.AuthorId)
+			.JoinWithBook(q => q.WithId(static a => a.BookId).Where((b, in a) => innerQuery.Count(new At(a.AuthorId, 2050, b.Id, false)) >= 0 && b.Year >= a.MinYear))
+			.BuildFrozen();
+		AssertFused(outer);
+		var books = ArgPredicatePool<Book, At>.Mark();
+		foreach (var at in Everywhere())
+			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.WithId(at.BookId).Where(b => b.Year >= at.MinYear)).Execute(), outer.Execute(at), ManyRow);
+		Assert.That(ArgPredicatePool<Book, At>.Mark(), Is.EqualTo(books));
+		Assert.That(FusedArgFramePool.Mark(), Is.Zero);
+	}
 }

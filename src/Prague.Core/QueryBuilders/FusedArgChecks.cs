@@ -5,22 +5,62 @@ using System.Runtime.CompilerServices;
 
 /// <summary>
 ///   One execution's state for a fused join filter, on the executing thread's stack: the first equality's lookup
-///   (<see cref="Bound" />), the argument checks' bindings, and the predicate this execution tests rights with — the
-///   filter's own for a constant callback, one bound to the arguments for a recorded prepared one. The filter
-///   itself is shared by every thread executing the query.
+///   (<see cref="Bound" />), the predicate this execution tests rights with — the filter's own for a constant callback,
+///   one bound to the arguments for a recorded prepared one — and, for the latter only, the frame its argument steps
+///   bound into. Small on purpose: every fused fill zeroes one, filtered or not. The filter itself is shared by every
+///   thread executing the query.
 /// </summary>
 internal struct FusedBinding {
 	internal StepBinding Bound;
-	internal FusedArgBindings Args;
 	// A Predicate<TRightValue>; object so the binding stays one type for every right value.
 	internal object? Predicate;
+	// The argument steps' bindings (FusedArgFramePool), null without argument steps.
+	internal StepBinding[]? Args;
 	// A step bound to "no rows" (an empty unique In): no right passes this execution.
 	internal bool Empty;
 }
 
-[InlineArray(FusedArgLimits.MaxSteps)]
-internal struct FusedArgBindings {
-	private StepBinding _element0;
+/// <summary>
+///   Frames of <see cref="StepBinding" />s for fused argument steps, per thread, rented for one execution and handed
+///   back when its <see cref="PreparedJoinArgs{TArgs}" /> scope ends — the <see cref="ArgPredicatePool{TValue,TArgs}" />
+///   pattern, so a fused argument callback allocates nothing per execution once warm.
+/// </summary>
+internal sealed class FusedArgFramePool : IPreparedJoinRelease {
+	internal static readonly FusedArgFramePool Instance = new();
+
+	[ThreadStatic] private static StepBinding[]?[]? _frames;
+	[ThreadStatic] private static int _depth;
+
+	private FusedArgFramePool() { }
+
+	internal static int Mark() => _depth;
+
+	/// <summary>A zeroed frame, valid until the enclosing <see cref="Reset" />.</summary>
+	internal static StepBinding[] Rent() {
+		var frames = _frames;
+		var depth = _depth;
+		if (frames is null || depth == frames.Length) {
+			Array.Resize(ref _frames, Math.Max(4, depth * 2));
+			frames = _frames;
+		}
+
+		var frame = frames[depth] ??= new StepBinding[FusedArgLimits.MaxSteps];
+		_depth = depth + 1;
+		return frame;
+	}
+
+	internal static void Reset(int mark) {
+		var frames = _frames;
+		for (var i = _depth - 1; i >= mark; i--)
+			// Cleared on the way back: a frame holds references (buckets, spans) a later execution must not see.
+			Array.Clear(frames![i]!);
+		if (mark < _depth)
+			_depth = mark;
+	}
+
+	bool IPreparedJoinRelease.NeedsArgs => true;
+
+	void IPreparedJoinRelease.Release(int mark) => Reset(mark);
 }
 
 internal static class FusedArgLimits {
@@ -129,8 +169,13 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	internal override void Bind(ref FusedBinding binding) {
 		var args = Args();
 		var steps = _steps;
+		if (steps.Length != 0) {
+			PreparedJoinArgs<TArgs>.Defer(FusedArgFramePool.Instance, FusedArgFramePool.Mark());
+			binding.Args = FusedArgFramePool.Rent();
+		}
+
 		for (var i = 0; i < steps.Length; i++) {
-			ref var step = ref binding.Args[i];
+			ref var step = ref binding.Args![i];
 			step.Activation = steps[i].Bind(in args, ref step);
 			// A step on "no rows" empties the right side; an inactive one (an open range, an empty list In) narrows nothing.
 			if (step.Activation == StepActivation.Empty)
@@ -153,8 +198,9 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 		if (binding.Empty)
 			return false;
 		var steps = _steps;
+		var frame = binding.Args;
 		foreach (var i in _keySteps) {
-			ref readonly var step = ref binding.Args[i];
+			ref readonly var step = ref frame![i];
 			if (step.Activation == StepActivation.Active && !steps[i].ProbeKey(key, in step))
 				return false;
 		}
@@ -165,8 +211,9 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal override bool MatchesValue(TKey key, TValue value, in FusedBinding binding) {
 		var steps = _steps;
+		var frame = binding.Args;
 		foreach (var i in _valueSteps) {
-			ref readonly var step = ref binding.Args[i];
+			ref readonly var step = ref frame![i];
 			if (step.Activation == StepActivation.Active && !steps[i].ProbeValue(key, value, in step))
 				return false;
 		}
