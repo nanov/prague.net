@@ -69,6 +69,8 @@ internal sealed class PreparedJoinedQuery<TKey, TValue, TArgs, TChain, TResolver
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
 	private readonly TChain _chain;
 	private readonly TResolverChain _resolvers;
+	// Decided at build: a chain without a recorded (prepared) join filter binds no arguments per execution.
+	private readonly bool _bindsArgs;
 	// What the eager join extensions accumulated through AddResolver(isMany): the joined container
 	// sizes its pooled 1:N slots from it, so it travels with the chain it describes.
 	private readonly int _manyCount;
@@ -77,6 +79,7 @@ internal sealed class PreparedJoinedQuery<TKey, TValue, TArgs, TChain, TResolver
 		_cache = cache;
 		_chain = chain;
 		_resolvers = resolvers;
+		_bindsArgs = PreparedJoinPlan.BindsArgs(in resolvers);
 		_manyCount = manyCount;
 	}
 
@@ -93,9 +96,9 @@ internal sealed class PreparedJoinedQuery<TKey, TValue, TArgs, TChain, TResolver
 		=> Run(in args, true, true, skip, take);
 
 	public override int Count(in TArgs args)
-		=> PreparedReplay.CountJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(_cache, in _chain, in _resolvers, _manyCount, in args);
+		=> PreparedReplay.CountJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(_cache, in _chain, in _resolvers, _manyCount, in args, _bindsArgs);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private QueryResults<TResult> Run(in TArgs args, bool pool, bool clone, int skip, int take)
-		=> PreparedReplay.RunJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan>(_cache, in _chain, in _resolvers, _manyCount, in args, pool, clone, skip, take);
+		=> PreparedReplay.RunJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan>(_cache, in _chain, in _resolvers, _manyCount, in args, pool, clone, skip, take, _bindsArgs);
 }

@@ -52,16 +52,19 @@ The resolvers and the T4 join overloads do not change. The recorded chain hides 
   `ILiveQuery`, implemented by the executable and non-executable discriminators only. A prepared receiver binds the
   twin and never both.
 - **Arguments.** `PreparedJoinArgs<TArgs>` holds the current execution's arguments in a thread-static slot, the
-  pattern `ArgPredicatePool` already uses. Every joined prepared execution enters a scope and exits it in its
+  pattern `ArgPredicatePool` already uses. A joined prepared execution enters a scope and exits it in its
   `finally`: `PreparedReplay` and `FrozenReplay` `RunJoined` / `CountJoined`, and `PipelineJoinedExecutor`
-  `Execute` / `Count`. Scopes nest: an execution inside a predicate restores the outer arguments. Concurrent
-  executions bind their own.
+  `Execute` / `Count`. Whether it does is decided at build: `PreparedJoinPlan.BindsArgs` walks the resolver chain
+  once and looks for a filter delegate whose target is a `PreparedJoinFilter`. A plan without one pays nothing.
+  Scopes nest: an execution inside a predicate restores the outer arguments. Concurrent executions bind their own.
 - **Argument `Where` on the right.** It rents from `ArgPredicatePool<TRightValue, TArgs>`; the filter registers a
-  deferred release with the scope, which resets the pool when the execution ends.
+  deferred release with the scope. The scope releases it before the left side's pool resets, last in, first out,
+  because a cache joined to itself shares one pool for both sides.
 
 ## Frozen fusion
 
-The frozen planner's build probe calls the filter delegate outside any execution:
+The frozen planner's build probe calls the filter delegate with `PreparedJoinProbe` set, so the filter never sees
+an execution's arguments, even when `BuildFrozen()` runs inside one:
 
 - A chain that reads no argument replays with `default`, its values being constants, and fuses exactly as before.
 - A chain that reads an argument throws there. The probe reads that as "not fusable", and the join runs after the
@@ -69,6 +72,15 @@ The frozen planner's build probe calls the filter delegate outside any execution
 
 Fusing an argument-reading callback needs the fused checks to rebind per execution, as the pipeline's own steps do.
 That is a later step; nothing here blocks it.
+
+## Breaking changes
+
+- `Prepare()…JoinWith{T}((q, state) => …, state)` no longer compiles. Capture the value, since the callback runs
+  once, or put it in `TArgs`.
+- A prepared `JoinWith{T}` callback must use what the prepared builder offers. A call that only the eager builder has
+  no longer binds.
+- `Build()` runs a `JoinWith{T}` callback once, at build, instead of on every execution. A callback that read a
+  mutable local per execution now reads it once; CACHE058 flags only the clock.
 
 ## Not covered
 
@@ -85,7 +97,12 @@ it is ever needed.
   - the callback running once;
   - a constant callback still fusing;
   - concurrent executions;
-  - an execution nested inside a predicate.
+  - an execution nested inside a predicate;
+  - `Or` and `Match` inside the callback, and `Build()` count / inner-count with a key selector;
+  - a cache joined to itself with an argument `Where` on both sides, which must leave the predicate pool where it
+    found it;
+  - `BuildFrozen()` inside a running execution, which must not keep that execution's arguments;
+  - `PreparedJoinPlan.BindsArgs`: only a chain with a recorded filter binds.
 - `PreparedGeneratedAllocationTests.GeneratedJoinWith_ArgumentCallback_AllocatesNoMoreThanEager`: 72 B per
   execution, the same as eager, for `Build()` and `BuildFrozen()`.
 - Sample: `samples/Prague.Samples/Concepts/PreparedQueries.cs#join-callback-args`, shown in the prepared-queries

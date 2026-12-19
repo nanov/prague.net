@@ -65,6 +65,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	where TArgs : struct {
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;
 	private readonly TResolverChain _resolvers;
+	// Decided at build: a chain without a recorded (prepared) join filter binds no arguments per execution.
+	private readonly bool _bindsArgs;
 	private readonly int _manyCount;
 	// A bit per chain position filled in the pass; the rest (unfused outer joins, the sorter) run after it.
 	private readonly int _fusedMask;
@@ -85,6 +87,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		FilterStep<TValue, TArgs>[]? branchFilters = null) {
 		_core = new(cache, steps, filters, fused, plan, branchFilters);
 		_resolvers = resolvers;
+		_bindsArgs = PreparedJoinPlan.BindsArgs(in resolvers);
 		_manyCount = manyCount;
 		_fusedMask = shape.FusedMask;
 		_allFused = shape.Joins == shape.FusedJoins;
@@ -120,6 +123,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	// zeroes the rest (its bindings hold references and an activation state the steps read back).
 	// The scope binds the arguments for the recorded (prepared) join filters an unfused join replays.
 	public QueryResults<TResult> Execute(in TArgs args, bool pool, bool clone, int skip, int take) {
+		if (!_bindsArgs)
+			return ExecuteCore(in args, pool, clone, skip, take);
 		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		try {
 			return ExecuteCore(in args, pool, clone, skip, take);
@@ -152,6 +157,8 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	// inner JoinMany's answer per left is its fan-out's (the filter callback decides too), so that count
 	// forms the rows and runs the inner fills — what eager's CountCoreJoined does when it runs the inner phase.
 	public int Count(in TArgs args) {
+		if (!_bindsArgs)
+			return CountCore(in args);
 		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
 		try {
 			return CountCore(in args);

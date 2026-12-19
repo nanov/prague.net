@@ -1124,6 +1124,32 @@ public partial class CacheGenerator {
 			keyTypeName, documentTypeName, nonExec, ReturnType($"JoinFilter<{nonExec}>"), delegateName, baseDelegateArgs);
 	}
 
+	/// <summary>The comma-separated type arguments of a generic type name, split at bracket depth zero.</summary>
+	private static List<string> TopLevelTypeArguments(string type) {
+		var result = new List<string>();
+		var open = type.IndexOf('<');
+		if (open < 0 || !type.EndsWith(">", StringComparison.Ordinal))
+			return result;
+		var depth = 0;
+		var from = open + 1;
+		for (var i = from; i < type.Length - 1; i++) {
+			switch (type[i]) {
+				case '<':
+					depth++;
+					break;
+				case '>':
+					depth--;
+					break;
+				case ',' when depth == 0:
+					result.Add(type.Substring(from, i - from).Trim());
+					from = i + 1;
+					break;
+			}
+		}
+		result.Add(type.Substring(from, type.Length - 1 - from).Trim());
+		return result;
+	}
+
 	/// <summary>
 	///   (d) The prepared twin of a filtered <c>JoinWith{T}</c>: on a <c>Prepare()</c> builder the callback gets the
 	///   right cache's prepared builder, with the query's <c>TArgs</c>, so it narrows the right side exactly as the
@@ -1147,20 +1173,26 @@ public partial class CacheGenerator {
 		string eagerReturnType,
 		string delegateName,
 		string baseDelegateArgs) {
-		const string CacheMarker = "NonExecutableQuery<";
-		const string PairedMarker = ">, PairedCacheQueryBuilderCoreCombined<";
-		const string BaseMarker = "Resolvers<BaseResolver<";
-		var rightCache = nonExec.Substring(nonExec.IndexOf(CacheMarker, StringComparison.Ordinal) + CacheMarker.Length);
-		rightCache = rightCache.Substring(0, rightCache.IndexOf(PairedMarker, StringComparison.Ordinal));
-		var keyAndValue = nonExec.Substring(nonExec.IndexOf(BaseMarker, StringComparison.Ordinal) + BaseMarker.Length);
-		keyAndValue = keyAndValue.Substring(0, keyAndValue.IndexOf(">>", StringComparison.Ordinal));
-		var rightValue = nonExec.Substring(nonExec.LastIndexOf(">>, ", StringComparison.Ordinal) + 4).TrimEnd('>');
-		var rightKey = keyAndValue.Substring(0, keyAndValue.Length - rightValue.Length - 2);
+		// The eager filter builder is CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, Paired…, TRightKey,
+		// TRightValue, Resolvers<…>, TRightValue>, as this generator wrote it: split its arguments at depth 0.
+		var builderArgs = TopLevelTypeArguments(nonExec);
+		const string NonExecPrefix = "Prague.Core.TypeSystem.NonExecutableQuery<";
+		if (builderArgs.Count != 6 || !builderArgs[0].StartsWith(NonExecPrefix, StringComparison.Ordinal))
+			return;
+		var rightCache = builderArgs[0].Substring(NonExecPrefix.Length, builderArgs[0].Length - NonExecPrefix.Length - 1);
+		var rightKey = builderArgs[2];
+		var rightValue = builderArgs[3];
 
-		var cacheClass = constraints.Substring(constraints.IndexOf("ICacheCarrier<", StringComparison.Ordinal) + "ICacheCarrier<".Length);
+		const string CarrierMarker = "ICacheCarrier<";
+		var carrierAt = constraints.IndexOf(CarrierMarker, StringComparison.Ordinal);
+		if (carrierAt < 0)
+			return;
+		var cacheClass = constraints.Substring(carrierAt + CarrierMarker.Length);
 		cacheClass = cacheClass.Substring(0, cacheClass.IndexOf('>'));
 		var rightCacheInstance = baseDelegateArgs.Split([", "], StringSplitOptions.None)
-			.First(a => a.StartsWith("cache.", StringComparison.Ordinal) && a.EndsWith("!", StringComparison.Ordinal));
+			.FirstOrDefault(a => a.StartsWith("cache.", StringComparison.Ordinal) && a.EndsWith("!", StringComparison.Ordinal));
+		if (rightCacheInstance is null)
+			return;
 
 		string Prepared(string text)
 			=> text.Replace("TDiscriminator, TExecutor,",
@@ -1184,7 +1216,7 @@ public partial class CacheGenerator {
 		sb.AppendLine("        {");
 		sb.AppendLine($"            var cache = {Prepared(getCacheCode)};");
 		sb.AppendLine($"            var recorded = PreparedJoinFilters.Record({rightCacheInstance}, filter);");
-		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs}, q => recorded.Apply(q));");
+		sb.AppendLine($"            return Unsafe.AsRef(in builder).{delegateName}({baseDelegateArgs}, recorded.Apply);");
 		sb.AppendLine("        }");
 	}
 

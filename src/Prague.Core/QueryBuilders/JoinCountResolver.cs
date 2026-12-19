@@ -48,6 +48,8 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	private readonly TRightCache _rightCache;
 	private TBuckets _buckets;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private readonly bool _isInner;
 
 	internal JoinCountResolver(TRightCache rightCache, TBuckets buckets, TFilter filter, bool isInner = false) {

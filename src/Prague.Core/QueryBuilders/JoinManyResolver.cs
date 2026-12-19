@@ -51,6 +51,8 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TIndexKey> _rightIndex;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -376,6 +378,8 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TRightIndexKey> _rightIndex;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private TSelector _selector;
 	private readonly bool _isInner;
 

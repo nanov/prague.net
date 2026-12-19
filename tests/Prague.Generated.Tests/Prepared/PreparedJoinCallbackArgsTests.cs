@@ -29,6 +29,7 @@ public class PreparedJoinCallbackArgsTests {
 			.Register<AuthorCache>()
 			.Register<BookCache>()
 			.Register<AuthorProfileCache>()
+			.Register<FknCategoryCache>()
 			.Build();
 		_authors = _registry.GetCache<AuthorCache>();
 		_books = _registry.GetCache<BookCache>();
@@ -40,7 +41,14 @@ public class PreparedJoinCallbackArgsTests {
 			_books.AddOrUpdate(new Book { Id = b, Title = $"B{b}", AuthorId = b % 11, Year = 1990 + b % 7 });
 		for (var p = 0; p < 6; p++)
 			_profiles.AddOrUpdate(new AuthorProfile { Id = p, AuthorId = p, Bio = $"bio{p}", Website = "" });
+		_categories = _registry.GetCache<FknCategoryCache>();
+		for (var c = 0; c < 20; c++)
+			_categories.AddOrUpdate(new FknCategory { Id = c, ParentId = c / 3, Name = $"C{c}" });
 	}
+
+	private FknCategoryCache _categories = null!;
+
+	private static string CategoryRow(JoinResult<FknCategory, FknCategory?> r) => $"{r.Left.Id}|{(r.Right is null ? "-" : r.Right.Id.ToString())}";
 
 	private static string ManyRow(JoinResult<Author, QueryResults<Book>> r) {
 		var ids = new int[r.Right.Count];
@@ -165,5 +173,79 @@ public class PreparedJoinCallbackArgsTests {
 			.Build();
 		foreach (var w in Windows)
 			AssertSame(_authors.Query().JoinWithBook(q => q.Where(b => b.Year >= w.MinYear)).Execute(), outer.Execute(w), ManyRow);
+	}
+
+	// A cache joined to itself: the left and the right argument Where rent from one pool, and every execution must
+	// hand back what it rented — the depth ratcheting up by one per execution was the bug.
+	[Test]
+	public void SelfJoin_ArgWhereOnBothSides_ReturnsThePool() {
+		var built = _categories.Prepare<int>().Where(static (c, in min) => c.Id >= min)
+			.JoinWithFknCategory(static q => q.Where(static (p, in min) => p.Id >= min / 2)).Build();
+		var frozen = _categories.Prepare<int>().Where(static (c, in min) => c.Id >= min)
+			.JoinWithFknCategory(static q => q.Where(static (p, in min) => p.Id >= min / 2)).BuildFrozen();
+		var depth = ArgPredicatePool<FknCategory, int>.Mark();
+		for (var round = 0; round < 50; round++) {
+			foreach (var min in new[] { 0, 4, 9, 30 }) {
+				var eager = _categories.Query().Where(c => c.Id >= min).JoinWithFknCategory(q => q.Where(p => p.Id >= min / 2)).Execute();
+				AssertSame(eager, built.Execute(min), CategoryRow);
+				using var rows = frozen.ExecutePooled(min);
+				AssertSame(_categories.Query().Where(c => c.Id >= min).JoinWithFknCategory(q => q.Where(p => p.Id >= min / 2)).Execute(), rows, CategoryRow);
+			}
+		}
+		Assert.That(ArgPredicatePool<FknCategory, int>.Mark(), Is.EqualTo(depth));
+	}
+
+	// BuildFrozen() inside a running execution with the same TArgs: the build probe must not see that execution's
+	// arguments, or a fused check would keep them for good.
+	[Test]
+	public void BuildFrozenInsideAnExecution_DoesNotKeepItsArguments() {
+		FrozenQuery<Window, JoinResult<Author, QueryResults<Book>>>? inner = null;
+		var outer = _authors.Prepare<Window>().JoinWithBook(q => q.Where((b, in a) => {
+			inner ??= _authors.Prepare<Window>().WithId(static a => a.BookId % 12)
+				.JoinWithBook(static q => q.Where(static (b, in a) => b.Year >= a.MinYear)).BuildFrozen();
+			return b.Year >= a.MinYear;
+		})).Build();
+		outer.Execute(Windows[2]);
+		Assert.That(inner, Is.Not.Null);
+		foreach (var w in Windows)
+			AssertSame(_authors.Query().WithId(w.BookId % 12).JoinWithBook(q => q.Where(b => b.Year >= w.MinYear)).Execute(), inner!.Execute(w), ManyRow);
+	}
+
+	[Test]
+	public void OrAndMatchInTheCallback_FollowTheArguments() {
+		var or = _authors.Prepare<Window>()
+			.JoinWithBook(static q => q.Or(static b => b.WithId(static a => a.BookId), static b => b.WithId(5))).BuildFrozen();
+		var match = _authors.Prepare<Window>()
+			.JoinWithBook(static q => q.Match(static a => a.OddOnly, static m => m
+				.Case(true, static b => b.Where(static x => x.Id % 2 == 1))
+				.Default(static b => b.Where(static (x, in a) => x.Year >= a.MinYear))))
+			.Build();
+		foreach (var w in Windows) {
+			AssertSame(_authors.Query().JoinWithBook(q => q.Or(b => b.WithId(w.BookId), b => b.WithId(5))).Execute(), or.Execute(w), ManyRow);
+			var eager = w.OddOnly
+				? _authors.Query().JoinWithBook(q => q.Where(x => x.Id % 2 == 1)).Execute()
+				: _authors.Query().JoinWithBook(q => q.Where(x => x.Year >= w.MinYear)).Execute();
+			AssertSame(eager, match.Execute(w), ManyRow);
+		}
+	}
+
+	[Test]
+	public void Build_CountAndInnerCount_WithAKeySelector() {
+		var count = _authors.Prepare<Window>().CountJoinWithBook(static q => q.WithId(static a => a.BookId)).Build();
+		var innerCount = _authors.Prepare<Window>().InnerCountJoinWithBook(static q => q.WithId(static a => a.BookId)).Build();
+		foreach (var w in Windows) {
+			AssertSame(_authors.Query().CountJoinWithBook(q => q.WithId(w.BookId)).Execute(), count.Execute(w), CountRow);
+			AssertSame(_authors.Query().InnerCountJoinWithBook(q => q.WithId(w.BookId)).Execute(), innerCount.Execute(w), CountRow);
+			Assert.That(innerCount.Count(w), Is.EqualTo(_authors.Query().InnerCountJoinWithBook(q => q.WithId(w.BookId)).Count()));
+		}
+	}
+
+	// Decided at build: only a chain with a recorded join filter binds the arguments per execution.
+	[Test]
+	public void OnlyAPlanWithAPreparedJoinFilter_BindsTheArguments() {
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook()._resolverChain), Is.False);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Query().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.False);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.True);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithAuthorProfile().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.True);
 	}
 }

@@ -198,7 +198,7 @@ internal static class PreparedReplay {
 	// reset brackets the whole execution because that inner pass applies the filter too.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static QueryResults<TResult> RunJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan>(
-		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool pool, bool clone, int skip, int take)
+		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool pool, bool clone, int skip, int take, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -206,14 +206,16 @@ internal static class PreparedReplay {
 		where TResult : struct, IJoinResult<TValue>
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
-		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
+		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return TPlan.Execute(ref builder, pool, clone, skip, take);
 		} finally {
+			// The joins' right-side boxes were rented after the left's: release them first (one pool when a cache joins itself).
+			if (bindsArgs)
+				PreparedJoinArgs<TArgs>.Exit(in scope);
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
-			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 
@@ -221,21 +223,23 @@ internal static class PreparedReplay {
 	// runs the indexed-inner narrowing so inner joins count matched lefts only.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static int CountJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(
-		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args)
+		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TResult : struct, IJoinResult<TValue>
 		where TArgs : struct {
-		var scope = PreparedJoinArgs<TArgs>.Enter(in args);
+		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return builder.CountCoreJoined<TResult>();
 		} finally {
+			// The joins' right-side boxes were rented after the left's: release them first (one pool when a cache joins itself).
+			if (bindsArgs)
+				PreparedJoinArgs<TArgs>.Exit(in scope);
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
-			PreparedJoinArgs<TArgs>.Exit(in scope);
 		}
 	}
 

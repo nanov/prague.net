@@ -67,6 +67,8 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 	private readonly TRightCache _rightCache;
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private readonly bool _isInner;
 
 	static JoinManyCollectionResolver() {

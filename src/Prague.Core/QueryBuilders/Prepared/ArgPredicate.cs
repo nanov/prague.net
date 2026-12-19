@@ -119,7 +119,7 @@ internal static class ArgPredicatePool<TValue, TArgs>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void Reset(int mark) {
 		var depth = _depth;
-		if (depth == mark)
+		if (depth <= mark)
 			return;
 		Pop(mark, depth);
 	}

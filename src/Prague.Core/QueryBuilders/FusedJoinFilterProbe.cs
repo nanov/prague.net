@@ -53,11 +53,15 @@ internal static class FusedJoinFilterProbe {
 			probe,
 			new Resolvers<BaseResolver<TRightKey, TRightValue>>(new BaseResolver<TRightKey, TRightValue>()),
 			0);
+		PreparedJoinProbe.Enter();
 		try {
 			builder = filter.Apply(builder);
 		} catch {
-			// The callback throws at execution too; leave it there rather than at build.
+			// The callback throws at execution too; leave it there rather than at build. A recorded prepared
+			// filter that reads the arguments throws here by design: it cannot be compiled ahead of them.
 			return false;
+		} finally {
+			PreparedJoinProbe.Exit();
 		}
 
 		return Unsafe.AsRef(in builder._leftQuery).TryGetProbedFilter(out predicate);

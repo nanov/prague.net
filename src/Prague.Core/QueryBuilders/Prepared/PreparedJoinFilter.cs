@@ -42,11 +42,15 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 		Apply<TLeft>(CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeft, TRightKey, TRightValue>, TRightKey,
 			TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue> builder)
 		where TLeft : notnull {
-		if (!PreparedJoinArgs<TArgs>.TryGet(out var args) && _readsArgs)
-			ThrowUnbound();
-		// An argument Where rents a predicate box valid until the execution ends; the scope resets it then.
-		if (_rentsPredicates)
+		// The frozen planner's probe runs this at build, possibly inside another execution: never with its arguments.
+		if (PreparedJoinProbe.Active || !PreparedJoinArgs<TArgs>.TryGet(out var args)) {
+			if (_readsArgs)
+				ThrowUnbound();
+			args = default;
+		} else if (_rentsPredicates) {
+			// An argument Where rents a predicate box valid until the execution ends; the scope resets it then.
 			PreparedJoinArgs<TArgs>.Defer(this, ArgPredicatePool<TRightValue, TArgs>.Mark());
+		}
 		_chain.Replay(ref builder._leftQuery, in args);
 		return builder;
 	}
@@ -92,6 +96,37 @@ public static class PreparedJoinFilters {
 
 internal interface IPreparedJoinRelease {
 	void Release(int mark);
+}
+
+/// <summary>Set while the frozen planner probes a join filter at build: a recorded filter then runs with no arguments.</summary>
+internal static class PreparedJoinProbe {
+	[ThreadStatic] private static int _depth;
+
+	internal static bool Active => _depth != 0;
+
+	internal static void Enter() => _depth++;
+
+	internal static void Exit() => _depth--;
+}
+
+/// <summary>
+///   Decided at build: does a resolver chain hold a recorded (prepared) join filter? Only then does an execution
+///   bind its arguments for the joins; a plan without one pays nothing.
+/// </summary>
+internal static class PreparedJoinPlan {
+	internal static bool BindsArgs<TResolverChain>(in TResolverChain resolvers) where TResolverChain : struct, IResolvers {
+		var scan = new Scan();
+		var copy = resolvers;
+		copy.Execute(ref scan);
+		return scan.Found;
+	}
+
+	private struct Scan : IResolverExecutor {
+		public bool Found;
+
+		public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver
+			=> Found |= resolver.FilterTarget is IPreparedJoinRelease;
+	}
 }
 
 /// <summary>

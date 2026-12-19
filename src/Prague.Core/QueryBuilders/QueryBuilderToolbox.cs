@@ -27,6 +27,9 @@ public interface IJoinResolver {
 	static abstract bool IsSorter { get; }
 	bool Inner { get; }
 
+	/// <summary>The target of the join's filter delegate, read once at build (a prepared join filter there makes the plan bind its arguments per execution); null without a filter.</summary>
+	internal object? FilterTarget => null;
+
 	/// <summary>
 	/// Sorter-only: did the caller ask for the bounded top-K plan (<c>SortBounded</c>) rather than the
 	/// classic full sort (<c>Sort</c>)? The two plans order comparer-equal rows differently — bounded

@@ -23,6 +23,9 @@ public interface IJoinFilter<TBuilder> {
 	static virtual bool IsNoOp => false;
 
 	TBuilder Apply(TBuilder q);
+
+	/// <summary>The filter delegate's target, for the build-time check; null for the identity filter.</summary>
+	object? Target { get; }
 }
 
 /// <summary>
@@ -34,6 +37,8 @@ public readonly struct NoFilter<TBuilder> : IJoinFilter<TBuilder> {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => q;
+
+	public object? Target => null;
 }
 
 /// <summary>
@@ -46,6 +51,8 @@ public readonly struct JoinFilter<TBuilder> : IJoinFilter<TBuilder> {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => _filter(q);
+
+	public object? Target => _filter?.Target;
 }
 
 /// <summary>
@@ -64,6 +71,8 @@ public readonly struct JoinFilterWithArg<TBuilder, TArg> : IJoinFilter<TBuilder>
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => _filter(q, _arg);
+
+	public object? Target => _filter?.Target;
 }
 
 // ── Key-selector strategy interface and structs ──────────────────────────────
@@ -169,6 +178,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	// Cache.Cache interface call (TRightCache is a reference type parameter — shared code) each time.
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 	private ValueDictionary<TLeftKey, TRightValue, DefaultKeyComparer<TLeftKey>> _narrowedValues;
@@ -728,6 +739,8 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 
@@ -1334,6 +1347,8 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -1775,6 +1790,8 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 
