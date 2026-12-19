@@ -113,11 +113,12 @@ Attributes (all in namespace Prague.Core):
                                                 value, so an equality use gets a unique index.
 
 Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
-  * Every member of a supported type (int, long, short, byte, uint, ulong, decimal, char, bool,
-    string, enums, DateTime, DateTimeOffset, Guid, their nullable forms, List<T>/T[] of those) gets the WithX overloads an indexed member gets,
-    prepared and eager: WithX(v) / In; range overloads when orderable; WithX() / WithoutX() when
-    nullable; WithoutX(constant) except decimal/DateTime/DateTimeOffset/Guid; WithX(element) for a
-    collection.
+  * Every member of a supported type gets the WithX overloads an indexed member gets, prepared and
+    eager. Types: int, long, short, byte, uint, ulong, decimal, char, bool, string, enums, DateTime,
+    DateTimeOffset, Guid and their nullable forms; List<T>/T[] of a non-nullable one of those.
+    Overloads: WithX(v) / In always; range overloads when orderable (not enums); WithX() / WithoutX()
+    on a nullable scalar; WithoutX(constant) on a scalar except decimal/DateTime/DateTimeOffset/Guid;
+    WithX(element) on a collection, and nothing else.
   * Each project records its WithX uses as hidden [assembly: PragueIndexUse(...)] attributes. The
     executable (OutputType=Exe, test projects included) generates the indexes from its own uses and
     every referenced assembly's; a [ModuleInitializer] registers them before any cache is built.
