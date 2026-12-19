@@ -542,7 +542,7 @@ Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type, or remov
 
 ## CACHE058 — Clock read once, when a prepared query is built (warning)
 
-Fires when a value in a `Prepare()` chain reads the clock: `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, `Stopwatch.GetTimestamp()` or a `TimeProvider`. A prepared query is built once and executed many times, so a value written in its chain is read once, when it is built. That is what a bound value is for, but a time window should slide: the query keeps the build's time for every execution. The check covers the chain itself, range bounds, `Or` / `If` / `Match` branches, and a join's filter callback, which a frozen query runs once at `BuildFrozen()`.
+Fires when a value in a `Prepare()` chain reads the clock: `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, `Stopwatch.GetTimestamp()` or a `TimeProvider`. A prepared query is built once and executed many times, so a value written in its chain is read once, when it is built. That is what a bound value is for, but a time window should slide: the query keeps the build's time for every execution. This holds on the chain itself, in range bounds and in `Or` / `If` / `Match` branches. A join's filter callback is reported too: `Build()` runs it on every execution, but a `BuildFrozen()` that fuses the join runs it once, so the two forms of the same query would disagree.
 
 ```csharp
 var recent = customers.Prepare()
@@ -550,7 +550,7 @@ var recent = customers.Prepare()
     .BuildFrozen();
 ```
 
-Pass the time as the query argument instead, so each execution supplies its own:
+Pass the time as the query argument instead, so each execution supplies its own (`UpdatedAfter` needs the cache's global last-update index; a range index takes selectors the same way: `WithAt(static a => a.Since, static a => null)`):
 
 ```csharp
 var changedSince = customers.Prepare<long>()

@@ -3,29 +3,37 @@ namespace Prague.Codegen;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 /// <summary>
 ///   CACHE058: a prepared query (<c>Prepare()…Build()</c> / <c>BuildFrozen()</c>) is built once and executed many
 ///   times, so a value written in its chain is read once, when it is built — a bound value, on purpose. A clock read
-///   never means that: <c>UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))</c> is a window that should slide, and a frozen
-///   query keeps the build's time for good (inside a join callback too, which a fused join runs once, at
-///   <c>BuildFrozen()</c>). Only what is written in the chain is visible here.
+///   never means that: <c>UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))</c> is a window that should slide. On the
+///   chain, in a range bound and in an <c>Or</c> / <c>If</c> / <c>Match</c> branch it is read once, always; in a join's
+///   filter callback it is read per execution by <c>Build()</c> but once by a <c>BuildFrozen()</c> that fuses the join,
+///   so the two disagree. Only what is written in the chain is visible here.
 /// </summary>
 public partial class CacheGenerator {
 	private static readonly DiagnosticDescriptor PreparedClockRead = new(
 		"CACHE058",
-		"Prepared query: the clock is read once, when the query is built",
-		"'{0}' reads the clock once, when the prepared query is built: every execution uses that one time. Pass the time through the query arguments, e.g. (in TArgs a) => a.Since.",
+		"Prepared query: a clock read can be read once, when the query is built",
+		"'{0}' reads the clock in a prepared query. A value in the chain, a range bound or a branch is read once, when the query is built, and so is one in a join callback that BuildFrozen() fuses: every execution then uses that one time. Pass the time through the query arguments with a selector (since => since).",
 		"CacheGenerator",
 		DiagnosticSeverity.Warning,
 		true);
 
 	private static readonly string[] JoinMethodPrefixes = ["Join", "InnerJoin", "CountJoin", "InnerCountJoin"];
 
-	/// <summary>A narrowing call with a value argument that may sit in a prepared chain: cheap syntax only.</summary>
+	// The clock members by name: an argument without one of these is never bound.
+	private static readonly HashSet<string> ClockNames = new(StringComparer.Ordinal) {
+		"Now", "UtcNow", "Today", "TickCount", "TickCount64", "GetTimestamp", "GetUtcNow", "GetLocalNow",
+	};
+
+	/// <summary>A narrowing call that names a clock member in its arguments and may sit in a prepared chain: syntax only.</summary>
 	private static bool IsPreparedCallCandidate(SyntaxNode node) {
-		if (node is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments.Count: > 0 }
-		    || !IsValueNarrowing(access.Name.Identifier.ValueText))
+		if (node is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments.Count: > 0 } call
+		    || !IsValueNarrowing(access.Name.Identifier.ValueText)
+		    || !NamesClock(call.ArgumentList))
 			return false;
 
 		// The chain reaches a Prepare step, or starts at a name (a local, a parameter, a lambda's builder).
@@ -48,38 +56,49 @@ public partial class CacheGenerator {
 		return false;
 	}
 
+	// Most narrowing calls (and other libraries' WithX) name no clock member and stop here, before any binding.
+	private static bool NamesClock(ArgumentListSyntax arguments) {
+		foreach (var node in arguments.DescendantNodes())
+			if (node is MemberAccessExpressionSyntax member && ClockNames.Contains(member.Name.Identifier.ValueText))
+				return true;
+		return false;
+	}
+
 	private static bool IsPrepareName(SimpleNameSyntax name) => name.Identifier.ValueText == "Prepare";
 
 	/// <summary>A narrowing whose non-callback arguments are values: <c>UseIndex</c>, <c>WithX</c>, <c>WithoutX</c>, <c>Updated…</c>, a join's state.</summary>
-	private static bool IsValueNarrowing(string name) {
-		if (name == "UseIndex" || name.StartsWith("Updated", StringComparison.Ordinal) || MemberOf(name) is not null)
-			return true;
+	private static bool IsValueNarrowing(string name)
+		=> name == "UseIndex" || name.StartsWith("Updated", StringComparison.Ordinal) || MemberOf(name) is not null || IsJoinMethod(name);
+
+	private static bool IsJoinMethod(string name) {
 		foreach (var prefix in JoinMethodPrefixes)
 			if (name.StartsWith(prefix, StringComparison.Ordinal))
 				return true;
 		return false;
 	}
 
-	private static ImmutableArray<(string Read, Location Location)> GetPreparedClockReads(GeneratorSyntaxContext context, CancellationToken ct) {
+	/// <summary>The clock reads of one call, as values: a <see cref="Location" /> in the pipeline would root the old tree.</summary>
+	private static ImmutableArray<ClockReadSite> GetPreparedClockReads(GeneratorSyntaxContext context, CancellationToken ct) {
 		var call = (InvocationExpressionSyntax)context.Node;
 		var model = context.SemanticModel;
-		ImmutableArray<(string, Location)>.Builder? reads = null;
+		ImmutableArray<ClockReadSite>.Builder? reads = null;
 		foreach (var argument in call.ArgumentList.Arguments) {
 			ct.ThrowIfCancellationRequested();
 			if (ClockRead(model, argument.Expression, ct) is not { } read)
 				continue;
-			// Only now the chain: most narrowings read no clock, and tracing the receiver binds.
+			// Only now the chain: tracing the receiver binds.
 			if (reads is null && !IsPreparedChain(model, ((MemberAccessExpressionSyntax)call.Expression).Expression, ct, 0))
-				return ImmutableArray<(string, Location)>.Empty;
-			(reads ??= ImmutableArray.CreateBuilder<(string, Location)>()).Add((read, argument.GetLocation()));
+				return ImmutableArray<ClockReadSite>.Empty;
+			var lines = argument.GetLocation().GetLineSpan();
+			(reads ??= ImmutableArray.CreateBuilder<ClockReadSite>()).Add(new(read, lines.Path, argument.Span, lines.Span));
 		}
-		return reads?.ToImmutable() ?? ImmutableArray<(string, Location)>.Empty;
+		return reads?.ToImmutable() ?? ImmutableArray<ClockReadSite>.Empty;
 	}
 
 	/// <summary>
 	///   The builder an expression narrows belongs to a prepared chain: a <c>Prepare()</c> step on a cache, a local
-	///   initialized from one, a builder of the prepared family by type, or a lambda's builder whose call is in one
-	///   (an <c>Or</c> / <c>If</c> / <c>Match</c> branch, a join's filter callback).
+	///   initialized from one, a builder of the prepared family by type, or the builder of a branch or join callback
+	///   whose call is in one. A row or argument lambda's parameter is not a builder and does not count.
 	/// </summary>
 	private static bool IsPreparedChain(SemanticModel model, ExpressionSyntax expression, CancellationToken ct, int depth) {
 		if (depth > 32)
@@ -101,16 +120,30 @@ public partial class CacheGenerator {
 								return IsPreparedChain(model, value, ct, depth + 1);
 						return false;
 					case IParameterSymbol parameter:
-						foreach (var reference in parameter.DeclaringSyntaxReferences) {
-							var lambda = reference.GetSyntax(ct).FirstAncestorOrSelf<AnonymousFunctionExpressionSyntax>();
-							if (lambda is { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax owner } } })
+						// A bound type that is not a prepared builder (a row, the arguments) was answered above.
+						if (parameter.Type is { TypeKind: not TypeKind.Error })
+							return false;
+						foreach (var reference in parameter.DeclaringSyntaxReferences)
+							if (CallbackOwner(reference.GetSyntax(ct)) is { } owner)
 								return IsPreparedChain(model, owner.Expression, ct, depth + 1);
-						}
 						return false;
 				}
 				return false;
 		}
 		return false;
+	}
+
+	/// <summary>The call a parameter's own lambda is a branch or join callback of, or null.</summary>
+	private static MemberAccessExpressionSyntax? CallbackOwner(SyntaxNode parameter) {
+		var lambda = parameter switch {
+			ParameterSyntax { Parent: SimpleLambdaExpressionSyntax simple } => (AnonymousFunctionExpressionSyntax)simple,
+			ParameterSyntax { Parent.Parent: ParenthesizedLambdaExpressionSyntax parenthesized } => parenthesized,
+			_ => null,
+		};
+		if (lambda is not { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax owner } } })
+			return null;
+		var name = owner.Name.Identifier.ValueText;
+		return BranchMethods.Contains(name) || IsJoinMethod(name) ? owner : null;
 	}
 
 	/// <summary>The prepared builder family: its narrowing chain is a <c>PreparedNarrowers</c>.</summary>
@@ -126,14 +159,20 @@ public partial class CacheGenerator {
 	/// <summary>
 	///   The first clock read in an argument, or null. A range builder lambda (<c>rb =&gt; rb.Gt(…)</c>) runs when the
 	///   query is built, so its bounds count; any other lambda — an argument selector, a <c>Where</c> predicate — runs
-	///   per execution, and a branch or join callback's own narrowings are calls of their own.
+	///   per execution, and a branch or join callback's own narrowings are calls of their own. Only a member named like
+	///   a clock is bound.
 	/// </summary>
 	private static string? ClockRead(SemanticModel model, ExpressionSyntax value, CancellationToken ct) {
 		if (value is AnonymousFunctionExpressionSyntax lambda && !IsRangeBuilderLambda(lambda))
 			return null;
-		foreach (var node in value.DescendantNodesAndSelf(static n => n is not AnonymousFunctionExpressionSyntax || IsRangeBuilderLambda((AnonymousFunctionExpressionSyntax)n)))
-			if (node is MemberAccessExpressionSyntax or InvocationExpressionSyntax && model.GetSymbolInfo(node, ct).Symbol is { } symbol && IsClock(symbol))
-				return node.ToString();
+		foreach (var node in value.DescendantNodesAndSelf(static n => n is not AnonymousFunctionExpressionSyntax || IsRangeBuilderLambda((AnonymousFunctionExpressionSyntax)n))) {
+			if (node is not MemberAccessExpressionSyntax member || !ClockNames.Contains(member.Name.Identifier.ValueText))
+				continue;
+			// A method's symbol binds on its invocation, a property's on the access.
+			SyntaxNode bound = member.Parent is InvocationExpressionSyntax invocation && invocation.Expression == member ? invocation : member;
+			if (model.GetSymbolInfo(bound, ct).Symbol is { } symbol && IsClock(symbol))
+				return bound.ToString();
+		}
 		return null;
 	}
 
@@ -157,16 +196,45 @@ public partial class CacheGenerator {
 	private static bool IsClock(ISymbol symbol) {
 		var type = symbol.ContainingType?.ToDisplayString();
 		return symbol switch {
-			IPropertySymbol { Name: "Now" or "UtcNow" or "Today" } => type is "System.DateTime" or "System.DateTimeOffset",
+			IPropertySymbol { Name: "Now" or "UtcNow" } => type is "System.DateTime" or "System.DateTimeOffset",
+			IPropertySymbol { Name: "Today" } => type == "System.DateTime",
 			IPropertySymbol { Name: "TickCount" or "TickCount64" } => type == "System.Environment",
-			IMethodSymbol { Name: "GetTimestamp" } => type is "System.Diagnostics.Stopwatch" or "System.TimeProvider",
-			IMethodSymbol { Name: "GetUtcNow" or "GetLocalNow" } => type == "System.TimeProvider",
+			IMethodSymbol { Name: "GetTimestamp" } when type == "System.Diagnostics.Stopwatch" => true,
+			// A TimeProvider subclass (FakeTimeProvider, a test clock) overrides these and binds to itself.
+			IMethodSymbol { Name: "GetTimestamp" or "GetUtcNow" or "GetLocalNow" } => DerivesFromTimeProvider(symbol.ContainingType),
 			_ => false,
 		};
 	}
 
-	private static void ReportPreparedClockReads(SourceProductionContext context, ImmutableArray<(string Read, Location Location)> reads) {
-		foreach (var (read, location) in reads)
-			context.ReportDiagnostic(Diagnostic.Create(PreparedClockRead, location, read));
+	private static bool DerivesFromTimeProvider(INamedTypeSymbol? type) {
+		for (; type is not null; type = type.BaseType)
+			if (type.ToDisplayString() == "System.TimeProvider")
+				return true;
+		return false;
+	}
+
+	private static void ReportPreparedClockRead(SourceProductionContext context, ClockReadSite read)
+		=> context.ReportDiagnostic(Diagnostic.Create(PreparedClockRead, Location.Create(read.Path, read.Span, read.Lines), read.Read));
+
+	/// <summary>One clock read and where it is; value-equal, so an unchanged read does not re-report.</summary>
+	private readonly struct ClockReadSite : IEquatable<ClockReadSite> {
+		public readonly string Read;
+		public readonly string Path;
+		public readonly TextSpan Span;
+		public readonly LinePositionSpan Lines;
+
+		public ClockReadSite(string read, string path, TextSpan span, LinePositionSpan lines) {
+			Read = read;
+			Path = path;
+			Span = span;
+			Lines = lines;
+		}
+
+		public bool Equals(ClockReadSite other)
+			=> Read == other.Read && Path == other.Path && Span.Equals(other.Span) && Lines.Equals(other.Lines);
+
+		public override bool Equals(object? obj) => obj is ClockReadSite other && Equals(other);
+
+		public override int GetHashCode() => (Read.GetHashCode() * 397) ^ Span.GetHashCode();
 	}
 }

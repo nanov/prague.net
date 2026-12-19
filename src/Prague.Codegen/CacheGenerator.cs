@@ -93,8 +93,8 @@ public partial class CacheGenerator : IIncrementalGenerator {
 			.CreateSyntaxProvider(
 				static (s, _) => IsPreparedCallCandidate(s),
 				static (ctx, ct) => GetPreparedClockReads(ctx, ct))
-			.Where(static r => !r.IsEmpty);
-		context.RegisterSourceOutput(clockReads, static (spc, reads) => ReportPreparedClockReads(spc, reads));
+			.SelectMany(static (reads, _) => reads);
+		context.RegisterSourceOutput(clockReads, static (spc, read) => ReportPreparedClockRead(spc, read));
 	}
 
 	private static bool IsSyntaxTargetForGeneration(SyntaxNode node) {

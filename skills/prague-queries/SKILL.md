@@ -135,6 +135,7 @@ One writer per cache, lock-free readers, no snapshot isolation. A query never th
 | relying on row order of an unsorted `BuildFrozen()` | sort with a total comparer, or `PreserveEagerOrder = true` |
 | building a prepared/frozen query per request | build once, store in a field |
 | `WithoutX(someVariable)` on a `DeriveIndexes` cache (CACHE057) | a constant argument, or a `[DataCacheNoValueIndex]` |
+| `DateTime.UtcNow` (any clock read) in a `Prepare()` chain, range bound or join callback (CACHE058): read once, at build | the time in TArgs through a selector: `Prepare<long>().UpdatedAfter(static since => since)` |
 | a `DeriveIndexes` builder passed around as `var` from an untyped source (CACHE056) | type the variable or parameter with the cache class |
 | `new DataCacheRegistry()` | `new DataCacheRegistryBuilder().Register<..>().Build()` |
 | changing a returned row in place | `row.Clone()`, change the clone, `AddOrUpdate` it |

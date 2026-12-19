@@ -129,7 +129,7 @@ Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
     element index. Same index types and comparisons as the attributes.
   * A query the executable was not compiled with throws InvalidOperationException when built.
   * CACHE056 (warning): a WithX on a cache this project generates whose builder cannot be traced to a
-    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant.
+    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant. CACHE058 (warning): a clock read (DateTime.UtcNow, TimeProvider, ...) in a Prepare() chain is read once at build; pass the time through TArgs with a selector.
   * Explicit index attributes still work beside it and keep their own WithX.
   * FK indexes (direct- and dual-form) are derived from their joins, either side, and With{Fk} calls.
   * Not derived yet: [DataCache<TExternal>], JoinOne/JoinMany given an index directly.
