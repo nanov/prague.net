@@ -154,13 +154,20 @@ lookup is per type: a second explicit cache measured as slow as the derived one.
 - `WithX` / `WithoutX` calls in any shape, prepared and eager: chains, locals, helper methods, `Or` / `If` /
   `Match` branches, join filters. Equality, `In`, range and has-value narrowers.
 - Unique, many, range and key-set indexes; nullable members; direct-form foreign keys.
-- Not yet: windows on the optional-bounds form (`WithX(from, to)`), dual-form foreign keys, the lower-level `JoinOne` / `JoinMany` called with an index
-  directly, `[DataCache<T>]` external caches.
+- Not yet:
+  - dual-form foreign keys: they keep their always-built index, so a derived cache with one still pays for it
+    when nothing joins through it (first in Later);
+  - windows on the optional-bounds form (`WithX(from, to)`);
+  - a range builder passed as a method group or a delegate variable rather than a lambda: its bounds can't be
+    read from syntax, so the use is classified unbound;
+  - the lower-level `JoinOne` / `JoinMany` called with an index directly;
+  - `[DataCache<T>]` external caches.
 
 ## Later
 
-1. The index set as one array entry (see Write cost).
-2. praguec drops `[index]` from views.
+1. Dual-form foreign keys derived like direct-form ones: built only when a join or filter uses them.
+2. The index set as one array entry (see Write cost).
+3. praguec drops `[index]` from views.
 
 ## Open questions
 
