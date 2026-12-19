@@ -1,5 +1,6 @@
 namespace Prague.Generated.Tests.Prepared;
 
+using System.Reflection;
 using NUnit.Framework;
 using Prague.Core;
 using Prague.Generated.Tests.Join;
@@ -240,12 +241,31 @@ public class PreparedJoinCallbackArgsTests {
 		}
 	}
 
-	// Decided at build: only a chain with a recorded join filter binds the arguments per execution.
+	// Decided at build: only a chain with a recorded join filter that reads the arguments binds them per execution.
 	[Test]
 	public void OnlyAPlanWithAPreparedJoinFilter_BindsTheArguments() {
 		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook()._resolverChain), Is.False);
 		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Query().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.False);
-		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.True);
-		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithAuthorProfile().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.True);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook(static q => q.Where(static b => b.Year > 0))._resolverChain), Is.False);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithBook(static q => q.Where(static (b, in a) => b.Year > a.MinYear))._resolverChain), Is.True);
+		Assert.That(PreparedJoinPlan.BindsArgs(_authors.Prepare<Window>().JoinWithAuthorProfile()
+			.JoinWithBook(static q => q.WithId(static a => a.BookId))._resolverChain), Is.True);
+	}
+
+	// BindsArgs reads FilterTarget; a filtered resolver that kept the interface's null default would make an
+	// argument-reading callback throw at its first execution. Every Core resolver with a TFilter overrides it.
+	[Test]
+	public void EveryFilteredResolver_ExposesItsFilterTarget() {
+		var resolvers = typeof(IJoinResolver).Assembly.GetTypes()
+			.Where(t => t.IsValueType && typeof(IJoinResolver).IsAssignableFrom(t)
+				&& t.GetGenericArguments().Any(a => a.Name == "TFilter"))
+			.ToArray();
+		Assert.That(resolvers, Has.Length.GreaterThanOrEqualTo(8));
+		var getter = typeof(IJoinResolver).GetProperty("FilterTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!;
+		foreach (var resolver in resolvers) {
+			var map = resolver.GetInterfaceMap(typeof(IJoinResolver));
+			var target = map.TargetMethods[Array.IndexOf(map.InterfaceMethods, getter)];
+			Assert.That(target.DeclaringType, Is.EqualTo(resolver), resolver.Name);
+		}
 	}
 }

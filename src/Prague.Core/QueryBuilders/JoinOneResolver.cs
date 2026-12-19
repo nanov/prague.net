@@ -25,7 +25,7 @@ public interface IJoinFilter<TBuilder> {
 	TBuilder Apply(TBuilder q);
 
 	/// <summary>The filter delegate's target, for the build-time check; null for the identity filter.</summary>
-	object? Target { get; }
+	object? Target => null;
 }
 
 /// <summary>

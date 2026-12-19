@@ -691,6 +691,9 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 	where TInnerChain : struct, IResolvers
 	where TInnerResult : struct, IJoinResult<TRightValue> {
+	// The inner builder is eager (an ExecutableQuery seed): it never holds a recorded prepared filter.
+	object? IJoinResolver.FilterTarget => null;
+
 
 	// ── Fields ───────────────────────────────────────────────────────────────
 

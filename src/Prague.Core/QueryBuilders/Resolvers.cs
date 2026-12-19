@@ -10,6 +10,9 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 	where TLeftKey : IEquatable<TLeftKey>
 	where TComparer : IComparer<TResult> {
 	public static bool IsSorter { get; } = true;
+
+	// No join filter.
+	object? IJoinResolver.FilterTarget => null;
 	public bool Inner { get; } = false;
 
 	private readonly TComparer _comparer;
@@ -381,6 +384,9 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 
 public struct BaseResolver<TKey, TValue> : IJoinResolver {
 	public static bool IsSorter { get; } = false;
+
+	// No join filter.
+	object? IJoinResolver.FilterTarget => null;
 	public bool Inner { get; }
 
 	public void UnsafeExecuteIndexedInner<TAccessor, TExecutor>(ref TAccessor accessor, ref TExecutor executor, bool cloneOnAdd, bool isFirst,

@@ -27,7 +27,12 @@ public interface IJoinResolver {
 	static abstract bool IsSorter { get; }
 	bool Inner { get; }
 
-	/// <summary>The target of the join's filter delegate, read once at build (a prepared join filter there makes the plan bind its arguments per execution); null without a filter.</summary>
+	/// <summary>
+	///   The target of the join's filter delegate, read once at build: a recorded prepared filter that reads the
+	///   arguments makes the plan bind them per execution. Null without a filter. It keeps a default because the
+	///   interface is public and the member internal; every Core resolver that holds a filter overrides it, which
+	///   <c>PreparedJoinCallbackArgsTests.EveryFilteredResolver_ExposesItsFilterTarget</c> guards.
+	/// </summary>
 	internal object? FilterTarget => null;
 
 	/// <summary>

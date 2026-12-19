@@ -55,6 +55,8 @@ public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArg
 		return builder;
 	}
 
+	bool IPreparedJoinRelease.NeedsArgs => _readsArgs || _rentsPredicates;
+
 	void IPreparedJoinRelease.Release(int mark) => ArgPredicatePool<TRightValue, TArgs>.Reset(mark);
 
 	private static void Scan(IReadOnlyList<NarrowerDescriptor> plan, ref bool readsArgs, ref bool rentsPredicates) {
@@ -95,6 +97,9 @@ public static class PreparedJoinFilters {
 }
 
 internal interface IPreparedJoinRelease {
+	/// <summary>Does the recorded chain read the arguments? A constant one replays with <c>default</c> and binds nothing.</summary>
+	bool NeedsArgs { get; }
+
 	void Release(int mark);
 }
 
@@ -125,7 +130,7 @@ internal static class PreparedJoinPlan {
 		public bool Found;
 
 		public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver
-			=> Found |= resolver.FilterTarget is IPreparedJoinRelease;
+			=> Found |= resolver.FilterTarget is IPreparedJoinRelease { NeedsArgs: true };
 	}
 }
 

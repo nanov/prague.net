@@ -55,7 +55,8 @@ The resolvers and the T4 join overloads do not change. The recorded chain hides 
   pattern `ArgPredicatePool` already uses. A joined prepared execution enters a scope and exits it in its
   `finally`: `PreparedReplay` and `FrozenReplay` `RunJoined` / `CountJoined`, and `PipelineJoinedExecutor`
   `Execute` / `Count`. Whether it does is decided at build: `PreparedJoinPlan.BindsArgs` walks the resolver chain
-  once and looks for a filter delegate whose target is a `PreparedJoinFilter`. A plan without one pays nothing.
+  once and looks for a filter delegate whose target is a `PreparedJoinFilter` that reads the arguments. A plan
+  without one, a constant callback included, pays nothing.
   Scopes nest: an execution inside a predicate restores the outer arguments. Concurrent executions bind their own.
 - **Argument `Where` on the right.** It rents from `ArgPredicatePool<TRightValue, TArgs>`; the filter registers a
   deferred release with the scope. The scope releases it before the left side's pool resets, last in, first out,
