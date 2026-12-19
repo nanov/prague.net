@@ -106,6 +106,31 @@ Attributes (all in namespace Prague.Core):
   [DataCacheHeader("header-name")]              property. Filled from a Kafka header (MessagePack-first
                                                 numeric SerDe for int/long).
   [DataCacheFrom<TSource>]                      class. IDE refactoring helper: copy properties from TSource.
+  [DataCache(DeriveIndexes = true)]             class. EXPERIMENTAL. No index attributes needed: the
+                                                indexes are generated from the WithX calls that use the
+                                                cache (see "Derived indexes" below).
+  [DataCacheUnique]                             property. On a DeriveIndexes cache: no two rows share the
+                                                value, so an equality use gets a unique index.
+
+Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
+  * Every member of a supported type (int, long, short, byte, uint, ulong, decimal, char, bool,
+    string, enums, DateTime, DateTimeOffset, Guid, their nullable forms, List<T>/T[] of those) gets the WithX overloads an indexed member gets,
+    prepared and eager: WithX(v) / In; range overloads when orderable; WithX() / WithoutX() when
+    nullable; WithoutX(constant) except decimal/DateTime/DateTimeOffset/Guid; WithX(element) for a
+    collection.
+  * Each project records its WithX uses as hidden [assembly: PragueIndexUse(...)] attributes. The
+    executable (OutputType=Exe, test projects included) generates the indexes from its own uses and
+    every referenced assembly's; a [ModuleInitializer] registers them before any cache is built.
+    Unused members get no index.
+  * Index per use: equality → many (unique with [DataCacheUnique]); range → range; WithX() / WithoutX()
+    on a nullable → key set; constant bounds (q => q.Gt(0)) → key set of those rows, as
+    [DataCacheValueIndex]; WithoutX(constant) → key set, as [DataCacheNoValueIndex]; collection →
+    element index. Same index types and comparisons as the attributes.
+  * A query the executable was not compiled with throws InvalidOperationException when built.
+  * CACHE056 (warning): a WithX on a cache this project generates whose builder cannot be traced to a
+    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant.
+  * Explicit index attributes still work beside it and keep their own WithX.
+  * Not derived yet: [DataCache<TExternal>], dual-form FKs, JoinOne/JoinMany given an index directly.
 
 JSON for QueryResults<T>: every project with a [DataCache] type gets the generated
 {RootNamespace}.Serialization.DataCachesResolver, plus services.ConfigureDataCachesJsonOptions()

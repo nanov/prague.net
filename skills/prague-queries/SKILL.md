@@ -134,6 +134,8 @@ One writer per cache, lock-free readers, no snapshot isolation. A query never th
 | `Where` / `Sort` / join inside an `Or` branch | move it outside the branch |
 | relying on row order of an unsorted `BuildFrozen()` | sort with a total comparer, or `PreserveEagerOrder = true` |
 | building a prepared/frozen query per request | build once, store in a field |
+| `WithoutX(someVariable)` on a `DeriveIndexes` cache (CACHE057) | a constant argument, or a `[DataCacheNoValueIndex]` |
+| a `DeriveIndexes` builder passed around as `var` from an untyped source (CACHE056) | type the variable or parameter with the cache class |
 | `new DataCacheRegistry()` | `new DataCacheRegistryBuilder().Register<..>().Build()` |
 | changing a returned row in place | `row.Clone()`, change the clone, `AddOrUpdate` it |
 
