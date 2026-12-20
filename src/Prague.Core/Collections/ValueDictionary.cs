@@ -277,7 +277,7 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		Count = take;
 	}
 
-	internal void SortAndCrop<TComparer>(TComparer comparer, int skip, int take) where TComparer : IComparer<TValue> {
+	internal void SortAndCrop<TComparer>(TComparer comparer, int skip, int take) where TComparer : IInComparer<TValue> {
 		var count = Count;
 		if (count <= 0) return;
 
@@ -285,7 +285,7 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		var valuesSpan = _values.Span.Slice(0, count);
 		// Stable: rows that compare equal keep their encounter order, the same tie rule the bounded
 		// paging plans apply, so the classic and bounded plans return the same rows for the same query.
-		StableSort.Sort(valuesSpan, keysSpan, comparer);
+		StableSort.SortInPlace(valuesSpan, keysSpan, comparer);
 
 		if (skip >= count) {
 			Count = 0;

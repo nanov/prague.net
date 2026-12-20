@@ -38,6 +38,11 @@ using System.Runtime.InteropServices;
 ///   orders indices until a final permutation that compares nothing) and in an unspecified permutation
 ///   below it, like the framework sort.
 /// </summary>
+/// <summary>A comparer that reads both rows in place: the sort's own contract, so a wide row is never copied to compare.</summary>
+internal interface IInComparer<T> {
+	int Compare(in T x, in T y);
+}
+
 internal static class StableSort {
 	// Below this many rows the index machinery does not pay for itself: a stable insertion sort on the
 	// rows themselves finishes the job.
@@ -60,7 +65,8 @@ internal static class StableSort {
 			return;
 		}
 
-		Sort(values, ref comparer, DepthLimit(values.Length));
+		var rows = new ByValue<T, TComparer>(comparer);
+		Sort(values, ref rows, DepthLimit(values.Length));
 	}
 
 	/// <summary>
@@ -75,17 +81,31 @@ internal static class StableSort {
 	/// <summary>Test seam: <paramref name="depthLimit"/> bounds the partitioning depth (0 forces the heapsort fallback).</summary>
 	internal static void Sort<T, TItem, TComparer>(Span<T> values, Span<TItem> items, TComparer comparer, int depthLimit)
 		where TComparer : IComparer<T> {
+		if (!typeof(TComparer).IsValueType && comparer is null) {
+			Sort(values, items, Comparer<T>.Default, depthLimit);
+			return;
+		}
+
+		var rows = new ByValue<T, TComparer>(comparer);
+		SortInPlace(values, items, ref rows, depthLimit);
+	}
+
+	/// <summary>
+	///   The keyed sort for a comparer that reads rows in place (<see cref="IInComparer{T}" />): a joined row is a few
+	///   hundred bytes, and an <see cref="IComparer{T}" /> would copy two of them into every comparison.
+	/// </summary>
+	internal static void SortInPlace<T, TItem, TComparer>(Span<T> values, Span<TItem> items, TComparer comparer)
+		where TComparer : IInComparer<T>
+		=> SortInPlace(values, items, ref comparer, DepthLimit(values.Length));
+
+	private static void SortInPlace<T, TItem, TComparer>(Span<T> values, Span<TItem> items, ref TComparer comparer, int depthLimit)
+		where TComparer : IInComparer<T> {
 		if (values.Length != items.Length)
 			throw new ArgumentException("values and items must have the same length", nameof(items));
 
 		var n = values.Length;
 		if (n < 2)
 			return;
-
-		if (!typeof(TComparer).IsValueType && comparer is null) {
-			Sort(values, items, Comparer<T>.Default, depthLimit);
-			return;
-		}
 
 		if (n <= DirectInsertionThreshold) {
 			InsertionSortRows(values, items, ref comparer);
@@ -118,7 +138,7 @@ internal static class StableSort {
 	}
 
 	private static void Sort<T, TComparer>(Span<T> values, ref TComparer comparer, int depthLimit)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		var n = values.Length;
 		if (n < 2)
 			return;
@@ -145,19 +165,31 @@ internal static class StableSort {
 
 	// Adapts the Comparison<T> overloads to the comparer-typed core without a per-call allocation: the
 	// delegate is the caller's, the wrapper lives on the stack.
-	private readonly struct ComparisonComparer<T> : IComparer<T> {
+	private readonly struct ComparisonComparer<T> : IInComparer<T> {
 		private readonly Comparison<T> _comparison;
 
 		public ComparisonComparer(Comparison<T> comparison) => _comparison = comparison;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public int Compare(T? x, T? y) => _comparison(x!, y!);
+		public int Compare(in T x, in T y) => _comparison(x, y);
+	}
+
+	// Adapts a by-value comparer to the in-place core. The caller's comparer is copied in once, as it
+	// was before (entry points take it by value); a struct comparer's Compare still inlines through it.
+	private struct ByValue<T, TComparer> : IInComparer<T>
+		where TComparer : IComparer<T> {
+		private TComparer _comparer;
+
+		public ByValue(TComparer comparer) => _comparer = comparer;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public int Compare(in T x, in T y) => _comparer.Compare(x, y);
 	}
 
 	// ── Index order ───────────────────────────────────────────────────────────
 
 	private static void SortIndices<T, TComparer>(Span<int> order, Span<T> values, ref TComparer comparer, int depth)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		for (var i = 0; i < order.Length; i++)
 			order[i] = i;
 
@@ -167,7 +199,7 @@ internal static class StableSort {
 	// Orders `length` indices at `first` by (row key, index): three-way partition by key, equal block
 	// finished by an integer sort, outer blocks recursed (smaller one) / looped (larger one).
 	private static void IntroSort<T, TComparer>(ref int first, int length, ref T rows, ref TComparer comparer, int depth)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		while (length > InsertionSortThreshold) {
 			if (depth == 0) {
 				// Adversarial partitioning: a heapsort by (key, index) is stable by construction of the order.
@@ -201,28 +233,29 @@ internal static class StableSort {
 	// [0, lessCount) rows < pivot, [lessCount, greaterStart) rows == pivot, [greaterStart, length) rows > pivot.
 	// The equal block is never empty (it holds the pivot), so both outer blocks are strictly shorter.
 	private static void Partition<T, TComparer>(ref int first, int length, ref T rows, ref TComparer comparer, out int lessCount, out int greaterStart)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		var last = length - 1;
 		var middle = length >> 1;
 		ref var a = ref first;
 		ref var b = ref Unsafe.Add(ref first, middle);
 		ref var c = ref Unsafe.Add(ref first, last);
-		if (comparer.Compare(Unsafe.Add(ref rows, a), Unsafe.Add(ref rows, b)) > 0)
+		if (comparer.Compare(in Unsafe.Add(ref rows, a), in Unsafe.Add(ref rows, b)) > 0)
 			Swap(ref a, ref b);
 
-		if (comparer.Compare(Unsafe.Add(ref rows, a), Unsafe.Add(ref rows, c)) > 0)
+		if (comparer.Compare(in Unsafe.Add(ref rows, a), in Unsafe.Add(ref rows, c)) > 0)
 			Swap(ref a, ref c);
 
-		if (comparer.Compare(Unsafe.Add(ref rows, b), Unsafe.Add(ref rows, c)) > 0)
+		if (comparer.Compare(in Unsafe.Add(ref rows, b), in Unsafe.Add(ref rows, c)) > 0)
 			Swap(ref b, ref c);
 
-		var pivot = Unsafe.Add(ref rows, b);
+		// Rows never move while their indices are sorted, so the pivot is read in place.
+		ref readonly var pivot = ref Unsafe.Add(ref rows, b);
 		var less = 0;
 		var i = 0;
 		var greater = length;
 		while (i < greater) {
 			ref var index = ref Unsafe.Add(ref first, i);
-			var order = comparer.Compare(Unsafe.Add(ref rows, index), pivot);
+			var order = comparer.Compare(in Unsafe.Add(ref rows, index), in pivot);
 			if (order < 0) {
 				Swap(ref Unsafe.Add(ref first, less), ref index);
 				less++;
@@ -242,13 +275,13 @@ internal static class StableSort {
 	// Stable total order on indices: row key first, encounter (index) order on ties.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static int CompareIndices<T, TComparer>(int x, int y, ref T rows, ref TComparer comparer)
-		where TComparer : IComparer<T> {
-		var order = comparer.Compare(Unsafe.Add(ref rows, x), Unsafe.Add(ref rows, y));
+		where TComparer : IInComparer<T> {
+		var order = comparer.Compare(in Unsafe.Add(ref rows, x), in Unsafe.Add(ref rows, y));
 		return order != 0 ? order : x.CompareTo(y);
 	}
 
 	private static void InsertionSort<T, TComparer>(ref int first, int length, ref T rows, ref TComparer comparer)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		for (var i = 1; i < length; i++) {
 			var index = Unsafe.Add(ref first, i);
 			var j = i - 1;
@@ -262,7 +295,7 @@ internal static class StableSort {
 	}
 
 	private static void HeapSort<T, TComparer>(ref int first, int length, ref T rows, ref TComparer comparer)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		for (var i = (length >> 1) - 1; i >= 0; i--)
 			SiftDown(ref first, i, length, ref rows, ref comparer);
 
@@ -273,7 +306,7 @@ internal static class StableSort {
 	}
 
 	private static void SiftDown<T, TComparer>(ref int first, int i, int size, ref T rows, ref TComparer comparer)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		while (true) {
 			var largest = i;
 			var left = 2 * i + 1;
@@ -313,13 +346,13 @@ internal static class StableSort {
 	}
 
 	private static void InsertionSortRows<T, TComparer>(Span<T> values, ref TComparer comparer)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		ref var first = ref MemoryMarshal.GetReference(values);
 		for (var i = 1; i < values.Length; i++) {
 			var item = Unsafe.Add(ref first, i);
 			var j = i - 1;
 			// Shift only strictly greater rows: an equal row stays ahead, which keeps the sort stable.
-			while (j >= 0 && comparer.Compare(Unsafe.Add(ref first, j), item) > 0) {
+			while (j >= 0 && comparer.Compare(in Unsafe.Add(ref first, j), in item) > 0) {
 				Unsafe.Add(ref first, j + 1) = Unsafe.Add(ref first, j);
 				j--;
 			}
@@ -329,14 +362,14 @@ internal static class StableSort {
 	}
 
 	private static void InsertionSortRows<T, TItem, TComparer>(Span<T> values, Span<TItem> items, ref TComparer comparer)
-		where TComparer : IComparer<T> {
+		where TComparer : IInComparer<T> {
 		ref var first = ref MemoryMarshal.GetReference(values);
 		ref var firstItem = ref MemoryMarshal.GetReference(items);
 		for (var i = 1; i < values.Length; i++) {
 			var value = Unsafe.Add(ref first, i);
 			var item = Unsafe.Add(ref firstItem, i);
 			var j = i - 1;
-			while (j >= 0 && comparer.Compare(Unsafe.Add(ref first, j), value) > 0) {
+			while (j >= 0 && comparer.Compare(in Unsafe.Add(ref first, j), in value) > 0) {
 				Unsafe.Add(ref first, j + 1) = Unsafe.Add(ref first, j);
 				Unsafe.Add(ref firstItem, j + 1) = Unsafe.Add(ref firstItem, j);
 				j--;

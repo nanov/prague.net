@@ -72468,7 +72468,7 @@ public struct
 	}
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3>> {
 	private TComparer _comparer;
@@ -72477,6 +72477,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, TComparer
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3>(x.Left, x.Right, x.Right2, x.Right3), new JoinResult<TLeftValue, T1, T2, T3>(y.Left, y.Right, y.Right2, y.Right3));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3>(x.Left, x.Right, x.Right2, x.Right3), new JoinResult<TLeftValue, T1, T2, T3>(y.Left, y.Right, y.Right2, y.Right3));
 }
 
@@ -72517,7 +72525,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4>> {
 	private TComparer _comparer;
@@ -72526,6 +72534,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, TComp
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4>(x.Left, x.Right, x.Right2, x.Right3, x.Right4), new JoinResult<TLeftValue, T1, T2, T3, T4>(y.Left, y.Right, y.Right2, y.Right3, y.Right4));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4>(x.Left, x.Right, x.Right2, x.Right3, x.Right4), new JoinResult<TLeftValue, T1, T2, T3, T4>(y.Left, y.Right, y.Right2, y.Right3, y.Right4));
 }
 
@@ -72570,7 +72586,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5>> {
 	private TComparer _comparer;
@@ -72579,6 +72595,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5), new JoinResult<TLeftValue, T1, T2, T3, T4, T5>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5), new JoinResult<TLeftValue, T1, T2, T3, T4, T5>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5));
 }
 
@@ -72627,7 +72651,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>> {
 	private TComparer _comparer;
@@ -72636,6 +72660,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6));
 }
 
@@ -72688,7 +72720,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>> {
 	private TComparer _comparer;
@@ -72697,6 +72729,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7));
 }
 
@@ -72753,7 +72793,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>> {
 	private TComparer _comparer;
@@ -72762,6 +72802,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8));
 }
 
@@ -72822,7 +72870,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>> {
 	private TComparer _comparer;
@@ -72831,6 +72879,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9));
 }
 
@@ -72895,7 +72951,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>> {
 	private TComparer _comparer;
@@ -72904,6 +72960,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10));
 }
 
@@ -72972,7 +73036,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9, ref val10);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>> {
 	private TComparer _comparer;
@@ -72981,6 +73045,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11));
 }
 
@@ -73053,7 +73125,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9, ref val10, ref val11);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>> {
 	private TComparer _comparer;
@@ -73062,6 +73134,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12));
 }
 
@@ -73138,7 +73218,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9, ref val10, ref val11, ref val12);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>> {
 	private TComparer _comparer;
@@ -73147,6 +73227,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13));
 }
 
@@ -73227,7 +73315,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9, ref val10, ref val11, ref val12, ref val13);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>> {
 	private TComparer _comparer;
@@ -73236,6 +73324,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13, x.Right14), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13, y.Right14));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13, x.Right14), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13, y.Right14));
 }
 
@@ -73320,7 +73416,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2, ref val3, ref val4, ref val5, ref val6, ref val7, ref val8, ref val9, ref val10, ref val11, ref val12, ref val13, ref val14);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>> {
 	private TComparer _comparer;
@@ -73329,6 +73425,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, T3, T4, T5, T
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13, x.Right14, x.Right15), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13, y.Right14, y.Right15));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(x.Left, x.Right, x.Right2, x.Right3, x.Right4, x.Right5, x.Right6, x.Right7, x.Right8, x.Right9, x.Right10, x.Right11, x.Right12, x.Right13, x.Right14, x.Right15), new JoinResult<TLeftValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(y.Left, y.Right, y.Right2, y.Right3, y.Right4, y.Right5, y.Right6, y.Right7, y.Right8, y.Right9, y.Right10, y.Right11, y.Right12, y.Right13, y.Right14, y.Right15));
 }
 

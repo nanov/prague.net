@@ -4270,7 +4270,7 @@ public struct
 			ctorArgsY += $", y.{GetPropName(i)}";
 		}
 #>
-public struct SortComparerWrapper<TFullResult, TLeftValue, <#= typeParams #>, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, <#= typeParams #>, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, <#= typeParams #>>
 	where TComparer : IComparer<<#= resultType #>> {
 	private TComparer _comparer;
@@ -4279,6 +4279,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, <#= typeParams #>, TC
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult x, TFullResult y)
+		=> _comparer.Compare(new <#= resultType #>(<#= ctorArgs #>), new <#= resultType #>(<#= ctorArgsY #>));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) => Compare(ref Unsafe.AsRef(in x), ref Unsafe.AsRef(in y));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private int Compare(ref TFullResult x, ref TFullResult y)
 		=> _comparer.Compare(new <#= resultType #>(<#= ctorArgs #>), new <#= resultType #>(<#= ctorArgsY #>));
 }
 
