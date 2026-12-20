@@ -301,7 +301,7 @@ type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot plural (r.
 {T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
 nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. Count slots
 are int, so two count joins on one root (CountJoinWithBook, CountJoinWithAward) give one row type; when chains
-name a slot differently it stays positional only. A table named after a JoinResult member (Size, Keys) also does.
+name a slot differently it stays positional only. A table named after a JoinResult member (Size, Clone) also does.
 
 
 8. PREPARED AND FROZEN QUERIES

@@ -200,13 +200,15 @@ public partial class CacheGenerator {
 		sb.AppendLine("\t/// <summary>The slots of the join rows this project builds, by table name.</summary>");
 		sb.AppendLine("\tinternal static class PragueJoinSlots {");
 		foreach (var pair in rows) {
+			if (Array.TrueForAll(pair.Value, static n => n is null))
+				continue;
 			var slots = SplitTypeArguments(pair.Key);
 			sb.AppendLine($"\t\textension(in {pair.Key} row) {{");
 			for (var i = 0; i < pair.Value.Length; i++) {
 				if (pair.Value[i] is not { } name)
 					continue;
 				var field = i == 0 ? "Left" : i == 1 ? "Right" : $"Right{i}";
-				sb.AppendLine($"\t\t\tpublic {slots[i]} {name} => row.{field};");
+				sb.AppendLine($"\t\t\tpublic {slots[i]} {Escaped(name)} => row.{field};");
 			}
 			sb.AppendLine("\t\t}");
 			sb.AppendLine();
@@ -245,6 +247,9 @@ public partial class CacheGenerator {
 				slotTypes.Add($"{other}?");
 				slotNames.Add(slot.Other.Name);
 			}
+			// Past 16 slots there is no JoinResult; the user's chain fails on its own, the generated file must not.
+			if (slotTypes.Count > MaxJoinLevels + 1)
+				return null;
 			row = $"global::Prague.Core.JoinResult<{string.Join(", ", slotTypes)}>";
 			var names = Numbered(slotNames);
 			if (!rows.TryGetValue(row, out var known)) {
@@ -315,9 +320,12 @@ public partial class CacheGenerator {
 	}
 
 	private static bool IsJoinResultMember(string name)
-		=> name is "Left" or "Right" or "Size" or "Clone" or "Deconstruct" or "Keep" or "Keys" or "PruneZeroCountSlots"
-			   or "Equals" or "GetHashCode" or "GetType" or "ToString"
+		=> name is "Left" or "Right" or "Size" or "Clone" or "Deconstruct" or "Equals" or "GetHashCode" or "GetType" or "ToString"
 		   || (name.StartsWith("Right", StringComparison.Ordinal) && int.TryParse(name.Substring(5), out _));
+
+	/// <summary><paramref name="name" />, <c>@</c>-prefixed when it is a C# keyword (a type declared <c>@class</c>).</summary>
+	private static string Escaped(string name)
+		=> SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
 	private static string IdentifierOf(string? assemblyName) {
 		if (string.IsNullOrEmpty(assemblyName))
@@ -326,7 +334,8 @@ public partial class CacheGenerator {
 		for (var i = 0; i < chars.Length; i++)
 			if (!char.IsLetterOrDigit(chars[i]))
 				chars[i] = '_';
-		return char.IsDigit(chars[0]) ? "_" + new string(chars) : new string(chars);
+		var identifier = char.IsDigit(chars[0]) ? "_" + new string(chars) : new string(chars);
+		return Escaped(identifier);
 	}
 
 	private static string Plural(string name) {

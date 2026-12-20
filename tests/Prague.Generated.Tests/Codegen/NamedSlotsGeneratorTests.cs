@@ -104,6 +104,15 @@ public class NamedSlotsGeneratorTests {
 		Assert.That(errors, Is.Empty);
 	}
 
+	[TestCase("fixed", "@fixed")]
+	[TestCase("1st.App-Name", "_1st_App_Name")]
+	public void AnAssemblyNameThatIsNoIdentifier_IsMadeOne(string assembly, string segment) {
+		var (text, errors) = Slots(LanguageVersion.Preview, assembly);
+
+		Assert.That(text, Does.Contain($"namespace Prague.JoinSlots.{segment} {{"));
+		Assert.That(errors, Is.Empty);
+	}
+
 	[Test]
 	public void BelowCSharp14_NothingIsEmitted()
 		=> Assert.That(Slots(LanguageVersion.CSharp13).Text, Is.Null);
@@ -115,12 +124,12 @@ public class NamedSlotsGeneratorTests {
 		return text.Substring(start, text.IndexOf('}', start) - start);
 	}
 
-	private static (string? Text, string[] Errors) Slots(LanguageVersion version) {
+	private static (string? Text, string[] Errors) Slots(LanguageVersion version, string assembly = "Sample.Uses") {
 		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
 			.Split(Path.PathSeparator)
 			.Select(p => MetadataReference.CreateFromFile(p));
 		var parseOptions = new CSharpParseOptions(version);
-		var compilation = CSharpCompilation.Create("Sample.Uses",
+		var compilation = CSharpCompilation.Create(assembly,
 			[CSharpSyntaxTree.ParseText(Source, parseOptions, "/repo/Sample.cs")],
 			references,
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
