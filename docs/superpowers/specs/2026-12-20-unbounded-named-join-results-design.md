@@ -197,7 +197,11 @@ Found while here (read-only review, not measured yet); ranked by per-row cost. S
    interleaved round; load 12–70, so the size is loose. Too small to separate from noise on `Deep8_Sorted` (median
    507 → 490 µs over seven rounds).
 4. **Nested scatter** copies inner rows out and in (`JoinManyResolver.cs:843,858`). Fix: `ContainsKey`, `ref readonly`
-   reads.
+   reads. Measured flat: `NestedJoinBenchmarks` 109–114 µs on both sides, execute and pooled, same bytes (load 8–30).
+   Dropped; the inner rows there are small.
+What the measurements say about the rest: items 5–7 copy a few KB per execution (about 45 KB at most, the eager
+15-join build), next to 400–500 µs for a deep chain. A profile of `Deep15` should pick the next target, not this list.
+
 5. **A filtered join's builder through `Func<TBuilder, TBuilder>`** carries an inline pair set of about 1–1.4 KB, copied
    in and out per execution. Fix: keep the pair set out of line.
 6. **Building an eager chain copies the left query per level**: O(k²), about 30–45 KB at 15 joins.
