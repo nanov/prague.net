@@ -682,6 +682,7 @@ public struct QueryResultsDisposer {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void AddEntry(PooledBufferEntry entry) {
+		Debug.Assert(_overflow is null || OwnsOverflow, "a buffer registered on a disposed, absorbed or stale disposer");
 		if (_count < InlineCapacity) {
 			_inline[_count] = entry;
 		} else {
@@ -731,7 +732,8 @@ public struct QueryResultsDisposer {
 	public void Dispose() {
 		// Fire-once: zero the count up front and drop each entry's buffer root after
 		// returning it, so a re-Dispose of this copy never hands a buffer back twice.
-		// A copy whose lease was released elsewhere owns nothing and returns nothing.
+		// A copy whose lease was released elsewhere owns nothing and returns nothing. A
+		// shallow chain has no lease, so its stale copies cannot be told apart: dispose once.
 		var lease = _overflow;
 		_overflow = null;
 		if (lease is not null && lease.Generation != _generation) {

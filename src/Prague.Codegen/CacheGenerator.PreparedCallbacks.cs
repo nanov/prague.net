@@ -215,7 +215,7 @@ public partial class CacheGenerator {
 				continue;
 			var rest = name.AsSpan(prefix.Length);
 			if (rest.Length > 4 && rest.StartsWith("With".AsSpan()))
-				return true; // the FK sugar: JoinWith{T}, whatever the case of T's first letter
+				return char.IsUpper(rest[4]); // the FK sugar, JoinWith{T}; not a user's JoinWithin
 			foreach (var suffix in prefix.EndsWith("CountJoin", StringComparison.Ordinal) ? CountJoinSuffixes : JoinSuffixes)
 				if (rest.SequenceEqual(suffix.AsSpan()))
 					return true;

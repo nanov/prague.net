@@ -1,12 +1,14 @@
 namespace Prague.Core.Tests.Join;
 
-using Prague.Core.Collections;
+using Infrastructure;
 using NUnit.Framework;
+using Prague.Core.Collections;
 
 /// <summary>
 ///   <see cref="QueryResultsDisposer" /> past its inline capacity leases its overflow entries from a pool. A result is a
 ///   struct, so copies share the lease: a stale copy disposed after the original must return nothing, not the buffers
-///   of the execution that leased the entries next.
+///   of the execution that leased the entries next. A shallow chain (no overflow) has no lease to tell copies apart:
+///   disposing a copy of one twice is a double return, as it always was — dispose a result exactly once.
 /// </summary>
 [TestFixture]
 public class QueryResultsDisposerTests {
@@ -18,6 +20,7 @@ public class QueryResultsDisposerTests {
 
 	[Test]
 	public void AStaleCopy_ReturnsNothing_AfterTheOriginalIsDisposed() {
+		var baseline = LeakTracker.Snapshot();
 		var first = Registered(out _);
 		var stale = first;
 		first.Dispose();
@@ -33,27 +36,25 @@ public class QueryResultsDisposerTests {
 			Return(rented);
 			second.Dispose();
 		}
+		AssertNoDoubleReturn(baseline);
 	}
 
 	[Test]
 	public void Dispose_ReturnsEveryBuffer_Once() {
-		var disposer = Registered(out var held);
+		var baseline = LeakTracker.Snapshot();
+		var disposer = Registered(out _);
 		var copy = disposer;
 		disposer.Dispose();
 		disposer.Dispose();
 		copy.Dispose();
 
-		var rented = Rent();
-		try {
-			Assert.That(rented.Distinct().Count(), Is.EqualTo(rented.Length), "a buffer came back twice");
-		} finally {
-			Return(rented);
-		}
-		Assert.That(held, Has.Length.EqualTo(Deep));
+		// The tracking pool swallows a double return and records it: that record is what fails here.
+		AssertNoDoubleReturn(baseline);
 	}
 
 	[Test]
 	public void Absorb_TakesTheBuffers_AndRetiresTheSource() {
+		var baseline = LeakTracker.Snapshot();
 		var inner = Registered(out var held);
 		var outer = new QueryResultsDisposer(Deep);
 		outer.Absorb(in inner);
@@ -70,7 +71,12 @@ public class QueryResultsDisposerTests {
 		var after = Rent();
 		Assert.That(after.Count(b => held.Contains(b)), Is.EqualTo(Deep), "the outer returns every absorbed buffer");
 		Return(after);
+		AssertNoDoubleReturn(baseline);
 	}
+
+	// Other fixtures may run alongside: only a violation on this fixture's type counts.
+	private static void AssertNoDoubleReturn(in LeakSnapshot baseline)
+		=> Assert.That(LeakTracker.ViolationsSince(baseline).Where(static v => v.Contains(nameof(Marker), StringComparison.Ordinal)), Is.Empty);
 
 	private static QueryResultsDisposer Registered(out Marker[][] held) {
 		var disposer = new QueryResultsDisposer(Deep);
