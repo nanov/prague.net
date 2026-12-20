@@ -230,8 +230,9 @@ internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, T
 	public bool ProbeValue(TKey key, TValue value, in StepBinding binding) => ProbeValue(key, value, in binding, Bindings(in binding));
 
 	/// <summary>
-	///   The probe over bindings held elsewhere than the frame the Or was bound in: a fused join filter copies its frame
-	///   into a pooled one for the execution, and the binding's own pointer still names the stack frame it left.
+	///   The probe over bindings passed in rather than read through the binding's pointer: a fused join filter binds into
+	///   a pooled frame, a heap object the GC may move, so that pointer is never dereferenced on its path. Only the main
+	///   chain's stack frame may be read through it (<see cref="Bindings" />).
 	/// </summary>
 	internal bool ProbeValue(TKey key, TValue value, in StepBinding binding, ReadOnlySpan<StepBinding> bindings) {
 		var mask = binding.Int0;

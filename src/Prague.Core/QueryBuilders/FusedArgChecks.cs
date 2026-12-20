@@ -320,8 +320,8 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 		var ors = _ors;
 		ref var binds = ref frame.Binds;
 		foreach (var s in binds.ValueProbeList) {
-			// An Or probes its branches over the frame's bindings: its own binding points at the stack frame it was
-			// bound in, gone by now.
+			// An Or probes its branches over the frame's bindings, passed in: its own binding's pointer names this pooled
+			// frame, a heap object the GC may move, so it is never read here.
 			var or = ors[s];
 			var pass = or is not null
 				? or.ProbeValue(key, value, in binds.Bindings[s], binds.Bindings)

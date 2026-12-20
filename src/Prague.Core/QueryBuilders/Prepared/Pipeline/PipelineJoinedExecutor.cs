@@ -187,7 +187,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		var rows = new RowBuffer(withValues: false);
 		try {
 			_core.Count(in args, ref rows);
-			return Narrow(ref chain, ref rows);
+			return Narrow(ref chain, ref rows, _innerFusedMask);
 		} finally {
 			rows.Dispose();
 		}
@@ -260,7 +260,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		var container = new JoinedResultContaier<TKey, TValue, TResolverChain, TResult>(ref chain, pool, clone, _manyCount, bounded: true);
 		try {
 			var feeder = new BoundedFeeder(in _core, in args, ref chain, ref container, frame.Seed.Keys, frame.KeyProbeList, frame.ValueProbeList,
-				frame.ActiveFilterList, frame.Bindings, sampled, _hasInner, skip, take);
+				frame.ActiveFilterList, frame.Bindings, sampled, _hasInner, _innerFusedMask, skip, take);
 			chain.WithSorter(ref feeder);
 			if (_fusedMask != 0)
 				container.FillFused(_fusedMask, recount: false, _manyHints);
@@ -295,12 +295,13 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		private readonly ReadOnlySpan<StepBinding> _bindings;
 		private readonly bool _sampled;
 		private readonly bool _hasInner;
+		private readonly int _innerFusedMask;
 		private readonly int _skip;
 		private readonly int _take;
 
 		internal BoundedFeeder(in PipelineCore<TKey, TValue, TArgs> core, in TArgs args, ref TResolverChain chain,
 			ref JoinedResultContaier<TKey, TValue, TResolverChain, TResult> container, ReadOnlySpan<TKey> keys, ReadOnlySpan<byte> keyProbes,
-			ReadOnlySpan<byte> valueProbes, ReadOnlySpan<byte> branchFilters, ReadOnlySpan<StepBinding> bindings, bool sampled, bool hasInner, int skip, int take) {
+			ReadOnlySpan<byte> valueProbes, ReadOnlySpan<byte> branchFilters, ReadOnlySpan<StepBinding> bindings, bool sampled, bool hasInner, int innerFusedMask, int skip, int take) {
 			_core = core;
 			_args = ref args;
 			_chain = ref chain;
@@ -312,6 +313,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			_bindings = bindings;
 			_sampled = sampled;
 			_hasInner = hasInner;
+			_innerFusedMask = innerFusedMask;
 			_skip = skip;
 			_take = take;
 		}
@@ -338,7 +340,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 					var rows = new RowBuffer(withValues: true);
 					try {
 						_core.Walk(in _args, _keys, _keyProbes, _valueProbes, _branchFilters, _bindings, _sampled, ref rows);
-						var narrowed = Narrow(ref _chain, ref rows);
+						var narrowed = Narrow(ref _chain, ref rows, _innerFusedMask);
 						var keys = rows.Keys;
 						var values = rows.Values;
 						for (var i = 0; i < narrowed; i++)
@@ -360,9 +362,11 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		}
 	}
 
-	// Runs every inner fused resolver's narrowing over the collected rows, compacting them in place.
-	private static int Narrow(scoped ref TResolverChain chain, scoped ref RowBuffer rows) {
-		var narrower = new FusedNarrower(ref rows);
+	// Runs every inner fused resolver's narrowing over the collected rows, compacting them in place. Only the positions
+	// in the inner fused mask narrow: a subset of the fused positions the argument scope was decided for
+	// (PreparedJoinPlan.BindsArgs).
+	private static int Narrow(scoped ref TResolverChain chain, scoped ref RowBuffer rows, int innerFusedMask) {
+		var narrower = new FusedNarrower(ref rows, innerFusedMask);
 		chain.Execute(ref narrower);
 		rows.Truncate(narrower.Count);
 		return narrower.Count;
@@ -440,16 +444,21 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 	/// </summary>
 	private unsafe ref struct FusedNarrower : IResolverExecutor {
 		private readonly void* _rows;
+		private readonly int _innerFusedMask;
 		internal int Count;
 
-		internal FusedNarrower(ref RowBuffer rows) {
+		internal FusedNarrower(ref RowBuffer rows, int innerFusedMask) {
 			_rows = Unsafe.AsPointer(ref rows);
+			_innerFusedMask = innerFusedMask;
 			Count = rows.Count;
 		}
 
 		public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
-			// A JoinMany reaches this walk only when it is fused (the executor's gate): an unfused inner one keeps the chain on CountThroughFill and the classic flow.
-			if (TResolver.IsSorter || !(TResolver.SupportsFusedLookup || TResolver.IsMany) || !resolver.Inner || Count == 0)
+			// A JoinMany reaches this walk only when it is fused (the executor's gate): an unfused inner one keeps the chain on
+			// CountThroughFill and the classic flow. The mask holds that here too, so a fused filter never binds outside the
+			// positions its argument scope was decided for.
+			if (TResolver.IsSorter || !(TResolver.SupportsFusedLookup || TResolver.IsMany) || !resolver.Inner || Count == 0
+			    || (_innerFusedMask >> position & 1) == 0)
 				return;
 			ref var rows = ref Unsafe.AsRef<RowBuffer>(_rows);
 			Count = resolver.UnsafeNarrowFused(rows.Keys[..Count], rows.Values.Length == 0 ? default : rows.Values[..Count]);
