@@ -51,6 +51,24 @@ public class NamedSlotsGeneratorTests {
 			[DataCacheForeignKey<Category>(DataCacheJoinType.OneToOne)] public int CategoryId { get; set; }
 		}
 
+		[DataCache]
+		public partial class SizeNote : IDataCacheItem<int, SizeNote> {
+			[DataCacheKey] public int Id { get; set; }
+			[DataCacheForeignKey<Size>(DataCacheJoinType.ManyToOne)] public int SizeId { get; set; }
+		}
+
+		[DataCache]
+		public partial class SizeTag : IDataCacheItem<int, SizeTag> {
+			[DataCacheKey] public int Id { get; set; }
+			[DataCacheForeignKey<Size>(DataCacheJoinType.ManyToOne)] public int SizeId { get; set; }
+		}
+
+		[DataCache]
+		public partial class @event : IDataCacheItem<int, @event> {
+			[DataCacheKey] public int Id { get; set; }
+			[DataCacheForeignKey<Author>(DataCacheJoinType.OneToOne)] public int AuthorId { get; set; }
+		}
+
 		public static class Uses {
 			public static void Run(AuthorCache authors, CategoryCache categories) {
 				authors.Query().CountJoinWithBook().Execute();
@@ -59,6 +77,20 @@ public class NamedSlotsGeneratorTests {
 				authors.Query().JoinWithSize().Execute();
 				categories.Query().JoinWithCategory().JoinWithCategory2().Execute();
 			}
+
+			// A keyword type is lowercase, and a lowercase JoinWith{T} is no join: it can only be a row's root.
+			public static void Keyword(eventCache events) => events.Query().JoinWithAuthor().Execute();
+
+			public static void Unnamed(SizeCache sizes) {
+				sizes.Query().CountJoinWithSizeNote().Execute();
+				sizes.Query().CountJoinWithSizeTag().Execute();
+			}
+
+			public static void Sixteen(AuthorCache authors)
+				=> authors.Query()
+					.JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook()
+					.JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook().JoinWithBook()
+					.Execute();
 		}
 		""";
 
@@ -111,6 +143,30 @@ public class NamedSlotsGeneratorTests {
 
 		Assert.That(text, Does.Contain($"namespace Prague.JoinSlots.{segment} {{"));
 		Assert.That(errors, Is.Empty);
+	}
+
+	[Test]
+	public void AKeywordRootName_IsEscaped()
+		=> Assert.That(Block(Slots(LanguageVersion.Preview).Text, "global::Prague.Core.JoinResult<global::Sample.@event, global::Sample.Author?>"),
+			Does.Contain("@event => row.Left;"));
+
+	[Test]
+	public void ARowWithNoNamedSlot_GetsNoBlock()
+		=> Assert.That(Slots(LanguageVersion.Preview).Text, Does.Not.Contain("JoinResult<global::Sample.Size, int>"));
+
+	[Test]
+	public void AChainPastSixteenSlots_StopsAtSixteen() {
+		var text = Slots(LanguageVersion.Preview).Text!;
+		var widest = text.Split('\n').Where(l => l.Contains("extension(in ")).Max(l => CountOf(l, "QueryResults<global::Sample.Book>"));
+
+		Assert.That(widest, Is.EqualTo(15));
+	}
+
+	private static int CountOf(string text, string part) {
+		var count = 0;
+		for (var at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
+			count++;
+		return count;
 	}
 
 	[Test]
