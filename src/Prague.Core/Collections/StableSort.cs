@@ -19,7 +19,7 @@ using System.Runtime.InteropServices;
 ///   </para>
 ///   <para>
 ///   The keyed overload — the joined pipeline's row dictionary — sorts the same index array and then
-///   permutes the rows and the caller's items through one pooled buffer each. It used to sort the rows
+///   permutes the rows and the caller's items in place, following each cycle of the order once. It used to sort the rows
 ///   in place with a Hoare introsort, carrying an ordinal per row, and repair the ties afterwards; on
 ///   tie-heavy joined rows that recursed into every run of equal rows — swapping references, a GC write
 ///   barrier per swap, for log k more levels on a run of k — and then gathered the whole result a second
@@ -113,17 +113,12 @@ internal static class StableSort {
 		}
 
 		var indices = PragueArrayPool<int>.Pool.Rent(n);
-		var buffer = PragueArrayPool<T>.Pool.Rent(n);
-		var itemBuffer = PragueArrayPool<TItem>.Pool.Rent(n);
 		try {
 			var order = indices.AsSpan(0, n);
 			SortIndices(order, values, ref comparer, depthLimit);
-			Permute(values, order, buffer.AsSpan(0, n));
-			Permute(items, order, itemBuffer.AsSpan(0, n));
+			PermuteInPlace(values, items, order);
 		} finally {
 			PragueArrayPool<int>.Pool.Return(indices);
-			PragueArrayPool<T>.Pool.Return(buffer, RuntimeHelpers.IsReferenceOrContainsReferences<T>());
-			PragueArrayPool<TItem>.Pool.Return(itemBuffer, RuntimeHelpers.IsReferenceOrContainsReferences<TItem>());
 		}
 	}
 
@@ -333,6 +328,39 @@ internal static class StableSort {
 	}
 
 	// ── Rows ──────────────────────────────────────────────────────────────────
+
+	/// <summary>
+	///   values[i] = values[order[i]] and items[i] = items[order[i]] for every i, in place: each cycle of the permutation
+	///   is followed once, so every row moves once (plus one held row per cycle) instead of twice through a buffer as
+	///   long as the rows. A joined row is a few hundred bytes, so the moves are the cost. <paramref name="order" /> is
+	///   consumed: a finished position is marked by order[j] = j.
+	/// </summary>
+	private static void PermuteInPlace<T, TItem>(Span<T> values, Span<TItem> items, Span<int> order) {
+		ref var row = ref MemoryMarshal.GetReference(values);
+		ref var item = ref MemoryMarshal.GetReference(items);
+		ref var index = ref MemoryMarshal.GetReference(order);
+		for (var start = 0; start < order.Length; start++) {
+			if (Unsafe.Add(ref index, start) == start)
+				continue;
+
+			var heldRow = Unsafe.Add(ref row, start);
+			var heldItem = Unsafe.Add(ref item, start);
+			var j = start;
+			while (true) {
+				var from = Unsafe.Add(ref index, j);
+				Unsafe.Add(ref index, j) = j;
+				if (from == start) {
+					Unsafe.Add(ref row, j) = heldRow;
+					Unsafe.Add(ref item, j) = heldItem;
+					break;
+				}
+
+				Unsafe.Add(ref row, j) = Unsafe.Add(ref row, from);
+				Unsafe.Add(ref item, j) = Unsafe.Add(ref item, from);
+				j = from;
+			}
+		}
+	}
 
 	// values[i] = values[order[i]] for every i, through one pooled buffer.
 	private static void Permute<T>(Span<T> values, ReadOnlySpan<int> order, Span<T> buffer) {

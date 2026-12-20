@@ -192,7 +192,10 @@ Found while here (read-only review, not measured yet); ranked by per-row cost. S
    pass drops nothing left `Deep8_Inner` unchanged, eager 278–281 against 273–280 µs and frozen 163–176 µs on both
    sides (load 6–18). Dropped; revisit only with a benchmark where the passes show.
 3. **Sort permute** moves each row twice through an n-row rented buffer (`StableSort.cs:305`). Fix: cycle-following
-   permute in place.
+   permute in place. Done for the keyed (joined) sort: `WideRowSortBenchmarks` (~250 B rows, int key) 32.1 / 36.2 /
+   30.5 → 29.9 / 30.3 / 24.2 µs at 1k rows and 641 / 796 / 663 → 611 / 725 / 461 µs at 10k, faster in every
+   interleaved round; load 12–70, so the size is loose. Too small to separate from noise on `Deep8_Sorted` (median
+   507 → 490 µs over seven rounds).
 4. **Nested scatter** copies inner rows out and in (`JoinManyResolver.cs:843,858`). Fix: `ContainsKey`, `ref readonly`
    reads.
 5. **A filtered join's builder through `Func<TBuilder, TBuilder>`** carries an inline pair set of about 1–1.4 KB, copied
