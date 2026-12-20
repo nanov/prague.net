@@ -113,6 +113,10 @@ Naming rules:
 - `Equals(object)` accepts a boxed `int`, so `Assert.That(r.Right, Is.EqualTo(3))` keeps passing.
 - Zero cost is to be shown, not assumed: the `Count…` benchmark categories before and after, and the JIT output of
   the count fill, which should match the `int` version.
+- Measured (`Fk_OneToManyReverse_Count`, `7e93550` against `81ca3f8`, three interleaved rounds, load 7–19): eager
+  22.47 / 22.45 / 22.41 µs before, 22.06 / 25.44 / 22.40 µs after; frozen 21.52 / 21.59 / 21.62 µs before,
+  21.61 / 21.25 / 24.23 µs after. Medians equal (frozen 21.59 / 21.61, eager 22.45 / 22.40); the one slow round on
+  each side came under load. 0 B either way.
 
 Positional access stays. The named properties read the same fields, so keeping `Left` / `Right` / `Right{N}` costs
 nothing, and named properties need no change at runtime.
