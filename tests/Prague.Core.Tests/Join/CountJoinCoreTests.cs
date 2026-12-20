@@ -60,7 +60,7 @@ public class CountJoinCoreTests {
 		_taggedBooks.AddOrUpdate(4, new MnTaggedBook { Id = 4, Title = "Untagged", TagIds = [] });
 	}
 
-	private static Dictionary<int, int> Counts<TLeft>(QueryResults<JoinResult<TLeft, int>> results, Func<TLeft, int> id) {
+	private static Dictionary<int, int> Counts<TLeft, TCounted>(QueryResults<JoinResult<TLeft, JoinCount<TCounted>>> results, Func<TLeft, int> id) {
 		var map = new Dictionary<int, int>();
 		foreach (var r in results)
 			map.Add(id(r.Left), r.Right);

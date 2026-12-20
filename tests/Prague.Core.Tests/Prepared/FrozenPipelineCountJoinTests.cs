@@ -45,8 +45,8 @@ public class FrozenPipelineCountJoinTests {
 	}
 
 	// A total comparer over the joined row: the count, then the id descending.
-	private sealed class ByCountThenIdDesc : IComparer<JoinResult<PqOrder, int>> {
-		public int Compare(JoinResult<PqOrder, int> x, JoinResult<PqOrder, int> y) {
+	private sealed class ByCountThenIdDesc : IComparer<JoinResult<PqOrder, JoinCount<PqLine>>> {
+		public int Compare(JoinResult<PqOrder, JoinCount<PqLine>> x, JoinResult<PqOrder, JoinCount<PqLine>> y) {
 			var c = x.Right.CompareTo(y.Right);
 			return c != 0 ? c : y.Left.Id.CompareTo(x.Left.Id);
 		}
@@ -88,17 +88,17 @@ public class FrozenPipelineCountJoinTests {
 
 	// ── Helpers ───────────────────────────────────────────────────────────────────
 
-	private static string Row(JoinResult<PqOrder, int> r) => r.Left.Id + ":" + r.Right;
+	private static string Row<T>(JoinResult<PqOrder, JoinCount<T>> r) => r.Left.Id + ":" + r.Right;
 
-	private static string Row(JoinResult<PqDoc, int> r) => r.Left.Id + ":" + r.Right;
+	private static string Row<T>(JoinResult<PqDoc, JoinCount<T>> r) => r.Left.Id + ":" + r.Right;
 
-	private static string Row(JoinResult<PqTag, int> r) => r.Left.Id + ":" + r.Right;
+	private static string Row<T>(JoinResult<PqTag, JoinCount<T>> r) => r.Left.Id + ":" + r.Right;
 
-	private static string Row(JoinResult<PqOrder, PqInvoice?, int> r) => r.Left.Id + ":" + (r.Right?.Id.ToString() ?? "-") + ":" + r.Right2;
+	private static string Row<T>(JoinResult<PqOrder, PqInvoice?, JoinCount<T>> r) => r.Left.Id + ":" + (r.Right?.Id.ToString() ?? "-") + ":" + r.Right2;
 
-	private static string Row(JoinResult<PqOrder, int, PqInvoice?> r) => r.Left.Id + ":" + r.Right + ":" + (r.Right2?.Id.ToString() ?? "-");
+	private static string Row<T>(JoinResult<PqOrder, JoinCount<T>, PqInvoice?> r) => r.Left.Id + ":" + r.Right + ":" + (r.Right2?.Id.ToString() ?? "-");
 
-	private static string Row(JoinResult<PqOrder, QueryResults<PqLine>, int> r) => r.Left.Id + ":" + r.Right.Count + ":" + r.Right2;
+	private static string Row<T>(JoinResult<PqOrder, QueryResults<PqLine>, JoinCount<T>> r) => r.Left.Id + ":" + r.Right.Count + ":" + r.Right2;
 
 	private static List<string> Rows<T>(QueryResults<T> results, Func<T, string> row, bool sequence) {
 		var list = new List<string>(results.Count);

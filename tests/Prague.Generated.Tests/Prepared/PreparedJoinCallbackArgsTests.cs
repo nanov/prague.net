@@ -61,7 +61,7 @@ public class PreparedJoinCallbackArgsTests {
 
 	private static string OneRow(JoinResult<Author, AuthorProfile?> r) => $"{r.Left.Id}|{(r.Right is null ? "-" : r.Right.Id.ToString())}";
 
-	private static string CountRow(JoinResult<Author, int> r) => $"{r.Left.Id}|{r.Right}";
+	private static string CountRow<T>(JoinResult<Author, JoinCount<T>> r) => $"{r.Left.Id}|{r.Right}";
 
 	[Test]
 	public void JoinMany_ArgWhere_FollowsTheArguments() {

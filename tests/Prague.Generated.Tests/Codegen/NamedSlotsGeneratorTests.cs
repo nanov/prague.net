@@ -52,15 +52,9 @@ public class NamedSlotsGeneratorTests {
 		}
 
 		[DataCache]
-		public partial class SizeNote : IDataCacheItem<int, SizeNote> {
+		public partial class Clone : IDataCacheItem<int, Clone> {
 			[DataCacheKey] public int Id { get; set; }
-			[DataCacheForeignKey<Size>(DataCacheJoinType.ManyToOne)] public int SizeId { get; set; }
-		}
-
-		[DataCache]
-		public partial class SizeTag : IDataCacheItem<int, SizeTag> {
-			[DataCacheKey] public int Id { get; set; }
-			[DataCacheForeignKey<Size>(DataCacheJoinType.ManyToOne)] public int SizeId { get; set; }
+			[DataCacheForeignKey<Size>(DataCacheJoinType.OneToOne)] public int SizeId { get; set; }
 		}
 
 		[DataCache]
@@ -81,10 +75,8 @@ public class NamedSlotsGeneratorTests {
 			// A keyword type is lowercase, and a lowercase JoinWith{T} is no join: it can only be a row's root.
 			public static void Keyword(eventCache events) => events.Query().JoinWithAuthor().Execute();
 
-			public static void Unnamed(SizeCache sizes) {
-				sizes.Query().CountJoinWithSizeNote().Execute();
-				sizes.Query().CountJoinWithSizeTag().Execute();
-			}
+			// Size and Clone are both JoinResult members: no slot of this row gets a name.
+			public static void Unnamed(SizeCache sizes) => sizes.Query().JoinWithClone().Execute();
 
 			public static void Sixteen(AuthorCache authors)
 				=> authors.Query()
@@ -94,14 +86,14 @@ public class NamedSlotsGeneratorTests {
 		}
 		""";
 
-	private const string CountRow = "global::Prague.Core.JoinResult<global::Sample.Author, int>";
-
 	[Test]
-	public void ACountRowTwoChainsReach_KeepsOnlyTheNamesTheyShare() {
-		var block = Block(Slots(LanguageVersion.Preview).Text, CountRow);
+	public void TwoCountJoinsOnOneRoot_AreTwoRows_EachNamed() {
+		var text = Slots(LanguageVersion.Preview).Text;
 
-		Assert.That(block, Does.Contain("Author => row.Left;"));
-		Assert.That(block, Does.Not.Contain("BookCount").And.Not.Contain("AwardCount"));
+		Assert.That(Block(text, "global::Prague.Core.JoinResult<global::Sample.Author, global::Prague.Core.JoinCount<global::Sample.Book>>"),
+			Does.Contain("BookCount => row.Right;"));
+		Assert.That(Block(text, "global::Prague.Core.JoinResult<global::Sample.Author, global::Prague.Core.JoinCount<global::Sample.Award>>"),
+			Does.Contain("AwardCount => row.Right;"));
 	}
 
 	[Test]
@@ -152,7 +144,7 @@ public class NamedSlotsGeneratorTests {
 
 	[Test]
 	public void ARowWithNoNamedSlot_GetsNoBlock()
-		=> Assert.That(Slots(LanguageVersion.Preview).Text, Does.Not.Contain("JoinResult<global::Sample.Size, int>"));
+		=> Assert.That(Slots(LanguageVersion.Preview).Text, Does.Not.Contain("JoinResult<global::Sample.Size, global::Sample.Clone?>"));
 
 	[Test]
 	public void AChainPastSixteenSlots_StopsAtSixteen() {

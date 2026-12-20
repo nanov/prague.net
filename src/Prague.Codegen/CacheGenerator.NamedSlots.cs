@@ -238,7 +238,7 @@ public partial class CacheGenerator {
 				slotTypes.Add($"global::Prague.Core.QueryResults<{inner}>");
 				slotNames.Add(Plural(slot.Other.Name));
 			} else if (join.Method.IndexOf("CountJoinWith", StringComparison.Ordinal) >= 0) {
-				slotTypes.Add("int");
+				slotTypes.Add($"global::Prague.Core.JoinCount<{other}>");
 				slotNames.Add(slot.Other.Name + "Count");
 			} else if (slot.Many) {
 				slotTypes.Add($"global::Prague.Core.QueryResults<{other}>");
@@ -256,8 +256,8 @@ public partial class CacheGenerator {
 				rows[row] = names;
 				continue;
 			}
-			// Two chains reach one row type with different names: count slots are all int, so CountJoinWithBook and
-			// CountJoinWithAward on one root are the same row. Neither name is right for both; the slot stays positional.
+			// Two chains reach one row type with different names. JoinCount<T> keeps count slots apart, so this is a
+			// guard, not a known case: neither name is right for both, and the slot stays positional.
 			for (var i = 0; i < known.Length; i++)
 				if (known[i] != names[i])
 					known[i] = null;

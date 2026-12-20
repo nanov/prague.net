@@ -100,11 +100,11 @@ public class Joins {
 	public void CountJoinYieldsTheNumberOfRights() {
 		#region count-join
 		using var rows = _customers.Query()
-			.CountJoinWithOrder()                        // int per customer: no Order is materialised
+			.CountJoinWithOrder()                        // JoinCount<Order> per customer: no Order is materialised
 			.ExecutePooled();
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.Name} has {row.Right} orders");
+			Console.WriteLine($"{row.Customer.Name} has {row.OrderCount} orders");
 
 		using var buyers = _customers.Query()
 			.InnerCountJoinWithOrder()                   // drops customers with no orders

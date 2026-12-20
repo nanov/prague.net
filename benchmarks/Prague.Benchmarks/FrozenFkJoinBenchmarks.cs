@@ -53,8 +53,8 @@ public class FrozenFkJoinBenchmarks {
 	private FrozenQuery<int, JoinResult<FfkCustomer, FfkProfile?>> _oneToOneReverseFrozen = null!;
 	private FrozenQuery<int, JoinResult<FfkOrder, QueryResults<FfkLine>>> _oneToManyReverseFrozen = null!;
 	private FrozenQuery<int, JoinResult<FfkDoc, QueryResults<FfkTag>>> _collectionFrozen = null!;
-	private FrozenQuery<int, JoinResult<FfkOrder, int>> _oneToManyReverseCountFrozen = null!;
-	private FrozenQuery<int, JoinResult<FfkDoc, int>> _collectionCountFrozen = null!;
+	private FrozenQuery<int, JoinResult<FfkOrder, JoinCount<FfkLine>>> _oneToManyReverseCountFrozen = null!;
+	private FrozenQuery<int, JoinResult<FfkDoc, JoinCount<FfkTag>>> _collectionCountFrozen = null!;
 	private FrozenQuery<int, JoinResult<FfkCustomer, FfkProfile?>> _sortBoundedOneToOneReverseFrozen = null!;
 	private FrozenQuery<int, JoinResult<FfkOrder, FfkCustomer?>> _sortBoundedManyToOneFrozen = null!;
 	private FrozenQuery<int, JoinResult<FfkOrder, FfkCustomer?>> _manyToOneFilteredFrozen = null!;

@@ -179,7 +179,7 @@ InvoiceNumber (Unique), sort "ByPriority":
     UpdatedAfter(long|DateTimeOffset [, out long max]); window and arg forms on the prepared builder
                                                     only when a global last-update index sits on the PK
     JoinWith{T}() / InnerJoinWith{T}()              from FKs, 3 overloads each (no filter, filter, filter+arg)
-    CountJoinWith{T}() / InnerCountJoinWith{T}()    for every JoinWith{T} with a QueryResults slot: slot is int (right count), same 3 overloads
+    CountJoinWith{T}() / InnerCountJoinWith{T}()    for every JoinWith{T} with a QueryResults slot: slot is JoinCount<T> (right count), same 3 overloads
   partial class Order : ICacheEquatable<Order>, ICacheClonable<Order>
     bool CacheEquals(Order? other); int CacheGetHashCode(); Order Clone()
   With Prague.Kafka referenced, extension methods:
@@ -284,7 +284,8 @@ one sport type) is ManyToOne; a OneToOne index keeps one holder per key, so its 
 Result rows: JoinResult<TLeft, T1 [, T2, ...]> with fields `Left`, `Right` (FIRST joined slot — not
 Right1), `Right2`, `Right3`, ... Outer join → slot null / empty when no match; InnerJoinWith{T}
 drops the row instead.
-Count form: where JoinWith{T} yields QueryResults<TRight>, CountJoinWith{T}() yields the count as int
+Count form: where JoinWith{T} yields QueryResults<TRight>, CountJoinWith{T}() yields the count as JoinCount<TRight>:
+an int's layout, converts to int implicitly (int n = r.BookCount), equals a boxed int; T only tells count slots apart
 (InnerCountJoinWith{T}() drops zero counts); same filter overloads; eager, prepared and frozen alike;
 unfiltered it is one index-bucket read per left, no rights materialised. No nested-continuation form.
 Filter overloads: .JoinWith{T}(q => q.WithStatus(x)) and .JoinWith{T}(static (q, arg) => ..., arg).
@@ -299,9 +300,8 @@ At most 15 joins per query (MSBuild property PragueMaxJoinLevels, 1..15, lowers 
 Join rows read by table name as well as by position (C# 14 extension properties the generator emits per row
 type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot plural (r.OrderLines), a count slot
 {T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
-nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. Count slots
-are int, so two count joins on one root (CountJoinWithBook, CountJoinWithAward) give one row type; when chains
-name a slot differently it stays positional only. A table named after a JoinResult member (Size, Clone) also does.
+nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. A slot whose
+table is named after a JoinResult member (Size, Clone) has no name; read it by position.
 
 
 8. PREPARED AND FROZEN QUERIES

@@ -71,7 +71,7 @@ The reverse side of a many-to-one yields the many as a nested `QueryResults<T>`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#reverse-join)]
 
-When only the number of rights matters, `CountJoinWith{X}` yields the count as `int` without materialising the rights; `InnerCountJoinWith{X}` drops zero counts. Both take the same filter overloads as `JoinWith{X}`; the nested continuation form has no count variant:
+When only the number of rights matters, `CountJoinWith{X}` yields the count as a `JoinCount<X>` without materialising the rights. It reads as an `int` (`int n = row.OrderCount`), and the `X` keeps two count slots apart; `InnerCountJoinWith{X}` drops zero counts. Both take the same filter overloads as `JoinWith{X}`; the nested continuation form has no count variant:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#count-join)]
 

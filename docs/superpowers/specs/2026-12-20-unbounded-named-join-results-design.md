@@ -97,7 +97,7 @@ Naming rules:
 
 1. **One-to-one or many.** A `JoinOne` slot (`T?`) takes the singular type name: `Book`. A `JoinMany` slot
    (`QueryResults<T>`) takes the plural: `Books`. The plural is a simple rule (`y` → `ies`, `s`/`x`/`ch`/`sh` →
-   `es`, else `s`) with an override for irregular words: `[DataCache(PluralName = "People")]`.
+   `es`, else `s`). Irregular words come out regular (`Person` → `Persons`); there is no override, by decision.
 2. **Clashes.** If a name is still taken, later slots get `2`, `3`, … in slot order: `Author`, `Author2`. The root row
    counts as the first.
 3. **Count slots** are `JoinCount<T>`, where `T` is the counted table: `r.BookCount`. A plain `int` slot has no type
@@ -121,9 +121,13 @@ Consumers need C# 14. The installation guide already sets `LangVersion` to `late
 
 ## Breaking changes
 
-- None to the row types or positional access, and nothing that compiled stops compiling.
-- Count slots change type from `int` to `JoinCount<T>`. Code that reads them as `int` still compiles; `var n = r.Right`
-  now holds a `JoinCount<T>`, and an expression-tree or reflection consumer sees the new type.
+- None to positional access, and none to row types without a count slot.
+- Count slots change type from `int` to `JoinCount<T>` (done). Code that reads them as `int` still compiles, and NUnit's
+  `Is.EqualTo(3)` and tuple comparisons still pass. Code that spells the row type breaks:
+  `QueryResults<JoinResult<Author, int>>`, an `IComparer<JoinResult<Order, int>>`, a `FrozenQuery<int, JoinResult<…,
+  int>>` field, a method group whose parameter is the old row. Write `JoinCount<Book>`, or make the helper generic over
+  the counted type. `var n = r.Right` now holds a `JoinCount<T>`, and an expression-tree or reflection consumer sees
+  the new type. In this repo: 7 test and benchmark files, all mechanical.
 - `skills/prague-queries/SKILL.md`, `docs/llm-readme.txt` and the docs site state the 15-join limit and the named
   slots.
 
@@ -154,8 +158,8 @@ emits one `extension(in JoinResult<…> row)` block per row type into an interna
   encodes its chain in brackets after the join, and builds and names the inner row too, so `r.Books[0].BookReviews`
   reads. `NamedJoinSlotsTests` pins chains, join order, counts, a `var` local, a frozen prepared query, nested joins at
   levels 0 and 1, and a self-join's numbering.
-- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter, `PluralName`,
-  `JoinCount<T>` (the scan names `int` slots from the join).
+- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter. `JoinCount<T>` has since
+  landed.
 - **Bug found, since fixed:** narrowing inside a nested join's callback was dropped.
   `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returned every book: `JoinManyNestedResolver` seeded the
   inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrote the callback's
@@ -196,7 +200,7 @@ An 8- and a 15-join category, eager, frozen and sorted, comes before any of thes
 1. **Named slots, from the chain scan.** Done (`8f7b063`), nested joins included.
 2. **15 levels and `PragueMaxJoinLevels`.** Done. `DeepJoinChainTests` run a 15-join chain (one-to-one, many and
    count, five times each) eager, pooled, `Build()` and `BuildFrozen()`; `MaxJoinLevelsSettingTests` pin the setting.
-3. **Named slots, rest:** `PluralName`, `JoinCount<T>`, low-level `JoinOne` / `JoinMany` chains.
+3. **Named slots, rest:** `JoinCount<T>` (done); low-level `JoinOne` / `JoinMany` chains.
 4. **Migration:** samples and docs move to named slots; the upgrade guide.
 5. **Copies in the join path**, after an 8- and a 15-join benchmark category.
 

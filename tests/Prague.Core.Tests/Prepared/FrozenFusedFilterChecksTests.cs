@@ -257,7 +257,7 @@ public class FrozenFusedFilterChecksTests {
 		return (row.Left.Id, string.Join(",", ids));
 	}
 
-	private static (int, string) Counted(JoinResult<FcLeft, int> row) => (row.Left.Id, row.Right.ToString());
+	private static (int, string) Counted<T>(JoinResult<FcLeft, JoinCount<T>> row) => (row.Left.Id, row.Right.ToString());
 
 	private static void AssertParity(Case query, string tag) {
 		for (var t = 0; t < 4; t++) {

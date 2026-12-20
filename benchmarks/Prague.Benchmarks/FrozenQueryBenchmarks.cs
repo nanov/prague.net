@@ -64,7 +64,7 @@ public class FrozenQueryBenchmarks {
 	private PreparedQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _joinManyIndexFilteredPrepared = null!;
 	private FrozenQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _joinManyIndexFilteredFrozen = null!;
 	private FrozenQuery<int, JoinResult<PqbItem, QueryResults<PqbLine>>> _innerJoinManyRejectFrozen = null!;
-	private FrozenQuery<int, JoinResult<PqbItem, int>> _innerCountRejectFrozen = null!;
+	private FrozenQuery<int, JoinResult<PqbItem, JoinCount<PqbLine>>> _innerCountRejectFrozen = null!;
 
 	private PreparedQuery<NoArgs, PqbItem> _uniqueBoundPrepared = null!;
 	private FrozenQuery<NoArgs, PqbItem> _uniqueBoundFrozen = null!;

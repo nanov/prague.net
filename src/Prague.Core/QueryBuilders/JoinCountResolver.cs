@@ -35,7 +35,7 @@ using TypeSystem;
 /// <typeparam name="TBuckets">The family's bucket read.</typeparam>
 /// <typeparam name="TFilter">Filter strategy struct over the paired non-executable builder.</typeparam>
 public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TBuckets, TFilter>
-	: IJoinResolver<TLeftKey, TLeftValue, int>
+	: IJoinResolver<TLeftKey, TLeftValue, JoinCount<TRightValue>>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
@@ -83,16 +83,17 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
 	}
 
-	// ── Clone / CloneValue: an int has nothing to clone ─────────────────────
+	// ── Clone / CloneValue: a count has nothing to clone ────────────────────
+	// The slot is a JoinCount<TRightValue>, an int's layout: the fills below write an int into it.
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static void Clone<TFullResult>(int index, ref TFullResult value) where TFullResult : struct, IJoinResult { }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void CloneValue(ref int value) { }
+	public static void CloneValue(ref JoinCount<TRightValue> value) { }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref int value) { }
+	public void Clone(ref JoinCount<TRightValue> value) { }
 
 	// ── Frozen pipeline ──────────────────────────────────────────────────────
 

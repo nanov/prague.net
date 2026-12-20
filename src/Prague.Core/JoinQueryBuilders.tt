@@ -4097,11 +4097,11 @@ public static class CacheQueryBuilderCombinedJoinManyLevel<#= level #>Extensions
 	for (int level = 0; level < MaxJoins; level++) {
 		var cjExtraTs = string.Concat(Enumerable.Range(1, level).Select(i => $", T{i}"));
 		var cjCurrent = level == 0 ? "TValue" : $"JoinResult<TValue{cjExtraTs}>";
-		var cjNext = $"JoinResult<TValue{cjExtraTs}, int>";
+		var cjNext = $"JoinResult<TValue{cjExtraTs}, JoinCount<TRightValue>>";
 #>
 /// <summary>
 ///   <c>CountJoin</c> / <c>InnerCountJoin</c> at level <#= level #> → <#= level + 1 #>: per left, the number of
-///   rights the matching <c>JoinMany</c> would deliver, as an <see cref="int" /> slot — without materialising
+///   rights the matching <c>JoinMany</c> would deliver, as a <see cref="JoinCount{T}" /> slot — without materialising
 ///   the rights. Unfiltered it is one index-bucket read per left; a filter runs the <c>JoinMany</c> fan-out
 ///   and counts the surviving rights. The inner variants drop the lefts whose count is <c>0</c>.
 /// </summary>
