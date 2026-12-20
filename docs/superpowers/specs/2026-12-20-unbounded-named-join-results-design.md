@@ -132,6 +132,59 @@ Nothing here may cost anything per row. Before and after, one category per run, 
 - 0 B per execution stays 0 B (`PreparedGeneratedAllocationTests`, the frozen allocation tests).
 - `Prague.Core.dll` size, and the clean-build time and IDE latency of the generator.
 
+## Spike results
+
+`src/Prague.Codegen/CacheGenerator.NamedSlots.cs` (uncommitted spike): a syntax provider over `JoinWith{T}` calls
+walks each chain to its root cache (reusing the derived-index tracing), rebuilds the row from the foreign keys, and
+emits one `extension(in JoinResult<…> row)` block per row type into an internal class in the global namespace.
+
+- **It works.** `Prague.Samples`: 12 row shapes, including `JoinResult<Order, Customer?, QueryResults<OrderLine>,
+  Shipment?>`. A probe read `r.Order`, `r.Customer`, `r.Shipment`, `r.Orders` and `r.OrderCount` from real queries,
+  including a chain split through a `var` local, and passed. `Prague.Generated.Tests`: 41 shapes from 451 join calls;
+  a category joined to its parent gets `FknCategory` and `FknCategory2`.
+- **Cost per edit.** Driver with step tracking over `Prague.Generated.Tests`' own sources, load 16: the chain scan is
+  15 ms on a full run over 359 traced calls, and a median 15 ms (max 56) per edit in a file full of joins. Full
+  compile with `ReportAnalyzer`: no difference beyond the noise (7.1–8.1 s with, 7.8–9.9 s without, same load).
+- **Nested joins** are covered: the scan walks a callback that joins (`JoinWithBook(b => b.JoinWithBookReview())`),
+  encodes its chain in brackets after the join, and builds and names the inner row too, so `r.Books[0].BookReviews`
+  reads. `NamedJoinSlotsTests` pins chains, join order, counts, a `var` local, a frozen prepared query, nested joins at
+  levels 0 and 1, and a self-join's numbering.
+- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter, `PluralName`,
+  `JoinCount<T>` (the scan names `int` slots from the join).
+- **Bug found, not fixed here:** narrowing inside a nested join's callback is dropped.
+  `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returns every book: `JoinManyNestedResolver` seeds the
+  inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrites the callback's
+  candidate set instead of intersecting with it (`CacheQueryBuilder.cs:2046`), and the overwritten set is never
+  released.
+- **Found on the way:** the same harness spends about 4 s per edit in the existing generator on that project. Body
+  edits should leave it cached; the likely cause is the `Location` carried by the derived-index and clock-read sites,
+  which changes whenever text above them moves. Worth its own look.
+
+## Copies in the join path
+
+Found while here (read-only review, not measured yet); ranked by per-row cost. Sizes: a reference slot is 8 B, a
+`QueryResults<T>` slot 88 B, so a 15-slot row with three `JoinMany`s is about 368 B, and every row move scales with it.
+
+1. **Sort compares rows by value** (`StableSort.cs:246`, `Resolvers.cs:84,97`), and a sorter partway down a chain
+   builds two prefix rows per compare for the user's `IComparer` (certain when it is a class). Fix: an internal
+   `Compare(in T, in T)`.
+2. **Every inner join after the first compacts the rows** (`ValueDictionary.Filter`, `ValueDictionary.cs:194`):
+   moves the survivors and rehashes every key; k inner joins, k − 1 passes. Fix: a tombstone bitmap and one
+   compaction before results or sort; order is kept.
+3. **Sort permute** moves each row twice through an n-row rented buffer (`StableSort.cs:305`). Fix: cycle-following
+   permute in place.
+4. **Nested scatter** copies inner rows out and in (`JoinManyResolver.cs:843,858`). Fix: `ContainsKey`, `ref readonly`
+   reads.
+5. **A filtered join's builder through `Func<TBuilder, TBuilder>`** carries an inline pair set of about 1–1.4 KB, copied
+   in and out per execution. Fix: keep the pair set out of line.
+6. **Building an eager chain copies the left query per level**: O(k²), about 30–45 KB at 15 joins.
+7. **The frozen executor copies the resolver chain per execution** (`PipelineJoinedExecutor.cs:152`); needed while
+   resolvers hold per-execution state.
+
+Two more that matter once chains pass five joins: `QueryResultsDisposer.InlineCapacity = 2` (`QueryResults.cs:609`)
+allocates on every execution of a pooled chain with more than two `JoinMany`s, and no benchmark goes past three joins.
+An 8- and a 15-join category, eager, frozen and sorted, comes before any of these fixes.
+
 ## Plan
 
 1. **Spike the provider.** Find join chains, resolve their row shapes, emit named-slot blocks for `Prague.Samples`.

@@ -1,0 +1,310 @@
+namespace Prague.Codegen;
+
+using System.Collections.Immutable;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+/// <summary>
+///   Named join slots (docs/superpowers/specs/2026-12-20-unbounded-named-join-results-design.md): every
+///   <c>JoinWith{T}</c> chain this project writes is traced back to its root cache, its row type is rebuilt from the
+///   foreign keys, and one extension block per row type names the slots, <c>r.Order</c>, <c>r.Customer</c>,
+///   <c>r.OrderLines</c>. A block is for one closed row type, so two blocks never match one row.
+/// </summary>
+public partial class CacheGenerator {
+	/// <remarks>
+	///   A chain is (root cache as traced, how it was traced, lookup scope, its joins): the join methods in call order,
+	///   ',' separated, a nested join's own in brackets after it, <c>JoinWithBook(JoinWithBookReview),JoinWithAuthorProfile</c>.
+	/// </remarks>
+	private static void RegisterNamedSlots(IncrementalGeneratorInitializationContext context,
+		IncrementalValueProvider<CacheGate> caches, IncrementalValueProvider<ImmutableArray<string>> globalUsings) {
+		var chains = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (s, _) => IsJoinWithCall(s),
+				static (ctx, ct) => GetJoinChain(ctx, ct))
+			.WithTrackingName("JoinChains")
+			.Where(static c => c is not null)
+			.Select(static (c, _) => c!.Value);
+
+		context.RegisterSourceOutput(caches.Combine(chains.Collect()).Combine(globalUsings),
+			static (spc, source) => ExecuteNamedSlots(source.Left.Left.Compilation, source.Left.Left.Types, source.Left.Right, source.Right, spc));
+	}
+
+	private static bool IsJoinWithCall(SyntaxNode node)
+		=> node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
+			&& JoinTargetOf(name) is not null
+			&& !IsPragueOutput(node.SyntaxTree);
+
+	/// <summary>
+	///   Walks a join call's receiver back to the cache: builder steps keep the row, a <c>JoinWith{T}</c> adds a slot,
+	///   a <c>var</c> local is followed into its initializer, and a callback that joins (<c>JoinWithBook(b =&gt;
+	///   b.JoinWithBookReview())</c>) is walked too, its joins kept in brackets after the join's name. A chain the row
+	///   type cannot be rebuilt for is dropped: a low-level join, a builder received as a parameter.
+	/// </summary>
+	private static (string Root, int Kind, string Scope, string Joins)? GetJoinChain(GeneratorSyntaxContext context, CancellationToken ct) {
+		var model = context.SemanticModel;
+		var joins = new List<string>();
+		if (WalkChain(model, (InvocationExpressionSyntax)context.Node, joins, null, ct) is not { } root || joins.Count == 0
+		    || TraceCache(model, root, ct, 0) is not { } cache || cache.Name.IndexOf(JoinStep) >= 0)
+			return null;
+		var joined = string.Join(",", joins);
+		return cache.Exact
+			? (cache.Name, SiteExact, "", joined)
+			: (cache.Name, SiteByName, LookupScope(model, root, cache.Name, ct), joined);
+	}
+
+	/// <summary>
+	///   Adds the joins of <paramref name="expression" />'s chain to <paramref name="joins" /> in call order and returns
+	///   where the chain starts, or null when it cannot be followed. Inside a callback the chain must start at the
+	///   callback's <paramref name="parameter" />.
+	/// </summary>
+	private static ExpressionSyntax? WalkChain(SemanticModel model, ExpressionSyntax expression, List<string> joins, string? parameter,
+		CancellationToken ct) {
+		var start = joins.Count;
+		for (var depth = 0; depth < 64; depth++) {
+			switch (expression) {
+				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } invocation: {
+					var name = access.Name.Identifier.ValueText;
+					if (JoinTargetOf(name) is not null) {
+						if (NestedJoins(model, invocation, ct) is not { } nested)
+							return null;
+						joins.Insert(start, nested.Length == 0 ? name : $"{name}({nested})");
+					} else if (name.IndexOf("Join", StringComparison.Ordinal) >= 0) {
+						return null;
+					} else if (parameter is null && model.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol { ReturnType: var returned }
+					           && !returned.Name.StartsWith("CacheQueryBuilder", StringComparison.Ordinal)) {
+						// A call that binds and returns no builder hands over the cache (GetRequiredService<T>()).
+						return invocation;
+					}
+					expression = access.Expression;
+					continue;
+				}
+				case ParenthesizedExpressionSyntax parenthesized:
+					expression = parenthesized.Expression;
+					continue;
+				case IdentifierNameSyntax identifier when parameter is not null:
+					return identifier.Identifier.ValueText == parameter ? identifier : null;
+				case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, ct).Symbol is ILocalSymbol local
+				                                          && VarInitializer(local, ct) is { } initializer:
+					expression = initializer;
+					continue;
+				default:
+					return parameter is null ? expression : null;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	///   The joins of a join's callback, ',' separated: empty for a filter callback (it cannot join), null for one that
+	///   joins in a way the row cannot be rebuilt for (a block body, a chain not on its parameter).
+	/// </summary>
+	private static string? NestedJoins(SemanticModel model, InvocationExpressionSyntax call, CancellationToken ct) {
+		foreach (var argument in call.ArgumentList.Arguments) {
+			var (parameter, body) = argument.Expression switch {
+				SimpleLambdaExpressionSyntax simple => (simple.Parameter.Identifier.ValueText, simple.Body),
+				ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: > 0 } lambda => (lambda.ParameterList.Parameters[0].Identifier.ValueText, lambda.Body),
+				_ => (null, (CSharpSyntaxNode?)null)
+			};
+			if (body is null || !ContainsJoin(body))
+				continue;
+			var inner = new List<string>();
+			if (body is not ExpressionSyntax chain || WalkChain(model, chain, inner, parameter, ct) is null || inner.Count == 0)
+				return null;
+			return string.Join(",", inner);
+		}
+		return "";
+	}
+
+	private static bool ContainsJoin(SyntaxNode node) {
+		foreach (var descendant in node.DescendantNodesAndSelf())
+			if (descendant is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
+			    && name.IndexOf("Join", StringComparison.Ordinal) >= 0)
+				return true;
+		return false;
+	}
+
+	private static ExpressionSyntax? VarInitializer(ILocalSymbol local, CancellationToken ct) {
+		foreach (var reference in local.DeclaringSyntaxReferences)
+			if (reference.GetSyntax(ct) is VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Type.IsVar: true }, Initializer.Value: var value })
+				return value;
+		return null;
+	}
+
+	/// <summary>One join of a chain as encoded by <see cref="GetJoinChain" />: its method and, nested, its callback's joins.</summary>
+	private sealed class JoinStepNode {
+		public string Method = "";
+		public List<JoinStepNode>? Nested;
+	}
+
+	private static List<JoinStepNode> ParseJoins(string encoded, ref int at) {
+		var result = new List<JoinStepNode>();
+		while (at < encoded.Length && encoded[at] != ')') {
+			var from = at;
+			while (at < encoded.Length && encoded[at] is not (',' or '(' or ')'))
+				at++;
+			var node = new JoinStepNode { Method = encoded.Substring(from, at - from) };
+			if (at < encoded.Length && encoded[at] == '(') {
+				at++;
+				node.Nested = ParseJoins(encoded, ref at);
+				at++; // ')'
+			}
+			result.Add(node);
+			if (at < encoded.Length && encoded[at] == ',')
+				at++;
+		}
+		return result;
+	}
+
+	private static void ExecuteNamedSlots(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
+		ImmutableArray<(string Root, int Kind, string Scope, string Joins)> sites, ImmutableArray<string> globalUsings, SourceProductionContext context) {
+		// Extension blocks are C# 14.
+		if (sites.IsEmpty || compilation is not CSharpCompilation { LanguageVersion: var version } || (int)version < 1400)
+			return;
+
+		var own = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>(StringComparer.Ordinal);
+		foreach (var type in types)
+			if (compilation.GetSemanticModel(type.SyntaxTree).GetDeclaredSymbol(type) is INamedTypeSymbol document && CacheFullNameOf(document) is { } fullName)
+				own[fullName] = (fullName, document);
+
+		// row type -> slot names, in slot order; the first chain to reach a row names it
+		var rows = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+		foreach (var site in sites) {
+			var receiver = site.Kind == SiteExact ? ResolveExactCache(compilation, own, site.Root) : ResolveByScope(own, site.Root, site.Scope, globalUsings);
+			if (receiver is not { Document: var root })
+				continue;
+			var at = 0;
+			BuildRow(own, root, ParseJoins(site.Joins, ref at), rows);
+		}
+		if (rows.Count == 0)
+			return;
+
+		var sb = new StringBuilder();
+		sb.AppendLine("// <auto-generated/>");
+		sb.AppendLine("// This file was generated by Prague.Codegen. DO NOT EDIT!");
+		sb.AppendLine("#nullable enable");
+		sb.AppendLine();
+		sb.AppendLine("/// <summary>The slots of the join rows this project builds, by table name.</summary>");
+		sb.AppendLine("internal static class PragueJoinSlots {");
+		foreach (var pair in rows) {
+			var slots = SplitTypeArguments(pair.Key);
+			sb.AppendLine($"\textension(in {pair.Key} row) {{");
+			for (var i = 0; i < pair.Value.Length; i++) {
+				var field = i == 0 ? "Left" : i == 1 ? "Right" : $"Right{i}";
+				sb.AppendLine($"\t\tpublic {slots[i]} {pair.Value[i]} => row.{field};");
+			}
+			sb.AppendLine("\t}");
+			sb.AppendLine();
+		}
+		sb.AppendLine("}");
+		context.AddSource("PragueJoinSlots.g.cs", sb.ToString());
+	}
+
+	/// <summary>
+	///   The row type of <paramref name="joins" /> on <paramref name="root" />, or null when a join does not resolve. Each
+	///   prefix of the chain is a row of its own and is named too; a nested join's slot holds its callback's rows, which
+	///   are built (and named) the same way.
+	/// </summary>
+	private static string? BuildRow(Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, INamedTypeSymbol root,
+		List<JoinStepNode> joins, SortedDictionary<string, string[]> rows) {
+		var slotTypes = new List<string> { root.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) };
+		var slotNames = new List<string> { root.Name };
+		string? row = null;
+		foreach (var join in joins) {
+			if (JoinSlot(own, root, JoinTargetOf(join.Method)!) is not { } slot)
+				return null;
+			var other = slot.Other.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			if (join.Nested is not null) {
+				if (!slot.Many || BuildRow(own, slot.Other, join.Nested, rows) is not { } inner)
+					return null;
+				slotTypes.Add($"global::Prague.Core.QueryResults<{inner}>");
+				slotNames.Add(Plural(slot.Other.Name));
+			} else if (join.Method.IndexOf("CountJoinWith", StringComparison.Ordinal) >= 0) {
+				slotTypes.Add("int");
+				slotNames.Add(slot.Other.Name + "Count");
+			} else if (slot.Many) {
+				slotTypes.Add($"global::Prague.Core.QueryResults<{other}>");
+				slotNames.Add(Plural(slot.Other.Name));
+			} else {
+				slotTypes.Add($"{other}?");
+				slotNames.Add(slot.Other.Name);
+			}
+			row = $"global::Prague.Core.JoinResult<{string.Join(", ", slotTypes)}>";
+			if (!rows.ContainsKey(row))
+				rows[row] = Numbered(slotNames);
+		}
+		return row;
+	}
+
+	/// <summary>
+	///   The far side of a <c>JoinWith{T}[By{Prop}]</c> on <paramref name="receiver" /> and whether its slot holds many:
+	///   forward, a foreign key of the receiver (a collection foreign key fans out); reverse, a foreign key of
+	///   <c>T</c> back to the receiver (one only for <c>OneToOne</c>); and the dual form both ways.
+	/// </summary>
+	private static (INamedTypeSymbol Other, bool Many)? JoinSlot(Dictionary<string, (string FullName, INamedTypeSymbol Document)> own,
+		INamedTypeSymbol receiver, string target) {
+		foreach (var fk in ExtractForeignKeyProperties(receiver))
+			if (fk.ReferencedType is { } referenced && fk.JoinType is "ManyToOne" or "OneToOne"
+			    && target == referenced.Name + ForeignKeyJoinSuffix(receiver, fk.Property, referenced))
+				return (referenced, fk.SelectorType is null && fk.JoinType == "ManyToOne" && IsCollectionType(fk.Property.Type, out _));
+		foreach (var entry in own.Values)
+		foreach (var fk in ExtractForeignKeyProperties(entry.Document))
+			if (fk.SelectorType is null && SymbolEqualityComparer.Default.Equals(fk.ReferencedType, receiver)
+			    && target == entry.Document.Name + ForeignKeyJoinSuffix(entry.Document, fk.Property, receiver))
+				return (entry.Document, fk.JoinType != "OneToOne");
+		foreach (var entry in own.Values)
+		foreach (var dual in DualForeignKeys(entry.Document))
+			if (SymbolEqualityComparer.Default.Equals(dual.Holder, receiver)
+			    && target == entry.Document.Name + ForeignKeyJoinSuffix(receiver, dual.Property, entry.Document))
+				return (entry.Document, false);
+		foreach (var anchorProperty in receiver.GetMembers().OfType<IPropertySymbol>())
+		foreach (var attribute in anchorProperty.GetAttributes())
+			if (attribute is { AttributeClass: { } attributeClass, ConstructorArguments.Length: 2 }
+			    && attributeClass.OriginalDefinition.ToDisplayString() == AttributeNames.DataCacheForeignKey
+			    && attributeClass.TypeArguments.FirstOrDefault() is INamedTypeSymbol holder && holder.Name == target)
+				return (holder, InvertJoinType(GetForeignKeyJoinType(attribute)) != "OneToOne");
+		return null;
+	}
+
+	/// <summary>Later slots of a name already taken get 2, 3, …; the root row is the first.</summary>
+	private static string[] Numbered(List<string> names) {
+		var result = new string[names.Count];
+		var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+		for (var i = 0; i < names.Count; i++) {
+			seen[names[i]] = seen.TryGetValue(names[i], out var count) ? count + 1 : 1;
+			result[i] = seen[names[i]] == 1 ? names[i] : names[i] + seen[names[i]];
+		}
+		return result;
+	}
+
+	private static string Plural(string name) {
+		if (name.Length > 1 && name.EndsWith("y", StringComparison.Ordinal) && "aeiou".IndexOf(name[name.Length - 2]) < 0)
+			return name.Substring(0, name.Length - 1) + "ies";
+		if (name.EndsWith("s", StringComparison.Ordinal) || name.EndsWith("x", StringComparison.Ordinal)
+		    || name.EndsWith("ch", StringComparison.Ordinal) || name.EndsWith("sh", StringComparison.Ordinal))
+			return name + "es";
+		return name + "s";
+	}
+
+	/// <summary>The top-level type arguments of <c>global::Prague.Core.JoinResult&lt;…&gt;</c>.</summary>
+	private static List<string> SplitTypeArguments(string row) {
+		var start = row.IndexOf('<') + 1;
+		var result = new List<string>();
+		var depth = 0;
+		var from = start;
+		for (var i = start; i < row.Length - 1; i++) {
+			var c = row[i];
+			if (c == '<')
+				depth++;
+			else if (c == '>')
+				depth--;
+			else if (c == ',' && depth == 0) {
+				result.Add(row.Substring(from, i - from).Trim());
+				from = i + 1;
+			}
+		}
+		result.Add(row.Substring(from, row.Length - 1 - from).Trim());
+		return result;
+	}
+}
