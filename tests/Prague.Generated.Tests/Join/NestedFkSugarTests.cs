@@ -171,4 +171,28 @@ public class NestedFkSugarTests {
 		Assert.That(rows.Map(r => (r.Left.Id, r.Right?.Bio, string.Join(",", r.Right2.ToArray().Select(b => b.Left.Title)))).ToArray(),
 			Is.EquivalentTo(new[] { (1, (string?)"fantasy", "LOTR"), (2, "sci-fi", ""), (3, null, "") }));
 	}
+
+	// A prepared or frozen query runs the nested callback on every execution: its narrowing reads the right cache as
+	// it is then, not as it was at Build. The narrowed set outgrows the 47 keys a set holds inline, so each
+	// execution rents and returns its own arrays; a set shared across executions would be read after it was returned.
+	[TestCase(false)]
+	[TestCase(true)]
+	public void APreparedNestedCallback_NarrowsAgainstTheCacheAsItIsNow(bool frozen) {
+		var builder = _authors.Prepare<int>().WithId(static id => id)
+			.JoinWithBook(b => b.WithAuthorId(1).JoinWithBookReview());
+		Func<int, List<string>> run = frozen
+			? id => { using var rows = builder.BuildFrozen().ExecutePooled(id); return Read(rows); }
+			: id => { using var rows = builder.Build().ExecutePooled(id); return Read(rows); };
+
+		Assert.That(run(1), Is.EquivalentTo(new[] { "1:Hobbit/2", "1:LOTR/1" }));
+
+		for (var i = 0; i < 60; i++)
+			_books.AddOrUpdate(new Book { Id = 1000 + i, AuthorId = 1, Title = "B" + i });
+		var expected = new[] { "1:Hobbit/2", "1:LOTR/1" }.Concat(Enumerable.Range(0, 60).Select(i => $"1:B{i}/0")).ToArray();
+
+		for (var execution = 0; execution < 3; execution++) {
+			Assert.That(run(1), Is.EquivalentTo(expected), $"execution {execution}");
+			Assert.That(run(2), Is.Empty, $"execution {execution}: author 2's book is not author 1's");
+		}
+	}
 }

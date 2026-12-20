@@ -1386,12 +1386,10 @@ public static class CacheQueryBuilder_JoinMany_Extensions {
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
 		var typedCache = (TRightCache)rightCache;
-		// Invoke the continuation ONCE at build time to capture the inner plan into the type. The seed
-		// is the right cache's OWN Query() (discriminator ExecutableQuery<TRightCache>) so codegen FK
-		// wrappers compose their JoinWith sugar inside the continuation.
-		var innerBuilder = nested(rightCache.Query());
+		// The continuation is kept and runs per execution, over the right cache's OWN Query() (discriminator
+		// ExecutableQuery<TRightCache>) so codegen FK wrappers compose their JoinWith sugar inside it.
 		var resolver = new JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			typedCache, rightIndex, innerBuilder);
+			typedCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<
 			Resolvers<TResolverChain, JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>,
 			JoinResult<TLeftValue, QueryResults<TInnerResult>>>(
@@ -1430,9 +1428,8 @@ public static class CacheQueryBuilder_JoinMany_Extensions {
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
 		var typedCache = (TRightCache)rightCache;
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			typedCache, rightIndex, innerBuilder, isInner: true);
+			typedCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<
 			Resolvers<TResolverChain, JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>,
 			JoinResult<TLeftValue, QueryResults<TInnerResult>>>(

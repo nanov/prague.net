@@ -2762,9 +2762,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel1Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -2791,9 +2790,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel1Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -6503,9 +6501,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel2Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -6532,9 +6529,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel2Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -10244,9 +10240,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel3Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -10273,9 +10268,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel3Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -13985,9 +13979,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel4Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -14014,9 +14007,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel4Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -17726,9 +17718,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel5Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -17755,9 +17746,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel5Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -21467,9 +21457,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel6Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -21496,9 +21485,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel6Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -25208,9 +25196,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel7Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -25237,9 +25224,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel7Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -28949,9 +28935,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel8Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -28978,9 +28963,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel8Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -32690,9 +32674,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel9Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -32719,9 +32702,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel9Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -36431,9 +36413,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel10Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -36460,9 +36441,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel10Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -40172,9 +40152,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel11Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -40201,9 +40180,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel11Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -43913,9 +43891,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel12Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -43942,9 +43919,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel12Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -47654,9 +47630,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel13Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -47683,9 +47658,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel13Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -51395,9 +51369,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel14Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder);
+			(TRightCache)rightCache, rightIndex, nested);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}
@@ -51424,9 +51397,8 @@ public static class CacheQueryBuilderCombinedJoinManyLevel14Extensions {
 		where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 		where TInnerChain : struct, IResolvers
 		where TInnerResult : struct, IJoinResult<TRightValue> {
-		var innerBuilder = nested(rightCache.Query());
 		var resolver = new JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>(
-			(TRightCache)rightCache, rightIndex, innerBuilder, isInner: true);
+			(TRightCache)rightCache, rightIndex, nested, isInner: true);
 		return Unsafe.AsRef(in builder).AddResolver<Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>, JoinResult<TValue, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, QueryResults<TInnerResult>>>(
 			new Resolvers<TResolverChain, JoinManyNestedResolver<TKey, TValue, TRightCache, TRightKey, TRightValue, TInnerDisc, TInnerExec, TInnerChain, TInnerResult>>(builder._resolverChain, resolver), true);
 	}

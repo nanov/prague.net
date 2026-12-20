@@ -127,7 +127,8 @@ Consumers need C# 14. The installation guide already sets `LangVersion` to `late
   `QueryResults<JoinResult<Author, int>>`, an `IComparer<JoinResult<Order, int>>`, a `FrozenQuery<int, JoinResult<…,
   int>>` field, a method group whose parameter is the old row. Write `JoinCount<Book>`, or make the helper generic over
   the counted type. `var n = r.Right` now holds a `JoinCount<T>`, and an expression-tree or reflection consumer sees
-  the new type. In this repo: 7 test and benchmark files, all mechanical.
+  the new type. System.Text.Json writes it as the number (a converter ships with it); MessagePack has no formatter, so
+  a consumer that serializes join rows with it needs one. In this repo: 7 test and benchmark files, all mechanical.
 - `skills/prague-queries/SKILL.md`, `docs/llm-readme.txt` and the docs site state the 15-join limit and the named
   slots.
 
@@ -164,8 +165,10 @@ emits one `extension(in JoinResult<…> row)` block per row type into an interna
   `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returned every book: `JoinManyNestedResolver` seeded the
   inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrote the callback's
   candidate set instead of intersecting with it, and the overwritten set was never released. Now it intersects and
-  returns the callback's set; a callback narrowed to nothing no longer crashes the scatter. `NestedFkSugarTests`
-  cover it, eager and pooled.
+  returns the callback's set; a callback narrowed to nothing no longer crashes the scatter. The resolver now keeps the
+  callback and runs it per execution, so on a prepared or frozen query the narrowing reads the cache as it is at
+  execution, not at Build, and each execution owns the set it rents. `NestedFkSugarTests` cover it, eager, pooled,
+  `Build()` and `BuildFrozen()`, with a set past inline storage executed repeatedly.
 - **Found on the way:** the same harness spends about 4 s per edit in the existing generator on that project. Body
   edits should leave it cached; the likely cause is the `Location` carried by the derived-index and clock-read sites,
   which changes whenever text above them moves. Worth its own look.

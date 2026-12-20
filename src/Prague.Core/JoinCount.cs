@@ -3,15 +3,19 @@ namespace Prague.Core;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 /// <summary>
 ///   The slot a <c>CountJoin</c> fills: the number of <typeparamref name="T" /> rows the matching <c>JoinMany</c> would
 ///   deliver. <typeparamref name="T" /> only tells count slots apart (<c>r.BookCount</c>, <c>r.AwardCount</c> on one
 ///   row type); the value is an <see cref="int" />, and the struct has an <see cref="int" />'s layout, so the count
 ///   resolvers write an <see cref="int" /> into the slot. It converts to <see cref="int" /> implicitly, so
-///   <c>int n = r.BookCount</c>, arithmetic and comparisons read it as one.
+///   <c>int n = r.BookCount</c>, arithmetic and comparisons read it as one. It serializes to JSON as the number.
 /// </summary>
-public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>, IComparable<JoinCount<T>>, ISpanFormattable {
+[JsonConverter(typeof(JoinCountJsonConverterFactory))]
+public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>, IComparable<JoinCount<T>>, IComparable,
+	ISpanFormattable, IUtf8SpanFormattable {
 	private readonly int _value;
 
 	public JoinCount(int value) => _value = value;
@@ -28,7 +32,12 @@ public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>,
 
 	public bool Equals(int other) => _value == other;
 
-	/// <summary>Equal to a <see cref="JoinCount{T}" /> or a boxed <see cref="int" /> of the same value.</summary>
+	/// <summary>
+	///   Equal to a <see cref="JoinCount{T}" /> or a boxed <see cref="int" /> of the same value, so an assertion written
+	///   against an <see cref="int" /> (<c>Is.EqualTo(3)</c>) keeps passing. One way only: <c>3.Equals((object)count)</c>
+	///   is false, and two counts over different <typeparamref name="T" /> are not equal to each other. Compare
+	///   <see cref="Value" /> when mixing them in one collection.
+	/// </summary>
 	public override bool Equals([NotNullWhen(true)] object? obj)
 		=> obj switch {
 			JoinCount<T> count => _value == count._value,
@@ -40,10 +49,35 @@ public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>,
 
 	public int CompareTo(JoinCount<T> other) => _value.CompareTo(other._value);
 
+	public int CompareTo(object? obj)
+		=> obj switch {
+			null => 1,
+			JoinCount<T> count => _value.CompareTo(count._value),
+			_ => throw new ArgumentException($"Object must be of type {nameof(JoinCount<T>)}.", nameof(obj))
+		};
+
 	public override string ToString() => _value.ToString(CultureInfo.CurrentCulture);
 
 	public string ToString(string? format, IFormatProvider? formatProvider) => _value.ToString(format, formatProvider);
 
 	public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		=> _value.TryFormat(destination, out charsWritten, format, provider);
+
+	public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		=> _value.TryFormat(utf8Destination, out bytesWritten, format, provider);
+}
+
+/// <summary>Writes and reads a <see cref="JoinCount{T}" /> as the JSON number it holds.</summary>
+public sealed class JoinCountJsonConverterFactory : JsonConverterFactory {
+	public override bool CanConvert(Type typeToConvert)
+		=> typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(JoinCount<>);
+
+	public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
+		=> (JsonConverter)Activator.CreateInstance(typeof(Converter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]))!;
+
+	private sealed class Converter<T> : JsonConverter<JoinCount<T>> {
+		public override JoinCount<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetInt32());
+
+		public override void Write(Utf8JsonWriter writer, JoinCount<T> value, JsonSerializerOptions options) => writer.WriteNumberValue(value.Value);
+	}
 }

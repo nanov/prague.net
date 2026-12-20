@@ -2044,7 +2044,8 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	// Constrain the candidate set the next Execute* walks to `candidates`, taking ownership of it.
 	// Used by the nested-join resolver: the union of the outer parents' children. A callback that
 	// narrowed (b => b.WithId(101).JoinWith…) left its own set here, initialized even when empty;
-	// the union is intersected with it, and it is returned to the pool, not overwritten.
+	// the union is intersected with it, and it is returned to the pool, not overwritten. Safe because
+	// the resolver runs the callback per execution: this builder, and the set, belong to one execution.
 	internal void UnsafeSeedCandidates(ValueSet<TLeftKey, DefaultKeyComparer<TLeftKey>> candidates) {
 		ref var narrowed = ref _leftQuery.Candidates;
 		if (narrowed.IsInitlized) {

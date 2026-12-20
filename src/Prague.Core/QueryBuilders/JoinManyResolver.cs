@@ -703,7 +703,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 
 	private readonly TRightCache _rightCache;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TLeftKey> _rightIndex;
-	private CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> _innerBuilder;
+	// The continuation, not the inner builder it returns: it runs once per execution, so a narrowing in it
+	// (b => b.WithAuthorId(1).JoinWith…) reads the right cache as it is now, on a prepared or frozen query too, and the
+	// set it rents belongs to that execution alone. A builder captured at build would hold one key set for the query's
+	// whole life, shared by every execution.
+	private readonly Func<
+		CacheQueryBuilderCombined<ExecutableQuery<TRightCache>, CacheQueryBuilderCoreCombined<TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>,
+		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult>> _nested;
 	private readonly bool _isInner;
 
 	static JoinManyNestedResolver() {
@@ -718,11 +724,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	internal JoinManyNestedResolver(
 		TRightCache rightCache,
 		CacheKeyValueListIndex<TRightKey, TRightValue, TLeftKey> rightIndex,
-		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> innerBuilder,
+		Func<
+			CacheQueryBuilderCombined<ExecutableQuery<TRightCache>, CacheQueryBuilderCoreCombined<TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>,
+			CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult>> nested,
 		bool isInner = false) {
 		_rightCache = rightCache;
 		_rightIndex = rightIndex;
-		_innerBuilder = innerBuilder;
+		_nested = nested;
 		_isInner = isInner;
 	}
 
@@ -827,7 +835,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 		// Candidates when it consumes them) — we must NOT dispose `union` ourselves (double-return).
 		// On the no-slice ExecuteCloned path (cloneOnAdd), the inner plan clones at add time
 		// (null-safe), so the extracted rows are already independent of the source caches.
-		var inner = _innerBuilder;
+		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> inner;
+		try {
+			inner = _nested(_rightCache.Query());
+		} catch {
+			union.Dispose();
+			throw;
+		}
 		inner.UnsafeSeedCandidates(union);
 		inner.ExecuteCoreJoinedKeyed<TInnerResult>(disposer.IsActive, cloneOnAdd, out var innerByKey, out var innerDisposer);
 

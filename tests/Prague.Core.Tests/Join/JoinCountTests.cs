@@ -44,6 +44,22 @@ public class JoinCountTests {
 	}
 
 	[Test]
+	public void SerializesAsTheNumber() {
+		var json = System.Text.Json.JsonSerializer.Serialize(new { Count = new JoinCount<Book>(3) });
+
+		Assert.That(json, Is.EqualTo("""{"Count":3}"""));
+		Assert.That(System.Text.Json.JsonSerializer.Deserialize<JoinCount<Book>>("5").Value, Is.EqualTo(5));
+	}
+
+	[Test]
+	public void FormatsAsUtf8() {
+		Span<byte> utf8 = stackalloc byte[8];
+
+		Assert.That(new JoinCount<Book>(42).TryFormat(utf8, out var written, default, null), Is.True);
+		Assert.That(System.Text.Encoding.UTF8.GetString(utf8[..written]), Is.EqualTo("42"));
+	}
+
+	[Test]
 	public void OrdersByValue()
 		=> Assert.That(new[] { new JoinCount<Book>(2), new JoinCount<Book>(0), new JoinCount<Book>(1) }.Order().Select(c => c.Value),
 			Is.EqualTo(new[] { 0, 1, 2 }));
