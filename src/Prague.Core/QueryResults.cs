@@ -605,8 +605,8 @@ internal static class PragueArrayReturn<T> {
 /// no-op) — that replaces the old null sentinel.
 /// </summary>
 public struct QueryResultsDisposer {
-	// Single knob: two pooled buffers inline (two JoinMany slots); a pooled chain holding more rents the overflow array
-	// on every execution.
+	// Single knob: two pooled buffers inline (two JoinMany slots); a chain holding more rents the overflow array from
+	// a pool and returns it on Dispose, so a deep pooled chain allocates nothing per execution either.
 	internal const int InlineCapacity = 2;
 
 	private struct PooledBufferEntry {
@@ -620,7 +620,7 @@ public struct QueryResultsDisposer {
 	}
 
 	private InlineEntries _inline;
-	private PooledBufferEntry[]? _overflow; // rented only when capacity > InlineCapacity
+	private PooledBufferEntry[]? _overflow; // rented from the pool only when capacity > InlineCapacity
 	private int _count;
 	private readonly bool _active;
 
@@ -628,7 +628,7 @@ public struct QueryResultsDisposer {
 	// (a Many join with no matched lefts rents nothing, so registrations never exceed it).
 	public QueryResultsDisposer(int capacity) {
 		_active = true;
-		_overflow = capacity > InlineCapacity ? new PooledBufferEntry[capacity - InlineCapacity] : null;
+		_overflow = capacity > InlineCapacity ? ArrayPool<PooledBufferEntry>.Shared.Rent(capacity - InlineCapacity) : null;
 	}
 
 	/// <summary>True only for a disposer built for pooling — gates whether buffers are registered (replaces the old null check).</summary>
@@ -657,9 +657,11 @@ public struct QueryResultsDisposer {
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void GrowOverflow(int min) {
 		var size = _overflow is null ? Math.Max(min, InlineCapacity) : Math.Max(min, _overflow.Length * 2);
-		var grown = new PooledBufferEntry[size];
-		if (_overflow is not null)
+		var grown = ArrayPool<PooledBufferEntry>.Shared.Rent(size);
+		if (_overflow is not null) {
 			Array.Copy(_overflow, grown, _count - InlineCapacity);
+			ReturnOverflow(_overflow, _count - InlineCapacity);
+		}
 		_overflow = grown;
 	}
 
@@ -682,13 +684,27 @@ public struct QueryResultsDisposer {
 		// returning it, so a re-Dispose (or a Dispose of a copy taken afterwards) can
 		// never hand the same buffer to the pool twice.
 		var count = _count;
-		if (count == 0)
+		var overflow = _overflow;
+		_overflow = null;
+		if (count == 0) {
+			if (overflow is not null)
+				ArrayPool<PooledBufferEntry>.Shared.Return(overflow);
 			return;
+		}
 		_count = 0;
 		for (var i = 0; i < count; i++) {
-			ref var entry = ref i < InlineCapacity ? ref _inline[i] : ref _overflow![i - InlineCapacity];
+			ref var entry = ref i < InlineCapacity ? ref _inline[i] : ref overflow![i - InlineCapacity];
 			entry.Returner(entry.Buffer);
 			entry = default;
 		}
+		// Every used entry was cleared above, so nothing the next renter sees roots a buffer.
+		if (overflow is not null)
+			ArrayPool<PooledBufferEntry>.Shared.Return(overflow);
+	}
+
+	// The used entries are cleared before the array goes back, so it roots no buffer while pooled.
+	private static void ReturnOverflow(PooledBufferEntry[] overflow, int used) {
+		Array.Clear(overflow, 0, used);
+		ArrayPool<PooledBufferEntry>.Shared.Return(overflow);
 	}
 }
