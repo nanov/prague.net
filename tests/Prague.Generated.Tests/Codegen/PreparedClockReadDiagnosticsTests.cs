@@ -72,6 +72,8 @@ public class PreparedClockReadDiagnosticsTests {
 	[TestCase("cache.Prepare().WithRoom(1).Where(static v => v.WithStart(DateTime.UtcNow)).BuildFrozen();")]
 	[TestCase("var f = new Fluent(); f.WithWhen(DateTime.UtcNow);")]
 	[TestCase("var s = new SessionCache(); s.Prepare().WithExpiry(DateTime.UtcNow);")]
+	// A nested join's continuation (its callback joins again) runs per execution: the clock is read every time.
+	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow)).JoinOne(cache)).BuildFrozen();")]
 	public void NoClockReadOrNotPrepared_StaysQuiet(string statement)
 		=> Assert.That(Run(statement).Select(d => d.Id), Is.Empty);
 

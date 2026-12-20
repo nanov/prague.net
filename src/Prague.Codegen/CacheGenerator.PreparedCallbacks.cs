@@ -10,8 +10,9 @@ using Microsoft.CodeAnalysis.Text;
 ///   times, so a value written in its chain is read once, when it is built — a bound value, on purpose. A clock read
 ///   never means that: <c>UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))</c> is a window that should slide. That
 ///   holds on the chain, in a range bound, in an <c>Or</c> / <c>If</c> / <c>Match</c> branch and in a join's filter
-///   callback, which a prepared <c>JoinWith{T}</c> records once, at build, like a branch. Only what is written in the
-///   chain is visible here.
+///   callback, which a prepared <c>JoinWith{T}</c> records once, at build, like a branch. A nested join's continuation
+///   (a callback that joins, <c>b =&gt; b.UpdatedAfter(…).JoinWith…()</c>) runs per execution and is not flagged. Only
+///   what is written in the chain is visible here.
 /// </summary>
 public partial class CacheGenerator {
 	private static readonly DiagnosticDescriptor PreparedClockRead = new(
@@ -123,8 +124,13 @@ public partial class CacheGenerator {
 						return false;
 					case IParameterSymbol parameter:
 						foreach (var reference in parameter.DeclaringSyntaxReferences) {
-							if (CallbackOwner(reference.GetSyntax(ct)) is not { } owner)
+							var declaration = reference.GetSyntax(ct);
+							if (CallbackOwner(declaration) is not { } owner)
 								continue;
+							// A callback that joins is a nested join's continuation: it runs per execution, prepared or not,
+							// so a clock read in it is read every time.
+							if (IsNestedContinuation(declaration))
+								return false;
 							// A branch's builder binds to a prepared type (answered above); a bound non-builder there is an
 							// argument selector. A join's builder is the same type eager or prepared: its owner decides.
 							if (bound is not null && !IsJoinMethod(owner.Name.Identifier.ValueText))
@@ -150,6 +156,14 @@ public partial class CacheGenerator {
 		var name = owner.Name.Identifier.ValueText;
 		return BranchMethods.Contains(name) || IsJoinMethod(name) ? owner : null;
 	}
+
+	/// <summary>A lambda parameter whose lambda body joins: a nested join's continuation, not a filter callback.</summary>
+	private static bool IsNestedContinuation(SyntaxNode parameter)
+		=> parameter switch {
+			ParameterSyntax { Parent: SimpleLambdaExpressionSyntax simple } => ContainsJoin(simple.Body),
+			ParameterSyntax { Parent.Parent: ParenthesizedLambdaExpressionSyntax parenthesized } => ContainsJoin(parenthesized.Body),
+			_ => false,
+		};
 
 	/// <summary>The prepared builder family: its narrowing chain is a <c>PreparedNarrowers</c>.</summary>
 	private static bool IsPreparedBuilderType(ITypeSymbol type) {

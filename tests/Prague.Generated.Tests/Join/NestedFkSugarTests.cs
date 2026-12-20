@@ -180,9 +180,12 @@ public class NestedFkSugarTests {
 	public void APreparedNestedCallback_NarrowsAgainstTheCacheAsItIsNow(bool frozen) {
 		var builder = _authors.Prepare<int>().WithId(static id => id)
 			.JoinWithBook(b => b.WithAuthorId(1).JoinWithBookReview());
+		// Built once: every run below executes the same query.
+		var prepared = builder.Build();
+		var frozenQuery = builder.BuildFrozen();
 		Func<int, List<string>> run = frozen
-			? id => { using var rows = builder.BuildFrozen().ExecutePooled(id); return Read(rows); }
-			: id => { using var rows = builder.Build().ExecutePooled(id); return Read(rows); };
+			? id => { using var rows = frozenQuery.ExecutePooled(id); return Read(rows); }
+			: id => { using var rows = prepared.ExecutePooled(id); return Read(rows); };
 
 		Assert.That(run(1), Is.EquivalentTo(new[] { "1:Hobbit/2", "1:LOTR/1" }));
 
@@ -194,5 +197,14 @@ public class NestedFkSugarTests {
 			Assert.That(run(1), Is.EquivalentTo(expected), $"execution {execution}");
 			Assert.That(run(2), Is.Empty, $"execution {execution}: author 2's book is not author 1's");
 		}
+
+		// Concurrent executions of the one query each rent and return their own narrowed set.
+		var failures = 0;
+		Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => {
+			var rows = run(i % 2 == 0 ? 1 : 2);
+			if (i % 2 == 0 ? rows.Count != expected.Length : rows.Count != 0)
+				Interlocked.Increment(ref failures);
+		});
+		Assert.That(failures, Is.Zero);
 	}
 }

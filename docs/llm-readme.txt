@@ -331,8 +331,10 @@ HARD RULES (compile errors):
   * Prepared builders have no Execute*; Build()/BuildFrozen() are the only terminals.
   * Write selector lambdas `static` so the delegate is created once at build.
   * A value written in the chain is read once, at build. CACHE058 (warning) flags a clock read
-    (DateTime.UtcNow, TimeProvider, ...) there or in a join callback: pass the time through TArgs with
-    a selector, e.g. UpdatedAfter(static since => since).
+    (DateTime.UtcNow, TimeProvider, ...) there or in a join filter callback: pass the time through TArgs
+    with a selector, e.g. UpdatedAfter(static since => since). A nested join's callback (one that joins
+    again: b => b.WithAuthorId(1).JoinWithBookReview()) runs per execution, frozen too and possibly
+    concurrently, so it reads the cache and the clock as they are then; keep it free of side effects.
   * A prepared JoinWith{T}(q => ...) callback is a nested prepared query over the right cache: q is the
     right cache's prepared builder with the same TArgs (selectors, Where(static (v, in a) => ...),
     Or/If/Match), recorded once at build and bound per execution. No state-argument form on prepared

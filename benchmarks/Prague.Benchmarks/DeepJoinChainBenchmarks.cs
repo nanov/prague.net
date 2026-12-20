@@ -12,8 +12,9 @@ using Prague.Core;
 ///   <list type="bullet">
 ///     <item><c>Deep8</c> / <c>Deep15</c>: orders (list narrowing of 1k) joined to their customer, lines and line count,
 ///       repeated (one, many, count, …), eager (baseline) against frozen, pooled.</item>
-///     <item><c>Deep8_Inner</c>: the same 8 joins, every one inner: each inner join after the first compacts the
-///       rows.</item>
+///     <item><c>Deep8_Inner</c>: the same 8 joins, every one inner. Only the first customer join and the first line
+///       join drop rows (a quarter each); the six after them run the retain pass and keep every row, so this measures
+///       the per-join pass, not progressive compaction.</item>
 ///     <item><c>Deep8_Sorted</c>: the orders sorted by score first, then one and many joins alternating (only the
 ///       outer, unfiltered joins follow a sort).</item>
 ///   </list>
