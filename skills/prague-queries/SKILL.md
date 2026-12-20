@@ -95,7 +95,7 @@ foreach (var row in rows)
 - Filtered: `.JoinWith{T}(q => q.WithStatus(x))` or `.JoinWith{T}(static (q, arg) => ..., arg)`; the callback builder takes `WithXxx` / `UseIndex` / `Or` only.
 - On a `Prepare<TArgs>()` builder the callback is a nested prepared query over the right cache: the same `TArgs` selectors, `Where(static (v, in a) => ...)` and `If`/`Match` as the main chain, recorded once at build: `.JoinWithLines(static q => q.UpdatedAfter(static a => a.Since))`. It has no `(q, arg), arg` form; anything that varies goes in `TArgs`.
 - At most 15 joins per query. Pooled join results share one buffer: dispose the outer `QueryResults` exactly once.
-- Read join rows by table name: `r.Order`, `r.Customer` (JoinOne, singular), `r.OrderLines` (JoinMany, plural), `r.OrderCount` (count join), a repeated table numbered (`r.Category2`), nested rows too (`r.Books[0].BookReviews`). Positional `Left` / `Right` / `Right2` still work; prefer the names.
+- Read join rows by table name: `r.Order`, `r.Customer` (JoinOne, singular), `r.OrderLines` (JoinMany, plural), `r.OrderCount` (count join), a repeated table numbered (`r.Category2`), nested rows too (`r.Books[0].BookReviews`). Positional `Left` / `Right` / `Right2` still work; prefer the names. A slot two chains name differently (two count joins on one root share the row type `JoinResult<Author, int>`) gets no name: read it by position.
 - A join that returns one holder per target, or drops holders, comes from a `OneToOne` foreign key over many-to-one data: make it `ManyToOne` (`prague-modeling`, Foreign keys and joins).
 - Caches from `DataCacheRegistryBuilder` or `AddKafka` are wired automatically. Hand-built caches need one call first: `orders.AddJoinedCaches(customers, lines, ...)`.
 
