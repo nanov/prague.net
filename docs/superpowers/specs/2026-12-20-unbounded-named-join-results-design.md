@@ -184,10 +184,13 @@ Found while here (read-only review, not measured yet); ranked by per-row cost. S
 
 1. **Sort compares rows by value** (`StableSort.cs:246`, `Resolvers.cs:84,97`), and a sorter partway down a chain
    builds two prefix rows per compare for the user's `IComparer` (certain when it is a class). Fix: an internal
-   `Compare(in T, in T)`.
+   `Compare(in T, in T)`. Done (`671eda6`): `Deep8_Sorted` 510 → 446 µs (−13%). The prefix row a join-prefix
+   comparer takes by value stays: the user's `IComparer<JoinResult<…>>` signature asks for it.
 2. **Every inner join after the first compacts the rows** (`ValueDictionary.Filter`, `ValueDictionary.cs:194`):
-   moves the survivors and rehashes every key; k inner joins, k − 1 passes. Fix: a tombstone bitmap and one
-   compaction before results or sort; order is kept.
+   moves the survivors and rehashes every key; k inner joins, k − 1 passes. Only the frozen pipeline filters this
+   way (`Prune…Slots`); the eager chain prunes elsewhere. Measured, not worth it at 1k rows: returning early when a
+   pass drops nothing left `Deep8_Inner` unchanged, eager 278–281 against 273–280 µs and frozen 163–176 µs on both
+   sides (load 6–18). Dropped; revisit only with a benchmark where the passes show.
 3. **Sort permute** moves each row twice through an n-row rented buffer (`StableSort.cs:305`). Fix: cycle-following
    permute in place.
 4. **Nested scatter** copies inner rows out and in (`JoinManyResolver.cs:843,858`). Fix: `ContainsKey`, `ref readonly`

@@ -12,7 +12,8 @@ using Prague.Core;
 ///   <list type="bullet">
 ///     <item><c>Deep8</c> / <c>Deep15</c>: orders (list narrowing of 1k) joined to their customer, lines and line count,
 ///       repeated (one, many, count, …), eager (baseline) against frozen, pooled.</item>
-///     <item><c>Deep8_Inner</c>: the same 8 joins, every one inner. Only the first customer join and the first line
+///     <item><c>Deep8_Inner</c>: the same 8 joins, every one inner, eager against frozen (the frozen pipeline prunes
+///       each inner slot's misses with a filter pass). Only the first customer join and the first line
 ///       join drop rows (a quarter each); the six after them run the retain pass and keep every row, so this measures
 ///       the per-join pass, not progressive compaction.</item>
 ///     <item><c>Deep8_Sorted</c>: the orders sorted by score first, then one and many joins alternating (only the
@@ -41,6 +42,11 @@ public class DeepJoinChainBenchmarks {
 		FfkCustomer?, QueryResults<FfkLine>, JoinCount<FfkLine>,
 		FfkCustomer?, QueryResults<FfkLine>, JoinCount<FfkLine>,
 		FfkCustomer?, QueryResults<FfkLine>, JoinCount<FfkLine>>> _deep15Frozen = null!;
+
+	private FrozenQuery<int, JoinResult<FfkOrder,
+		FfkCustomer?, QueryResults<FfkLine>, JoinCount<FfkLine>,
+		FfkCustomer?, QueryResults<FfkLine>, JoinCount<FfkLine>,
+		FfkCustomer?, QueryResults<FfkLine>>> _deep8InnerFrozen = null!;
 
 	// Fields, not constants, so no side gets the argument folded into the query.
 	private int _group = 13;
@@ -74,6 +80,11 @@ public class DeepJoinChainBenchmarks {
 			.JoinWithFfkCustomer().JoinWithFfkLine().CountJoinWithFfkLine()
 			.JoinWithFfkCustomer().JoinWithFfkLine().CountJoinWithFfkLine()
 			.JoinWithFfkCustomer().JoinWithFfkLine()
+			.BuildFrozen();
+		_deep8InnerFrozen = _orders.Prepare<int>().WithGroup(static g => g)
+			.InnerJoinWithFfkCustomer().InnerJoinWithFfkLine().InnerCountJoinWithFfkLine()
+			.InnerJoinWithFfkCustomer().InnerJoinWithFfkLine().InnerCountJoinWithFfkLine()
+			.InnerJoinWithFfkCustomer().InnerJoinWithFfkLine()
 			.BuildFrozen();
 		_deep15Frozen = _orders.Prepare<int>().WithGroup(static g => g)
 			.JoinWithFfkCustomer().JoinWithFfkLine().CountJoinWithFfkLine()
@@ -131,6 +142,12 @@ public class DeepJoinChainBenchmarks {
 			.InnerJoinWithFfkCustomer().InnerJoinWithFfkLine().InnerCountJoinWithFfkLine()
 			.InnerJoinWithFfkCustomer().InnerJoinWithFfkLine()
 			.ExecutePooled();
+		return rows.Count;
+	}
+
+	[BenchmarkCategory("Deep8_Inner"), Benchmark]
+	public int Deep8_Inner_Frozen() {
+		using var rows = _deep8InnerFrozen.ExecutePooled(_group);
 		return rows.Count;
 	}
 
