@@ -134,4 +134,41 @@ public class NestedFkSugarTests {
 		Assert.That(byAuthor[1].Right.Select(b => b.Title), Is.EquivalentTo(new[] { "Hobbit" }));
 		Assert.That(byAuthor[2].Right.Count, Is.EqualTo(0));
 	}
+
+	// The callback's own narrowing intersects with the parents' children; it used to be overwritten,
+	// so every book came back, and the narrowed set was never returned to the pool.
+	[TestCase(101, new[] { "1:Hobbit/2" })]
+	[TestCase(201, new[] { "2:Foundation/0" })]
+	[TestCase(999, new string[0])]
+	public void ANestedCallback_KeepsItsOwnNarrowing(int bookId, string[] expected) {
+		var eager = _authors.Query()
+			.JoinWithBook(b => b.WithId(bookId).JoinWithBookReview())
+			.Execute();
+		using var pooled = _authors.Query()
+			.JoinWithBook(b => b.WithId(bookId).JoinWithBookReview())
+			.ExecutePooled();
+
+		Assert.That(Read(eager), Is.EquivalentTo(expected));
+		Assert.That(Read(pooled), Is.EquivalentTo(expected));
+	}
+
+	// Reads without consuming: ToArray and Map dispose a pooled result, inner buffers included.
+	private static List<string> Read(in QueryResults<JoinResult<Author, QueryResults<JoinResult<Book, QueryResults<BookReview>>>>> rows) {
+		var read = new List<string>();
+		foreach (var r in rows)
+			foreach (var b in r.Right)
+				read.Add($"{r.Left.Id}:{b.Left.Title}/{b.Right.Count}");
+		return read;
+	}
+
+	[Test]
+	public void ANestedCallback_NarrowedAfterAnotherJoin_KeepsItsNarrowing() {
+		var rows = _authors.Query()
+			.JoinWithAuthorProfile()
+			.JoinWithBook(b => b.WithId(102).JoinWithBookReview())
+			.Execute();
+
+		Assert.That(rows.Map(r => (r.Left.Id, r.Right?.Bio, string.Join(",", r.Right2.ToArray().Select(b => b.Left.Title)))).ToArray(),
+			Is.EquivalentTo(new[] { (1, (string?)"fantasy", "LOTR"), (2, "sci-fi", ""), (3, null, "") }));
+	}
 }

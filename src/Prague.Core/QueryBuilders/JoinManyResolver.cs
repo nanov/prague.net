@@ -833,10 +833,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 
 		try {
 			// 3a. Count present inner rows per parent → keyed-init the parent slots.
+			// A callback that narrowed to nothing (b => b.WithId(missing)) leaves no inner rows, and the
+			// keyed map is then never allocated: every parent keeps an empty slot, so skip the lookups.
 			var container = new NestedScatterContainer<TAccessor>(accessor, disposer.IsActive);
+			var hasRows = innerByKey.Count > 0;
 			foreach (var parentKey in parentKeys) {
 				var bucket = _rightIndex.GetValuesUnsafe(parentKey);
-				if (bucket is null || bucket.Count == 0)
+				if (!hasRows || bucket is null || bucket.Count == 0)
 					continue;
 				var count = 0;
 				foreach (var childKey in bucket)
@@ -852,7 +855,7 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 			// cloned (if requested) by the inner plan at add time, so this is a plain copy.
 			foreach (var parentKey in parentKeys) {
 				var bucket = _rightIndex.GetValuesUnsafe(parentKey);
-				if (bucket is null || bucket.Count == 0)
+				if (!hasRows || bucket is null || bucket.Count == 0)
 					continue;
 				foreach (var childKey in bucket)
 					if (innerByKey.TryGetValue(childKey, out var row))

@@ -156,11 +156,12 @@ emits one `extension(in JoinResult<…> row)` block per row type into an interna
   levels 0 and 1, and a self-join's numbering.
 - **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter, `PluralName`,
   `JoinCount<T>` (the scan names `int` slots from the join).
-- **Bug found, not fixed here:** narrowing inside a nested join's callback is dropped.
-  `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returns every book: `JoinManyNestedResolver` seeds the
-  inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrites the callback's
-  candidate set instead of intersecting with it (`CacheQueryBuilder.cs:2046`), and the overwritten set is never
-  released.
+- **Bug found, since fixed:** narrowing inside a nested join's callback was dropped.
+  `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returned every book: `JoinManyNestedResolver` seeded the
+  inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrote the callback's
+  candidate set instead of intersecting with it, and the overwritten set was never released. Now it intersects and
+  returns the callback's set; a callback narrowed to nothing no longer crashes the scatter. `NestedFkSugarTests`
+  cover it, eager and pooled.
 - **Found on the way:** the same harness spends about 4 s per edit in the existing generator on that project. Body
   edits should leave it cached; the likely cause is the `Location` carried by the derived-index and clock-read sites,
   which changes whenever text above them moves. Worth its own look.

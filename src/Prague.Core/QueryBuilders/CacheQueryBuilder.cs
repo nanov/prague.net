@@ -2041,10 +2041,23 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 		}
 	}
 
-	// Overwrite the candidate set the next Execute* walks. Used by the nested-join resolver
-	// to constrain an inner plan to the union of the outer parents' children before executing it.
+	// Constrain the candidate set the next Execute* walks to `candidates`, taking ownership of it.
+	// Used by the nested-join resolver: the union of the outer parents' children. A callback that
+	// narrowed (b => b.WithId(101).JoinWith…) left its own set here, initialized even when empty;
+	// the union is intersected with it, and it is returned to the pool, not overwritten.
 	internal void UnsafeSeedCandidates(ValueSet<TLeftKey, DefaultKeyComparer<TLeftKey>> candidates) {
-		_leftQuery.Candidates = candidates;
+		ref var narrowed = ref _leftQuery.Candidates;
+		if (narrowed.IsInitlized) {
+			try {
+				candidates.IntersectWith(ref narrowed);
+			} catch {
+				candidates.Dispose();
+				throw;
+			} finally {
+				narrowed.Dispose();
+			}
+		}
+		narrowed = candidates;
 	}
 
 	internal QueryResults<TLeftValue> ExecuteCoreSimple<TResolver>(ref TResolver resolver, bool pool, bool clone, int skip, int take)
