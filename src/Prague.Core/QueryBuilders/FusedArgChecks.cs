@@ -295,8 +295,10 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	}
 
 	internal override Predicate<TValue>? BindPredicate() {
+		// A JoinOne adopts only a filter with no checks (CheckCount counts HasSteps), so never the planned form; one
+		// that did would test no right at all.
 		if (_planned)
-			return null;
+			ThrowPlanned();
 		var args = Args();
 		return Rent(in args);
 	}
@@ -357,6 +359,10 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 			ThrowUnbound();
 		return args;
 	}
+
+	[DoesNotReturn]
+	private static void ThrowPlanned()
+		=> throw new InvalidOperationException("A fused join filter bound through the pipeline has no single predicate.");
 
 	[DoesNotReturn]
 	private static void ThrowUnbound()

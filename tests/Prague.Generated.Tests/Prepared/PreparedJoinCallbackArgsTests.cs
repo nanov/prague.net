@@ -554,17 +554,20 @@ public class PreparedJoinCallbackArgsTests {
 				empty.Execute(at), ManyRow);
 	}
 
-	// A projected list In rents when it binds: the frame's owner hands it back when the execution ends.
+	// A projected list In rents its keys when it binds: the frame's owner returns them when the execution ends.
 	[Test]
-	public void AProjectedListIn_Fuses_AndReturnsItsFrame() {
+	public void AProjectedListIn_Fuses_AndReturnsWhatItRents() {
 		var index = _books.AuthorIdIndex;
 		var values = new ReadOnlyMemory<string>(["2", "5", "7"]);
 		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
 			.JoinWithBook(q => q.UseIndex(index, values, int.Parse).Where(static (x, in a) => x.Year >= a.MinYear)).BuildFrozen();
 		AssertFused(frozen);
 		foreach (var at in Everywhere()) {
-			AssertSame(_authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.UseIndex(index, values.Span, int.Parse).Where(x => x.Year >= at.MinYear)).Execute(),
-				frozen.Execute(at), ManyRow);
+			var eager = _authors.Query().WithId(at.AuthorId).JoinWithBook(q => q.UseIndex(index, values.Span, int.Parse).Where(x => x.Year >= at.MinYear)).Execute();
+			using var ledger = new PoolLedger();
+			var rows = frozen.Execute(at);
+			ledger.AssertBalanced();
+			AssertSame(eager, rows, ManyRow);
 			Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
 		}
 	}
@@ -578,16 +581,54 @@ public class PreparedJoinCallbackArgsTests {
 		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
 	}
 
-	// A selector that throws mid-bind leaves the pools where it found them; the next execution is unaffected.
+	// A selector that throws mid-bind, after a step rented: what bound goes back to its pool; the next execution is
+	// unaffected.
 	[Test]
-	public void ASelectorThrowingMidBind_LeavesThePoolsClean() {
+	public void ASelectorThrowingMidBind_ReturnsWhatBound() {
+		var index = _books.AuthorIdIndex;
+		var values = new ReadOnlyMemory<string>(["1", "2"]);
 		var frozen = _authors.Prepare<At>().WithId(static a => a.AuthorId)
-			.JoinWithBook(static q => q.If(static a => a.BookId < 0 ? throw new InvalidOperationException("boom") : a.OddOnly,
-				static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
+			.JoinWithBook(q => q.UseIndex(index, values, int.Parse)
+				.If(static a => a.BookId < 0 ? throw new InvalidOperationException("boom") : a.OddOnly,
+					static b => b.Where(static (x, in a) => x.Year >= a.MinYear))).BuildFrozen();
 		AssertFused(frozen);
-		Assert.That(() => frozen.Execute(new At(1, 1990, -1, true)), Throws.InvalidOperationException);
+		using (var ledger = new PoolLedger()) {
+			Assert.That(() => frozen.Execute(new At(1, 1990, -1, true)), Throws.InvalidOperationException);
+			ledger.AssertBalanced();
+		}
+
 		Assert.That(FusedArgFramePool<At>.Mark(), Is.Zero);
-		var at = new At(1, 1993, 3, true);
-		AssertSame(_authors.Query().WithId(1).JoinWithBook(q => q.Where(x => x.Year >= 1993)).Execute(), frozen.Execute(at), ManyRow);
+		AssertSame(_authors.Query().WithId(1).JoinWithBook(q => q.UseIndex(index, values.Span, int.Parse).Where(x => x.Year >= 1993)).Execute(),
+			frozen.Execute(new At(1, 1993, 3, true)), ManyRow);
+	}
+
+	/// <summary>
+	///   Every array rented from a shared <see cref="System.Buffers.ArrayPool{T}" /> on this thread while it lives,
+	///   by the runtime's own pool events (dispatched on the renting thread): what is still out is a leak.
+	/// </summary>
+	private sealed class PoolLedger : System.Diagnostics.Tracing.EventListener {
+		private readonly int _thread = Environment.CurrentManagedThreadId;
+		private readonly HashSet<int> _out = [];
+		private bool _recording = true;
+
+		protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source) {
+			if (source.Name == "System.Buffers.ArrayPoolEventSource")
+				EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Verbose);
+		}
+
+		protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e) {
+			// Called from the base constructor, before the fields are set, for sources that already exist.
+			if (_out is null || !_recording || Environment.CurrentManagedThreadId != _thread || e.Payload is not { Count: > 0 })
+				return;
+			if (e.EventName == "BufferRented")
+				_out.Add((int)e.Payload[0]!);
+			else if (e.EventName == "BufferReturned")
+				_out.Remove((int)e.Payload[0]!);
+		}
+
+		internal void AssertBalanced() {
+			_recording = false;
+			Assert.That(_out, Is.Empty, "arrays rented and never returned");
+		}
 	}
 }

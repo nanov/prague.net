@@ -136,8 +136,10 @@ it is ever needed.
     inner-count joins, an argument key step with constant and argument `Where`s, `JoinOne` outer and inner,
     concurrent executions, and a fused self-join that must return the predicate pool;
   - composites fused: `If`, `Match` (outer, inner, `Count`) and `Or` (outer, count join) reading the arguments, six
-    narrowings, a constant `Or`, an `Or` of empty branches, a projected list `In` (its frame handed back), a
-    selector throwing mid-bind, a `JoinOne` with a constant `Or`, and composites executed concurrently;
+    narrowings, a constant `Or`, an `Or` of empty branches, a `JoinOne` with a constant `Or`, and composites
+    executed concurrently;
+  - nothing rented is kept: a projected list `In` returns its keys when the execution ends, and a selector throwing
+    after a step rented returns what bound. Both read the runtime's `ArrayPool` events on the test thread;
   - reflection guards: every resolver keeping a fused filter reports `HoldsFusedFrame`.
 - `PreparedGeneratedAllocationTests.GeneratedJoinWith_ArgumentCallback_AllocatesNoMoreThanEager`: 72 B per
   execution, the same as eager, for `Build()` and `BuildFrozen()`.
