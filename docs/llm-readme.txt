@@ -334,7 +334,8 @@ HARD RULES (compile errors):
     (DateTime.UtcNow, TimeProvider, ...) there or in a join filter callback: pass the time through TArgs
     with a selector, e.g. UpdatedAfter(static since => since). A nested join's callback (one that joins
     again: b => b.WithAuthorId(1).JoinWithBookReview()) runs per execution, frozen too and possibly
-    concurrently, so it reads the cache and the clock as they are then; keep it free of side effects.
+    concurrently, over the right cache's eager builder (no TArgs selectors inside it), so it reads the
+    cache and the clock as they are then; keep it free of side effects.
   * A prepared JoinWith{T}(q => ...) callback is a nested prepared query over the right cache: q is the
     right cache's prepared builder with the same TArgs (selectors, Where(static (v, in a) => ...),
     Or/If/Match), recorded once at build and bound per execution. No state-argument form on prepared

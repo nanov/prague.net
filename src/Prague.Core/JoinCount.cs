@@ -68,17 +68,18 @@ public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>,
 }
 
 /// <summary>Writes and reads a <see cref="JoinCount{T}" /> as the JSON number it holds.</summary>
-public sealed class JoinCountJsonConverter<T> : JsonConverter<JoinCount<T>> {
+internal sealed class JoinCountJsonConverter<T> : JsonConverter<JoinCount<T>> {
 	public override JoinCount<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetInt32());
 
 	public override void Write(Utf8JsonWriter writer, JoinCount<T> value, JsonSerializerOptions options) => writer.WriteNumberValue(value.Value);
 }
 
 /// <summary>
-///   Closes <see cref="JoinCountJsonConverter{T}" /> over a count's <c>T</c>. System.Text.Json here cannot close an
-///   open converter named on a generic type, so this does it with <c>MakeGenericType</c>: safe trimmed and AOT
-///   because <c>T</c> is always a cache document, a reference type, whose shared instantiation always exists, and
-///   the constructor is kept below.
+///   Closes <see cref="JoinCountJsonConverter{T}" /> over a count's <c>T</c>. System.Text.Json (net10) cannot create
+///   an open converter named on the type (<c>ContainsGenericParameters</c>), so this does it with
+///   <c>MakeGenericType</c>. Trimmed, the constructor is kept below. Under NativeAOT a reference-type <c>T</c> runs on
+///   the shared instantiation; Prague builds a count only over a cache document, a class, but nothing constrains a
+///   hand-written <c>JoinCount</c> over a struct.
 /// </summary>
 public sealed class JoinCountJsonConverterFactory : JsonConverterFactory {
 	public override bool CanConvert(Type typeToConvert)
@@ -86,8 +87,8 @@ public sealed class JoinCountJsonConverterFactory : JsonConverterFactory {
 
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(JoinCountJsonConverter<>))]
 	[UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "The open converter's constructor is kept by the DynamicDependency above.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "The open converter's constructor is kept by the DynamicDependency above.")]
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "T is a cache document, a reference type: the shared instantiation exists.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "The open converter's constructor is kept by the DynamicDependency above.")]
+	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Prague counts cache documents, classes: the shared instantiation exists.")]
 	public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
 		=> (JsonConverter)Activator.CreateInstance(typeof(JoinCountJsonConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]))!;
 }

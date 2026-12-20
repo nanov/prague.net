@@ -40,6 +40,11 @@ public class PreparedClockReadDiagnosticsTests {
 		}
 
 		public struct Window { public DateTime Since; }
+
+		public static class Helpers {
+			// A user method named like a join that returns the builder it was given: still a filter callback.
+			public static TBuilder JoinedTo<TBuilder>(this TBuilder builder) => builder;
+		}
 		""";
 
 	private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
@@ -54,6 +59,7 @@ public class PreparedClockReadDiagnosticsTests {
 	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, static q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow))).BuildFrozen();", "DateTime.UtcNow")]
 	[TestCase("cache.Prepare<Window>().If(static a => a.Since > default(DateTime), static b => b.WithAt(static rb => rb.Gt(DateTime.UtcNow))).BuildFrozen();", "DateTime.UtcNow")]
 	[TestCase("cache.Prepare().JoinOne(cache, static q => q.WithAt(static rb => rb.Gt(DateTime.Today))).BuildFrozen();", "DateTime.Today")]
+	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, static q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow)).JoinedTo()).BuildFrozen();", "DateTime.UtcNow")]
 	[TestCase("cache.Prepare().WithAt(static rb => rb.Gt(TimeProvider.System.GetUtcNow().UtcDateTime)).BuildFrozen();", "TimeProvider.System.GetUtcNow()")]
 	[TestCase("cache.Prepare().WithTick(static rb => rb.Gt(System.Diagnostics.Stopwatch.GetTimestamp())).BuildFrozen();", "System.Diagnostics.Stopwatch.GetTimestamp()")]
 	[TestCase("cache.Prepare().WithTick(static rb => rb.Gt(Environment.TickCount64)).BuildFrozen();", "Environment.TickCount64")]
@@ -74,6 +80,7 @@ public class PreparedClockReadDiagnosticsTests {
 	[TestCase("var s = new SessionCache(); s.Prepare().WithExpiry(DateTime.UtcNow);")]
 	// A nested join's continuation (its callback joins again) runs per execution: the clock is read every time.
 	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, q => q.WithAt(static rb => rb.Gt(DateTime.UtcNow)).JoinOne(cache)).BuildFrozen();")]
+	[TestCase("cache.Prepare().WithRoom(1).JoinMany(cache, rooms, q => { var b = q.WithAt(static rb => rb.Gt(DateTime.UtcNow)); return b.JoinOne(cache); }).BuildFrozen();")]
 	public void NoClockReadOrNotPrepared_StaysQuiet(string statement)
 		=> Assert.That(Run(statement).Select(d => d.Id), Is.Empty);
 

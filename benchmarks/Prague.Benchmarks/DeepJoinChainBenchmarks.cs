@@ -122,7 +122,7 @@ public class DeepJoinChainBenchmarks {
 		return rows.Count;
 	}
 
-	// ── Deep8_Inner: every inner join after the first compacts the rows ─────────────────────────
+	// ── Deep8_Inner: every join inner; the first customer and line joins drop rows ─────────────
 
 	[BenchmarkCategory("Deep8_Inner"), Benchmark(Baseline = true)]
 	public int Deep8_Inner_Eager() {

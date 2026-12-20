@@ -199,10 +199,12 @@ public class NestedFkSugarTests {
 		}
 
 		// Concurrent executions of the one query each rent and return their own narrowed set.
+		var sorted = expected.Order(StringComparer.Ordinal).ToArray();
 		var failures = 0;
 		Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => {
 			var rows = run(i % 2 == 0 ? 1 : 2);
-			if (i % 2 == 0 ? rows.Count != expected.Length : rows.Count != 0)
+			rows.Sort(StringComparer.Ordinal);
+			if (i % 2 == 0 ? !rows.SequenceEqual(sorted) : rows.Count != 0)
 				Interlocked.Increment(ref failures);
 		});
 		Assert.That(failures, Is.Zero);
