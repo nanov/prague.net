@@ -617,8 +617,7 @@ public class PreparedJoinCallbackArgsTests {
 		}
 
 		protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e) {
-			// Called from the base constructor, before the fields are set, for sources that already exist.
-			if (_out is null || !_recording || Environment.CurrentManagedThreadId != _thread || e.Payload is not { Count: > 0 })
+			if (!_recording || Environment.CurrentManagedThreadId != _thread || e.Payload is not { Count: > 0 })
 				return;
 			if (e.EventName == "BufferRented")
 				_out.Add((int)e.Payload[0]!);
