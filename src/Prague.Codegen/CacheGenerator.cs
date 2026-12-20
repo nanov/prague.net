@@ -9,10 +9,17 @@ using Microsoft.CodeAnalysis.Text;
 [Generator]
 public partial class CacheGenerator : IIncrementalGenerator {
 	/// <summary>
-	/// Maximum number of join levels supported in generated JoinQueryBuilder chains.
-	/// Change this value to increase or decrease the depth of join chaining.
+	///   The deepest join chain the generated <c>JoinWith{T}</c> family reaches: a chain of up to this many joins.
+	///   Core's chained join overloads stop here (<c>MaxJoins</c> in <c>T4Constants.ttinclude</c>), so a project can
+	///   lower it with the <c>PragueMaxJoinLevels</c> MSBuild property to generate less, never raise it.
 	/// </summary>
-	private const int MaxJoinLevels = 5;
+	private const int MaxJoinLevels = 15;
+
+	/// <summary><c>PragueMaxJoinLevels</c>, clamped to 1..<see cref="MaxJoinLevels" />; unset or unreadable is the maximum.</summary>
+	private static int ReadMaxJoinLevels(string? value)
+		=> int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var levels)
+			? Math.Max(1, Math.Min(MaxJoinLevels, levels))
+			: MaxJoinLevels;
 
 	/// <summary>
 	/// Escapes text interpolated into a generated XML doc comment. Type names reach the docs in
@@ -48,8 +55,11 @@ public partial class CacheGenerator : IIncrementalGenerator {
 
 		var cachesAndNamespace = caches.Combine(rootNamespace);
 
-		context.RegisterSourceOutput(cachesAndNamespace,
-			static (spc, source) => Execute(source.Left.Compilation, source.Left.Types, source.Right, spc));
+		var maxJoinLevels = context.AnalyzerConfigOptionsProvider
+			.Select(static (o, _) => ReadMaxJoinLevels(o.GlobalOptions.TryGetValue("build_property.PragueMaxJoinLevels", out var levels) ? levels : null));
+
+		context.RegisterSourceOutput(cachesAndNamespace.Combine(maxJoinLevels),
+			static (spc, source) => Execute(source.Left.Left.Compilation, source.Left.Left.Types, source.Left.Right, source.Right, spc));
 
 		context.RegisterSourceOutput(caches,
 			static (spc, gate) => ExecuteCloneMethods(gate.Compilation, gate.Types, spc));
@@ -170,7 +180,7 @@ public partial class CacheGenerator : IIncrementalGenerator {
 	}
 
 	private static void Execute(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
-		string rootNamespace, SourceProductionContext context) {
+		string rootNamespace, int maxJoinLevels, SourceProductionContext context) {
 		if (types.IsDefaultOrEmpty)
 			return;
 
@@ -242,7 +252,7 @@ public partial class CacheGenerator : IIncrementalGenerator {
 			if (externalCacheInfo.Any(e => SymbolEqualityComparer.Default.Equals(e.ItemTypeSymbol, classSymbol)))
 				continue;
 
-			var source = GenerateCacheClass(classSymbol, compilation, context, allCacheInfo);
+			var source = GenerateCacheClass(classSymbol, compilation, context, allCacheInfo, maxJoinLevels);
 			if (source != null) {
 				// Use namespace + class name for unique hint name
 				var hintName = $"{classSymbol.ContainingNamespace.ToDisplayString().Replace(".", "_")}_{classSymbol.Name}.g.cs";

@@ -4,10 +4,12 @@
 	// This file is included by multiple .tt files to ensure consistency
 
 	/// <summary>
-	/// Maximum number of joins supported by the query builder infrastructure.
-	/// Used by CandidatesResultSet.tt and JoinQueryBuilders.tt
+	/// Maximum number of joins in one chain: JoinQueryBuilders.tt emits the chained overloads up to it. 15 fills
+	/// the widest JoinResult (MaxJoinResults slots past the left), which is the 16 positions the frozen planner's
+	/// masks track (JoinChainShape.MaxPositions). The generator's per-cache JoinWith levels are capped to it
+	/// (PragueMaxJoinLevels).
 	/// </summary>
-	public const int MaxJoins = 5;
+	public const int MaxJoins = 15;
 
 	/// <summary>
 	/// Maximum number of join results supported.

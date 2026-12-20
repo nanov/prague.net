@@ -10,7 +10,7 @@ public partial class CacheGenerator {
 	private static string? GenerateCacheClass(INamedTypeSymbol classSymbol, Compilation compilation,
 		SourceProductionContext context,
 		List<(string Namespace, string CacheClassName, string FullCacheClassName, INamedTypeSymbol ClassSymbol)>
-			allCacheInfo) {
+			allCacheInfo, int maxJoinLevels) {
 		var attribute = FindAttribute(classSymbol, AttributeNames.DataCache);
 
 		if (attribute == null)
@@ -1587,7 +1587,7 @@ public partial class CacheGenerator {
 			hasKeyProperty, keyPropertyName, keyPropertyAlreadyIndexed,
 			globalIndexOnKeyForField != null,
 			keyProperty?.Type.IsValueType ?? true,
-			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation));
+			keyTypeName, documentTypeName, SupportsOverloadResolutionPriority(compilation), maxJoinLevels: maxJoinLevels);
 
 		EmitDerivedPreparedExtensions(sb, derivedMembers, cacheClassName, keyTypeName, documentTypeName,
 			SupportsOverloadResolutionPriority(compilation));

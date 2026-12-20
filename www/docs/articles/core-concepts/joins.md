@@ -85,7 +85,7 @@ Caches created through `DataCacheRegistryBuilder` or `AddPragueCaches` are joine
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#standalone-wiring)]
 
-Chained joins are supported up to 15 slots per query:
+Chained joins are supported up to 15 joins per query, a row of 16 slots:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#chained-joins)]
 

@@ -605,7 +605,8 @@ internal static class PragueArrayReturn<T> {
 /// no-op) — that replaces the old null sentinel.
 /// </summary>
 public struct QueryResultsDisposer {
-	// Single knob: kept ≤ MaxJoins-1 (=4) so the overflow rent is reachable only by the deepest legal chains.
+	// Single knob: two pooled buffers inline (two JoinMany slots); a pooled chain holding more rents the overflow array
+	// on every execution.
 	internal const int InlineCapacity = 2;
 
 	private struct PooledBufferEntry {

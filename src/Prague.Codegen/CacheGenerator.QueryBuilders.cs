@@ -46,7 +46,8 @@ public partial class CacheGenerator {
 		bool unwrapNullable = false,
 		string? preparedExtensionClassName = null,
 		bool derivedWindows = false,
-		List<(IPropertySymbol Property, string IndexName)>? notEqualProperties = null)
+		List<(IPropertySymbol Property, string IndexName)>? notEqualProperties = null,
+		int maxJoinLevels = MaxJoinLevels)
 	{
 		var builderType = $"CacheQueryBuilderCombined<TDiscriminator, TExecutor, {keyTypeName}, {documentTypeName}, TResolverChain, TResult>";
 		var builderReturn = builderType;
@@ -280,7 +281,7 @@ public partial class CacheGenerator {
 		}
 
 		// JoinWith methods for Combined builder - generate for multiple join levels
-		for (var level = 0; level < MaxJoinLevels; level++) {
+		for (var level = 0; level < maxJoinLevels; level++) {
 			// Level 0: result type is {documentTypeName}
 			// Level 1+: result type is JoinResult<{documentTypeName}, T1, ...>
 			string currentResultType;

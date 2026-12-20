@@ -1,11 +1,11 @@
-# Unbounded, named join results
+# Deeper, named join results
 
 ## Goal
 
 Two changes that lift the join depth to the runtime's limit and make joined rows readable:
 
-1. **Chains up to 15 joins.** The per-level join overloads stop being T4 output in `Prague.Core`; the generator emits
-   the ones a project uses, up to the 16-slot row the runtime already supports (today the chain stops at five).
+1. **Chains up to 15 joins**, the 16-slot row the runtime already supports (the chain used to stop at five), with a
+   setting to generate less.
 2. **Named slots.** A joined row is read by table name, not position: `r.Author`, `r.Books`, `r.AuthorProfile`, in
    any join order.
 
@@ -38,7 +38,7 @@ over the arity. The inner processors pick a `UnsafeRight{N}Accessor` with `switc
 
 The row stays what it is: `JoinResult<TLeft, T1>` … `JoinResult<TLeft, T1…T15>`, flat, in Core, the same type in
 every assembly. The runtime's limit stays too: 16 slots, the `int` position masks of `JoinChainShape`
-(`MaxPositions = 16`). A 17th slot is a compile-time diagnostic.
+(`MaxPositions = 16`). A 16th join does not compile: there is no overload past level 14.
 
 The limit is kept because it is enough, not because widening it would cost per row: the masks are build-time state.
 Keeping it means no nested `TRest` slot, no `Rest` branch in the slot accessors, and every row a user names in a
@@ -50,26 +50,30 @@ Rejected:
   every depth, but every row type nests from the second join on, which is unreadable wherever a user names the type.
 - `ValueTuple`-style nesting past seven slots (`TRest`). Only needed past 16, which nothing asks for.
 
-The overloads stay per arity, since appending a slot is a different type change at each length. They move from T4 into
-the generator (next section). The resolvers do not change.
+The overloads stay per arity, since appending a slot is a different type change at each length. The resolvers do not
+change.
 
-## Generating from usage
+## Join depth: 15 levels, fixed
 
-An incremental provider finds the join chains in the project and emits only what they use:
+Done. `MaxJoins` in `T4Constants.ttinclude` is 15, so Core's chained `JoinOne` / `JoinMany` / count overloads reach a
+15-join chain, and the generator emits the per-cache `JoinWith{T}` family at 15 levels. The MSBuild property
+`PragueMaxJoinLevels` (1..15, default 15; declared in `Prague.Codegen.props`) lowers the generator's depth for a project
+that wants less generated code; it cannot raise it past Core.
 
-- **The syntax filter** is cheap: invocations whose name is a join (`JoinWith…`, `InnerJoinWith…`,
-  `CountJoinWith…`, `JoinOne`, `JoinMany`, …). Only those nodes reach the semantic model, which gives the receiver's
-  result type and the chain that produced it.
-- **Overloads.** Per left cache, the generator emits the join overloads up to the deepest arity found. Core keeps
-  levels 0–1, so plain `InMemoryDataCache` joins with no `[DataCache]` type (79 files across Core tests, samples,
-  docs and skills) work without the generator.
-- **Named slots.** Per distinct row shape found, the generator emits one non-generic extension block (next section).
-- **Diagnostics.** A chain the provider could not see (built in another assembly, through a helper) still compiles
-  up to Core's levels; past them the user gets a diagnostic naming the missing arity, not an overload-resolution
-  error.
+Measured: `Prague.Core.dll` 1.5 → 3.4 MB (generated source 21,855 → 74,400 lines); the generated source of
+`Prague.Generated.Tests` 29 → 49 MB. The join family is nearly all of a cache's generated code: for `Order` in the
+samples, 450 of 485 methods (15 per join per level), against 35 `With{Prop}`.
 
-The provider has to stay cheap in the IDE: it runs on every edit. Gate: no measurable typing latency on
-`Prague.Samples` and a clean-build time within a few percent of today.
+Rejected:
+
+- **Moving the overloads out of Core** into the generator, emitted per project. The point was generating only what is
+  used, which matters when there is no limit; with the 16-slot cap, T4 at 15 levels does the same with no new
+  machinery. The move would also have needed a hidden public factory per resolver family, since the resolver
+  constructors are internal and generated code lives in the consumer's assembly.
+- **Per-cache `JoinWith` levels from usage** (emit the levels a project's chains reach, plus one for IntelliSense).
+  The chain scan below already knows the depths, but it sees only the project that declares the `[DataCache]` types;
+  a query project referencing a model library would lose its deeper levels. Derived indexes avoid this because their
+  output is runtime registrations collected by the executable; join levels are compile-time methods.
 
 ## Named slots
 
@@ -117,10 +121,11 @@ Consumers need C# 14. The installation guide already sets `LangVersion` to `late
 
 ## Breaking changes
 
-- None to the row types or positional access.
+- None to the row types or positional access, and nothing that compiled stops compiling.
 - Count slots change type from `int` to `JoinCount<T>`. Code that reads them as `int` still compiles; `var n = r.Right`
   now holds a `JoinCount<T>`, and an expression-tree or reflection consumer sees the new type.
-- `skills/*/SKILL.md` and `docs/llm-readme.txt` are rewritten around named slots in the same PR.
+- `skills/prague-queries/SKILL.md`, `docs/llm-readme.txt` and the docs site state the 15-join limit and the named
+  slots.
 
 ## Performance gates
 
@@ -187,14 +192,12 @@ An 8- and a 15-join category, eager, frozen and sorted, comes before any of thes
 
 ## Plan
 
-1. **Spike the provider.** Find join chains, resolve their row shapes, emit named-slot blocks for `Prague.Samples`.
-   Measure IDE latency and build time. This is the part that could fail.
-2. **Overloads from the generator.** Core keeps levels 0–1; `JoinQueryBuilders.tt` goes. The generator emits deeper
-   levels from usage.
-3. **Chains past five joins:** tests at 6–15 joins, eager against prepared and frozen, and the 17th-slot
-   diagnostic.
-4. **Named slots:** names, plurals, the override attribute, numbering, `JoinCount<T>`.
-5. **Migration:** samples and docs move to named slots; skills, `llm-readme.txt`, the upgrade guide.
+1. **Named slots, from the chain scan.** Done (`8f7b063`), nested joins included.
+2. **15 levels and `PragueMaxJoinLevels`.** Done. `DeepJoinChainTests` run a 15-join chain (one-to-one, many and
+   count, five times each) eager, pooled, `Build()` and `BuildFrozen()`; `MaxJoinLevelsSettingTests` pin the setting.
+3. **Named slots, rest:** `PluralName`, `JoinCount<T>`, low-level `JoinOne` / `JoinMany` chains.
+4. **Migration:** samples and docs move to named slots; the upgrade guide.
+5. **Copies in the join path**, after an 8- and a 15-join benchmark category.
 
 Each step lands with the differential tests (eager against prepared and frozen) and the benchmarks above.
 

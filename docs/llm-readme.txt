@@ -202,7 +202,7 @@ InvoiceNumber (Unique), sort "ByPriority":
 
 Generated files are under obj/ (never committed, never edited). Prague.Core also ships T4-generated
 JoinQueryBuilders.generated.cs / JoinResults.generated.cs (combinatorial join builders; a query chains
-at most MaxJoins = 5 joins, result structs go to MaxJoinResults = 15 slots). Never hand-edit *.generated.cs.
+at most MaxJoins = 15 joins, result structs go to MaxJoinResults = 15 slots past the left). Never hand-edit *.generated.cs.
 
 
 4. WRITING
@@ -295,7 +295,11 @@ pass the cache WRAPPER, not rightCache.Query().
 Wiring: caches built by DataCacheRegistryBuilder or AddKafka are joined automatically;
 `new XxxCache()` instances need `left.AddJoinedCaches(right, ...)` once before joining.
 Pooled join results share one rented buffer; one Dispose() on the QueryResults returns everything.
-At most 5 joins per query.
+At most 15 joins per query (MSBuild property PragueMaxJoinLevels, 1..15, lowers the generated depth).
+Join rows read by table name as well as by position (C# 14 extension properties the generator emits per row
+type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot plural (r.OrderLines), a count slot
+{T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
+nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working.
 
 
 8. PREPARED AND FROZEN QUERIES

@@ -1,4 +1,9 @@
 <Project>
+    <!-- PragueMaxJoinLevels: the deepest JoinWith chain generated per cache, 1..15 (default 15). Lower it to generate less. -->
+    <ItemGroup>
+        <CompilerVisibleProperty Include="PragueMaxJoinLevels" />
+    </ItemGroup>
+
     <PropertyGroup>
         <!-- Automatically exclude generated files from compilation -->
         <DefaultItemExcludes>$(DefaultItemExcludes);Generated\**</DefaultItemExcludes>
