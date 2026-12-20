@@ -27,20 +27,18 @@ internal struct FusedBinding {
 /// </summary>
 internal sealed class FusedArgFrame<TArgs>
 	where TArgs : struct {
-	internal StepBindings Bindings;
-	internal StepIndices KeyProbes;
-	internal StepIndices ValueProbes;
-	internal StepIndices Filters;
-	internal int KeyProbeCount;
-	internal int ValueProbeCount;
-	internal int FilterCount;
+	// Bound in place by the pipeline's binder; the probe lists are split from its active list.
+	internal PipelineBinds Binds;
+	// The bindings in use: the plan's steps, cleared out, not the frame's full capacity.
+	internal int StepCount;
 	internal TArgs Args;
 	// Releases what a step rented when it bound (a projected In's buffer), when the execution ends.
 	internal IFusedFrameOwner<TArgs>? Owner;
 
 	internal void Clear() {
-		Bindings = default;
-		KeyProbeCount = ValueProbeCount = FilterCount = 0;
+		((Span<StepBinding>)Binds.Bindings)[..StepCount].Clear();
+		StepCount = 0;
+		Binds.ActiveCount = Binds.KeyProbeCount = Binds.ValueProbeCount = Binds.ActiveFilterCount = 0;
 		Args = default;
 		Owner = null;
 	}
@@ -114,7 +112,15 @@ internal abstract class FusedArgChecks<TKey, TValue>
 	internal abstract bool HasSteps { get; }
 
 	/// <summary>Binds this execution's arguments into the caller's binding.</summary>
-	internal abstract void Bind(ref FusedBinding binding);
+	internal void Bind(ref FusedBinding binding) => Apply(ref binding, BindExecution());
+
+	/// <summary>This execution's argument binding: the rented predicate, the pooled frame, or <see cref="EmptyState" />.</summary>
+	private protected abstract object BindExecution();
+
+	private protected abstract void Apply(ref FusedBinding binding, object state);
+
+	/// <summary>A step bound to "no rows" this execution: no right passes.</summary>
+	private protected static readonly object EmptyState = new();
 
 	/// <summary>This execution's predicate alone, for a <c>JoinOne</c> that fuses only a <c>Where</c>-only callback.</summary>
 	internal abstract Predicate<TValue>? BindPredicate();
@@ -239,59 +245,47 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 	void IPreparedJoinRelease.Release(int mark) => ArgPredicatePool<TValue, TArgs>.Reset(mark);
 
 	void IFusedFrameOwner<TArgs>.Release(FusedArgFrame<TArgs> frame) {
-		if (!_needsRelease)
-			return;
-		var steps = _steps;
-		for (var i = 0; i < steps.Length; i++)
-			steps[i].Release(ref frame.Bindings[i]);
+		if (_needsRelease)
+			_core.Release(ref frame.Binds);
 	}
 
-	internal override void Bind(ref FusedBinding binding) {
+	private protected override object BindExecution() {
 		var args = Args();
-		if (!_planned) {
-			binding.Predicate = Rent(in args);
-			return;
-		}
-
-		BindPlanned(ref binding, in args);
+		return _planned ? BindPlanned(in args) : Rent(in args);
 	}
 
-	// The pipeline's own binder, into a frame on the stack, then what the per-right tests need kept for the execution.
-	[SkipLocalsInit]
-	private void BindPlanned(ref FusedBinding binding, in TArgs args) {
-		var stack = new PipelineFrame<TKey>(default);
-		bool bound;
-		try {
-			bound = _core.BindProbes(in args, ref stack);
-		} catch {
-			// A selector threw mid-bind: what bound before it goes back to its pool, as the main chain's finally does.
-			_core.Release(ref stack);
-			throw;
-		}
-
-		if (!bound) {
-			// A step bound to "no rows": nothing passes. What bound before it is released now.
-			_core.Release(ref stack);
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private protected override void Apply(ref FusedBinding binding, object state) {
+		if (!_planned)
+			binding.Predicate = state;
+		else if (ReferenceEquals(state, EmptyState))
 			binding.Empty = true;
-			return;
-		}
+		else
+			binding.Args = state;
+	}
 
+	// The pipeline's own binder, straight into a pooled frame. The frame is registered with the scope before anything
+	// binds, so what a step rented is handed back when the execution ends, whether the bind completes, empties the
+	// plan, or a selector throws part-way.
+	private object BindPlanned(in TArgs args) {
 		PreparedJoinArgs<TArgs>.Defer(FusedArgFramePool<TArgs>.Instance, FusedArgFramePool<TArgs>.Mark());
 		var frame = FusedArgFramePool<TArgs>.Rent();
-		frame.Bindings = stack.Bindings;
-		frame.Args = args;
-		frame.Owner = this;
 		var steps = _steps;
-		foreach (var s in stack.ActiveList) {
+		frame.StepCount = steps.Length;
+		frame.Owner = this;
+		ref var binds = ref frame.Binds;
+		if (!_core.BindProbes(in args, ref binds))
+			// A step bound to "no rows": nothing passes.
+			return EmptyState;
+		frame.Args = args;
+		foreach (var s in binds.ActiveList) {
 			if (steps[s].Side == ProbeSide.Key)
-				frame.KeyProbes[frame.KeyProbeCount++] = s;
+				binds.KeyProbes[binds.KeyProbeCount++] = s;
 			else
-				frame.ValueProbes[frame.ValueProbeCount++] = s;
+				binds.ValueProbes[binds.ValueProbeCount++] = s;
 		}
 
-		foreach (var f in stack.ActiveFilterList)
-			frame.Filters[frame.FilterCount++] = f;
-		binding.Args = frame;
+		return frame;
 	}
 
 	internal override Predicate<TValue>? BindPredicate() {
@@ -311,9 +305,8 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 			return true;
 		var frame = Unsafe.As<FusedArgFrame<TArgs>>(binding.Args!);
 		var steps = _steps;
-		var probes = ((ReadOnlySpan<byte>)frame.KeyProbes)[..frame.KeyProbeCount];
-		foreach (var s in probes)
-			if (!steps[s].ProbeKey(key, in frame.Bindings[s]))
+		foreach (var s in frame.Binds.KeyProbeList)
+			if (!steps[s].ProbeKey(key, in frame.Binds.Bindings[s]))
 				return false;
 		return true;
 	}
@@ -325,14 +318,14 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 		var frame = Unsafe.As<FusedArgFrame<TArgs>>(binding.Args!);
 		var steps = _steps;
 		var ors = _ors;
-		var probes = ((ReadOnlySpan<byte>)frame.ValueProbes)[..frame.ValueProbeCount];
-		foreach (var s in probes) {
+		ref var binds = ref frame.Binds;
+		foreach (var s in binds.ValueProbeList) {
 			// An Or probes its branches over the frame's bindings: its own binding points at the stack frame it was
 			// bound in, gone by now.
 			var or = ors[s];
 			var pass = or is not null
-				? or.ProbeValue(key, value, in frame.Bindings[s], frame.Bindings)
-				: steps[s].ProbeValue(key, value, in frame.Bindings[s]);
+				? or.ProbeValue(key, value, in binds.Bindings[s], binds.Bindings)
+				: steps[s].ProbeValue(key, value, in binds.Bindings[s]);
 			if (!pass)
 				return false;
 		}
@@ -341,8 +334,7 @@ internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey,
 			if (!filter.Passes(value, in frame.Args))
 				return false;
 		var branchFilters = _branchFilters;
-		var active = ((ReadOnlySpan<byte>)frame.Filters)[..frame.FilterCount];
-		foreach (var f in active)
+		foreach (var f in binds.ActiveFilterList)
 			if (!branchFilters[f].Passes(value, in frame.Args))
 				return false;
 		return true;

@@ -233,14 +233,11 @@ internal struct StepIndices {
 }
 
 /// <summary>
-///   One execution's state: every step's binding, the seed step chosen (-1 = all rows), the probe
-///   steps split by side in plan order, the branch filters the taken <c>If</c> / <c>Match</c> arms
-///   activated, and the seed buffer. Lives on the executing thread's stack; nothing here is shared
-///   (design §10).
+///   One execution's bindings: every step's binding, the seed step chosen (-1 = all rows), the probe steps split by
+///   side in plan order, and the branch filters the taken <c>If</c> / <c>Match</c> arms activated. No span, so it can
+///   live outside a stack frame: a fused join filter binds into a pooled one (<see cref="FusedArgFrame{TArgs}" />).
 /// </summary>
-internal ref struct PipelineFrame<TKey> {
-	internal PipelineFrame(SeedKeys<TKey> seed) => Seed = seed;
-
+internal struct PipelineBinds {
 	internal StepBindings Bindings;
 	internal StepIndices Active;
 	internal StepIndices KeyProbes;
@@ -252,7 +249,6 @@ internal ref struct PipelineFrame<TKey> {
 	internal int ActiveFilterCount;
 	internal int SeedStep;
 	internal SeedMode Mode;
-	internal SeedKeys<TKey> Seed;
 
 	internal ReadOnlySpan<byte> ActiveList {
 		[UnscopedRef] get => ((ReadOnlySpan<byte>)Active)[..ActiveCount];
@@ -268,6 +264,46 @@ internal ref struct PipelineFrame<TKey> {
 
 	internal ReadOnlySpan<byte> ValueProbeList {
 		[UnscopedRef] get => ((ReadOnlySpan<byte>)ValueProbes)[..ValueProbeCount];
+	}
+}
+
+/// <summary>
+///   One execution's state: its <see cref="PipelineBinds" /> and the seed buffer. Lives on the executing thread's
+///   stack; nothing here is shared (design §10). The bindings' members are forwarded by reference, so the main chain
+///   reads them as fields of the frame.
+/// </summary>
+internal ref struct PipelineFrame<TKey> {
+	internal PipelineFrame(SeedKeys<TKey> seed) => Seed = seed;
+
+	internal PipelineBinds Binds;
+	internal SeedKeys<TKey> Seed;
+
+	[UnscopedRef] internal ref StepBindings Bindings => ref Binds.Bindings;
+	[UnscopedRef] internal ref StepIndices Active => ref Binds.Active;
+	[UnscopedRef] internal ref StepIndices KeyProbes => ref Binds.KeyProbes;
+	[UnscopedRef] internal ref StepIndices ValueProbes => ref Binds.ValueProbes;
+	[UnscopedRef] internal ref StepIndices ActiveFilters => ref Binds.ActiveFilters;
+	[UnscopedRef] internal ref int ActiveCount => ref Binds.ActiveCount;
+	[UnscopedRef] internal ref int KeyProbeCount => ref Binds.KeyProbeCount;
+	[UnscopedRef] internal ref int ValueProbeCount => ref Binds.ValueProbeCount;
+	[UnscopedRef] internal ref int ActiveFilterCount => ref Binds.ActiveFilterCount;
+	[UnscopedRef] internal ref int SeedStep => ref Binds.SeedStep;
+	[UnscopedRef] internal ref SeedMode Mode => ref Binds.Mode;
+
+	internal ReadOnlySpan<byte> ActiveList {
+		[UnscopedRef] get => Binds.ActiveList;
+	}
+
+	internal ReadOnlySpan<byte> ActiveFilterList {
+		[UnscopedRef] get => Binds.ActiveFilterList;
+	}
+
+	internal ReadOnlySpan<byte> KeyProbeList {
+		[UnscopedRef] get => Binds.KeyProbeList;
+	}
+
+	internal ReadOnlySpan<byte> ValueProbeList {
+		[UnscopedRef] get => Binds.ValueProbeList;
 	}
 }
 

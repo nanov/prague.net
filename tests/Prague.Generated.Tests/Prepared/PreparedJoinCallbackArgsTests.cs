@@ -344,6 +344,21 @@ public class PreparedJoinCallbackArgsTests {
 			.JoinWithBook(static q => q.WithId(static a => a.BookId))._resolverChain), Is.True);
 	}
 
+	// A constant callback the build probe refuses (an Or) compiles through the pipeline; its pooled frame needs a scope
+	// only where the plan fuses the join. Unfused, it replays and reads no argument; uncompiled (a replay), likewise.
+	[Test]
+	public void APipelineBoundFilter_BindsAScopeOnlyWhereItFuses() {
+		var chain = _authors.Prepare<At>().JoinWithBook(static q => q.Or(static b => b.WithId(3), static b => b.WithId(14)))._resolverChain;
+		Assert.That(PreparedJoinPlan.BindsArgs(chain), Is.False, "uncompiled");
+		var compiler = new FusedFilterCompiler();
+		chain.Execute(ref compiler);
+		Assert.That(PreparedJoinPlan.BindsArgs(chain, 1 << 1), Is.True, "fused at its position");
+		Assert.That(PreparedJoinPlan.BindsArgs(chain, 0), Is.False, "left unfused");
+
+		var reads = _authors.Prepare<At>().JoinWithBook(static q => q.Or(static b => b.WithId(static a => a.BookId), static b => b.WithId(14)))._resolverChain;
+		Assert.That(PreparedJoinPlan.BindsArgs(reads, 0), Is.True, "reads the arguments: an unfused replay needs them");
+	}
+
 	// BindsArgs reads FilterTarget; a filtered resolver that kept the interface's null default would make an
 	// argument-reading callback throw at its first execution. Every Core resolver with a parameter constrained to IJoinFilter<> overrides it.
 	[Test]

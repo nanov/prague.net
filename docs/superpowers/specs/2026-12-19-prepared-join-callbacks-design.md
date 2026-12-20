@@ -79,14 +79,19 @@ into the same steps the main chain's pipeline binds per execution:
 - Anything else: the main chain's own pipeline. `PipelinePlanner.TryPlan` plans the callback's narrowers with
   `probeOnly` (nothing seeds, so a plan of branches holding only `Where`s is allowed), and its refusals are the main
   chain's: more than 16 steps, an `Or` past its limits, a marking step not first in an `Or` branch. Each execution,
-  `PipelineCore.BindProbes` binds the steps, chooses the `If` / `Match` arms and binds the `Or`s into a frame on the
-  stack, exactly as for the main chain. The frame is copied into a `FusedArgFrame<TArgs>` from a per-thread pool,
-  with the arguments, and handed back with the scope; a step that rents when it binds is released then. Each right
-  runs the pipeline's key probes, value probes, top-level `Where`s and the taken arms' `Where`s. An `Or` probes over
-  the copied bindings (`OrStep.ProbeValue(…, bindings)`), since its binding's own pointer names the stack frame.
+  `PipelineCore.BindProbes` binds the steps, chooses the `If` / `Match` arms and binds the `Or`s, exactly as for the
+  main chain, straight into a `FusedArgFrame<TArgs>` from a per-thread pool. That works because `PipelineFrame` keeps
+  its bindings in a span-free `PipelineBinds` and only the seed buffer on the stack. The frame also holds the
+  arguments, and it is registered with the scope before anything binds, so it is handed back when the execution
+  ends, including after a selector throws or a step empties the plan; a step that rents when it binds is released
+  then. Each right runs the pipeline's key probes, value probes, top-level `Where`s and the taken arms' `Where`s. An
+  `Or` probes over the frame's bindings (`OrStep.ProbeValue(…, bindings)`) and never reads its own binding's pointer.
 - A constant prepared callback the probe refuses (an `Or`) falls back to the same compile, so it fuses too; the
-  resolver that adopts it reports `HoldsFusedFrame`, so the plan binds a scope to hand its frame back. A `JoinOne`
-  never adopts it, and a replay fallback runs the uncompiled chain, so neither pays for a scope.
+  resolver that adopts it reports `HoldsFusedFrame`, so the plan binds a scope to hand its frame back, but only
+  where the shape fuses that position. A `JoinOne` never adopts it, an unfused position replays the callback, and a
+  replay fallback runs the uncompiled chain, so none of them pays for a scope.
+- Nothing is copied per execution, and the frame clears only the bindings the callback's plan uses, not the
+  pipeline's full 16.
 - Per execution the shared filter is only read, so concurrent executions do not interfere. An empty step (a unique
   `In` over nothing) rejects every right; an inactive one (an open range, an empty list `In`) narrows nothing, as the
   replay does.
@@ -116,6 +121,10 @@ author's books: fused with arguments 680 ns, fused constant 596 ns, unfused 3,53
 Low-level `JoinOne` / `JoinMany(…, filter)` called directly on a prepared builder keep the eager callback. Only the
 generated `JoinWith{T}` family has the twin. Adding twins to the hand-written T4 overloads is possible the same way if
 it is ever needed.
+
+After `Sort` / `SortBounded` the generator emits only the outer, unfiltered `JoinWith{T}`, eager and prepared alike
+(#92: a `SortedQuery` discriminator carries no `ICacheCarrier`). A sorted prepared query therefore reaches a filtered,
+inner or count join only through the low-level overloads, with the eager callback. Left as a gap for now.
 
 ## Tests and measurements
 

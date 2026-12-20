@@ -145,8 +145,13 @@ internal static class PreparedJoinProbe {
 ///   bind a scope for the joins; a plan without one pays nothing.
 /// </summary>
 internal static class PreparedJoinPlan {
-	internal static bool BindsArgs<TResolverChain>(in TResolverChain resolvers) where TResolverChain : struct, IResolvers {
-		var scan = new Scan();
+	/// <param name="resolvers">The chain the executor runs: compiled for the pipeline, as recorded for a replay.</param>
+	/// <param name="fusedMask">
+	///   The positions the pipeline fuses; a pipeline-bound filter elsewhere is replayed, and needs no scope unless it
+	///   reads the arguments. Every position for an executor that fuses nothing it compiled.
+	/// </param>
+	internal static bool BindsArgs<TResolverChain>(in TResolverChain resolvers, int fusedMask = -1) where TResolverChain : struct, IResolvers {
+		var scan = new Scan { FusedMask = fusedMask };
 		var copy = resolvers;
 		copy.Execute(ref scan);
 		return scan.Found;
@@ -154,9 +159,10 @@ internal static class PreparedJoinPlan {
 
 	private struct Scan : IResolverExecutor {
 		public bool Found;
+		public int FusedMask;
 
 		public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver
-			=> Found |= resolver.FilterTarget is IPreparedJoinRelease { NeedsArgs: true } || resolver.HoldsFusedFrame;
+			=> Found |= resolver.FilterTarget is IPreparedJoinRelease { NeedsArgs: true } || ((FusedMask >> position & 1) != 0 && resolver.HoldsFusedFrame);
 	}
 }
 

@@ -87,7 +87,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 		FilterStep<TValue, TArgs>[]? branchFilters = null) {
 		_core = new(cache, steps, filters, fused, plan, branchFilters);
 		_resolvers = resolvers;
-		_bindsArgs = PreparedJoinPlan.BindsArgs(in resolvers);
+		_bindsArgs = PreparedJoinPlan.BindsArgs(in resolvers, shape.FusedMask);
 		_manyCount = manyCount;
 		_fusedMask = shape.FusedMask;
 		_allFused = shape.Joins == shape.FusedJoins;
@@ -100,9 +100,10 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 
 	public static string Name => "Pipeline";
 
-	// Only a plan holding a recorded prepared filter that reads the arguments (_bindsArgs) walks its chain for this.
-	private static void BindFusedArgs(ref TResolverChain chain) {
-		var binder = new FusedArgBinder();
+	// Only a plan holding a recorded prepared filter that reads the arguments (_bindsArgs) walks its chain for this,
+	// and only the fused positions bind: an unfused join replays its callback instead.
+	private static void BindFusedArgs(ref TResolverChain chain, int fusedMask) {
+		var binder = new FusedArgBinder(fusedMask);
 		chain.Execute(ref binder);
 	}
 
@@ -150,7 +151,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 				return QueryResults<TResult>.Empty;
 			var chain = _resolvers;
 			if (_bindsArgs)
-				BindFusedArgs(ref chain);
+				BindFusedArgs(ref chain, _fusedMask);
 			return _bounded && PipelineCore<TKey, TValue, TArgs>.IsBoundedPage(skip, take)
 				? ExecuteTop(in args, ref frame, ref chain, pool, clone, skip, take)
 				: ExecuteClassic(in args, ref frame, ref chain, pool, clone, skip, take);
@@ -182,7 +183,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 			return CountThroughFill(in args);
 		var chain = _resolvers;
 		if (_bindsArgs)
-			BindFusedArgs(ref chain);
+			BindFusedArgs(ref chain, _fusedMask);
 		var rows = new RowBuffer(withValues: false);
 		try {
 			_core.Count(in args, ref rows);
@@ -205,7 +206,7 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 				return 0;
 			var chain = _resolvers;
 			if (_bindsArgs)
-				BindFusedArgs(ref chain);
+				BindFusedArgs(ref chain, _fusedMask);
 			var sampled = _core.BeginSampling();
 			var container = new JoinedResultContaier<TKey, TValue, TResolverChain, TResult>(ref chain, true, false, 0, int.MaxValue, _manyCount);
 			try {
@@ -460,9 +461,13 @@ internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverCh
 ///   Binds a fused <c>JoinOne</c>'s argument predicate for one execution (<see cref="IJoinResolver.BindFusedArgs" />),
 ///   on the chain copy that execution walks. The static test keeps the call off the resolvers that do not implement it.
 /// </summary>
-internal struct FusedArgBinder : IResolverExecutor {
+internal readonly struct FusedArgBinder : IResolverExecutor {
+	private readonly int _fusedMask;
+
+	internal FusedArgBinder(int fusedMask) => _fusedMask = fusedMask;
+
 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
-		if (TResolver.SupportsFusedLookup)
+		if (TResolver.SupportsFusedLookup && (_fusedMask >> position & 1) != 0)
 			resolver.BindFusedArgs();
 	}
 }
