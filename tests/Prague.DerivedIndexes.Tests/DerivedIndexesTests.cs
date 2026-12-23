@@ -62,6 +62,20 @@ public class DerivedIndexesTests {
 	}
 
 	[Test]
+	public void LibraryChain_EqualityAfterARangeOrAKeySet_IsAnEqualityUse() {
+		var shows = new ShowCache();
+		shows.AddOrUpdate(new Show { Id = 1, Code = "a", Starts = 100, Doors = 2, Floor = 1 });
+		shows.AddOrUpdate(new Show { Id = 2, Code = "b", Starts = 200, Doors = 3, Floor = 1, CancelledAt = 5 });
+		shows.AddOrUpdate(new Show { Id = 3, Code = "c", Starts = 900, Doors = 2, Floor = 2 });
+
+		using var doors = BoxOfficeQueries.StartingWithDoors(shows, 2).ExecutePooled(new BoxOfficeQueries.Window(0, 500));
+		using var floor = BoxOfficeQueries.RunningOnFloor(shows, 1).ExecutePooled(default);
+
+		Assert.That(Ids(doors, s => s.Id), Is.EqualTo(new[] { 1L }));
+		Assert.That(Ids(floor, s => s.Id), Is.EqualTo(new[] { 1L }));
+	}
+
+	[Test]
 	public void LibraryQuery_RecordsItsUses() {
 		var uses = typeof(BoxOfficeQueries).Assembly.GetCustomAttributes<PragueIndexUseAttribute>()
 			.Select(u => $"{u.Cache.Name}.{u.Member}:{u.Use}")
@@ -69,7 +83,7 @@ public class DerivedIndexesTests {
 			.ToArray();
 
 		Assert.That(uses, Is.EqualTo(new[] {
-			"BookingCache.ShowId:ForeignKey", "GigCache.PerformerId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
+			"BookingCache.ShowId:ForeignKey", "GigCache.PerformerId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Doors:Equality", "ShowCache.Floor:Equality", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
 			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality", "ShowCache.Venue:NotEqual"
 		}));
 	}
@@ -494,6 +508,52 @@ public class DerivedIndexesTests {
 
 	private static FrozenQuery<NoArgs, Ticket> PricedFrom(TicketCache tickets, int floor)
 		=> tickets.Prepare().WithPrice(rb => rb.Gte(floor)).BuildFrozen();
+
+	// ---- lambdas in the same project, classified by shape alone ----
+
+	private readonly record struct Post(int Station) {
+		public int StationId() => Station;
+	}
+
+	private static RosterCache Rosters() {
+		var rosters = new RosterCache();
+		rosters.AddOrUpdate(new Roster { Id = 1, Station = 1, Hours = 4, Pay = 10, ShowId = 1 });
+		rosters.AddOrUpdate(new Roster { Id = 2, Station = 2, Hours = 8, Pay = 20, ShowId = 2 });
+		rosters.AddOrUpdate(new Roster { Id = 3, Station = 2, Hours = 9, Pay = 30, ShowId = 1 });
+		return rosters;
+	}
+
+	[Test]
+	public void AMethodCalledOnTheArguments_IsAnEqualityUse() {
+		using var rows = Rosters().Prepare<Post>().WithStation(static a => a.StationId()).BuildFrozen().ExecutePooled(new Post(2));
+
+		Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new[] { 2L, 3L }));
+	}
+
+	[TestCase(true, new[] { 2L, 3L })]
+	[TestCase(false, new[] { 3L })]
+	public void ARangeBuilder_WithABlockBodyOrAConditional_IsARangeUse(bool low, long[] paid) {
+		var rosters = Rosters();
+		using var hours = rosters.Prepare().WithHours(rb => { return rb.Gte(8); }).BuildFrozen().ExecutePooled(default);
+		using var pay = rosters.Prepare().WithPay(rb => low ? rb.Gte(20) : rb.Gte(30)).BuildFrozen().ExecutePooled(default);
+
+		Assert.That(Ids(hours, r => r.Id), Is.EqualTo(new[] { 2L, 3L }));
+		Assert.That(Ids(pay, r => r.Id), Is.EqualTo(paid));
+	}
+
+	/// <summary>Compiling is most of the test: the executable must not register a derived index the cache has no factory for.</summary>
+	[Test]
+	public void AForeignKeyWithAnExplicitIndex_FiltersAndJoinsThroughIt() {
+		var rosters = Rosters();
+		rosters.AddJoinedCaches(Shows());
+
+		using var filtered = rosters.Prepare().WithShowId(1L).BuildFrozen().ExecutePooled(default);
+		using var joined = rosters.Prepare().WithShowId(2L).JoinWithShow().BuildFrozen().ExecutePooled(default);
+
+		Assert.That(Ids(filtered, r => r.Id), Is.EqualTo(new[] { 1L, 3L }));
+		Assert.That(joined.Select(r => r.Right!.Code), Is.EqualTo(new[] { "A-2" }));
+		Assert.That(rosters.Cache.HasDerivedIndex("ShowId", DerivedIndexUse.ForeignKey), Is.False);
+	}
 
 	// ---- not equal to a constant ----
 

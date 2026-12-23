@@ -25,8 +25,12 @@ public static class PragueMessagePack {
 			PragueDateTimeFormatterFactory.Instance,
 			MessagePackFormatterFactory.Default.WithContractless(allowPrivate: true));
 
+	/// <summary>
+	///   A <c>required</c> member the payload lacks reads as its default, as v3 did. v4 throws by default, and the consumer
+	///   skips a record it cannot read: a property added to a cached type would drop every older record on the topic.
+	/// </summary>
 	internal static MessagePackSerializerOptions CreateOptions(MessagePackFormatterFactory factory) =>
-		new(new MessagePackFormatterResolver(factory));
+		new(new MessagePackFormatterResolver(factory) { ValidateRequiredMembers = false });
 
 	private static readonly MessagePackSerializerOptions _defaultSentinel = CreateOptions(CreateDefaultFactory());
 

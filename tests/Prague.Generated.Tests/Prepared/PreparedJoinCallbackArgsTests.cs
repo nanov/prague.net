@@ -616,33 +616,4 @@ public class PreparedJoinCallbackArgsTests {
 		AssertSame(_authors.Query().WithId(1).JoinWithBook(q => q.UseIndex(index, values.Span, int.Parse).Where(x => x.Year >= 1993)).Execute(),
 			frozen.Execute(new At(1, 1993, 3, true)), ManyRow);
 	}
-
-	/// <summary>
-	///   Every array rented from a shared <see cref="System.Buffers.ArrayPool{T}" /> on this thread while it lives,
-	///   by the runtime's own pool events (dispatched on the renting thread): what is still out is a leak.
-	/// </summary>
-	private sealed class PoolLedger : System.Diagnostics.Tracing.EventListener {
-		private readonly int _thread = Environment.CurrentManagedThreadId;
-		private readonly HashSet<int> _out = [];
-		private bool _recording = true;
-
-		protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source) {
-			if (source.Name == "System.Buffers.ArrayPoolEventSource")
-				EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Verbose);
-		}
-
-		protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e) {
-			if (!_recording || Environment.CurrentManagedThreadId != _thread || e.Payload is not { Count: > 0 })
-				return;
-			if (e.EventName == "BufferRented")
-				_out.Add((int)e.Payload[0]!);
-			else if (e.EventName == "BufferReturned")
-				_out.Remove((int)e.Payload[0]!);
-		}
-
-		internal void AssertBalanced() {
-			_recording = false;
-			Assert.That(_out, Is.Empty, "arrays rented and never returned");
-		}
-	}
 }

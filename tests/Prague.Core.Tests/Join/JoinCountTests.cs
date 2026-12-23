@@ -63,4 +63,8 @@ public class JoinCountTests {
 	public void OrdersByValue()
 		=> Assert.That(new[] { new JoinCount<Book>(2), new JoinCount<Book>(0), new JoinCount<Book>(1) }.Order().Select(c => c.Value),
 			Is.EqualTo(new[] { 0, 1, 2 }));
+
+	[Test]
+	public void ComparesToABoxedInt_AsItEqualsOne()
+		=> Assert.That(System.Collections.Comparer.Default.Compare(new JoinCount<Book>(2), 3), Is.LessThan(0));
 }

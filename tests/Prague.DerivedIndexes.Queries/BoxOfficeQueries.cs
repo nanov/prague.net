@@ -13,6 +13,14 @@ public static class BoxOfficeQueries {
 			.WithStarts(static (rb, a) => rb.Gte(a.From).Lt(a.To))
 			.BuildFrozen();
 
+	/// <summary>An equality after a range: the call is classified by its own narrower, not by the chain's.</summary>
+	public static FrozenQuery<Window, Show> StartingWithDoors(ShowCache shows, int doors)
+		=> shows.Prepare<Window>().WithStarts(static (rb, a) => rb.Gte(a.From).Lt(a.To)).WithDoors(doors).BuildFrozen();
+
+	/// <summary>An equality after a key set.</summary>
+	public static FrozenQuery<NoArgs, Show> RunningOnFloor(ShowCache shows, int floor)
+		=> shows.Prepare().WithoutCancelledAt().WithFloor(floor).BuildFrozen();
+
 	/// <summary>Range over a nullable member: shows that never got cancelled are not in the index.</summary>
 	public static FrozenQuery<Window, Show> CancelledIn(ShowCache shows)
 		=> shows.Prepare<Window>().WithCancelledAt(static (rb, a) => rb.Gte(a.From).Lt(a.To)).BuildFrozen();

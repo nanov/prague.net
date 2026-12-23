@@ -90,8 +90,8 @@ public class FrozenPipelineJoinManyTests {
 	private CacheKeyValueListIndex<int, PqOrder, int> _byQty = null!;
 	private InMemoryDataCache<int, PqInvoice> _invoices = null!;
 	private InMemoryDataCache<int, PqCustomer> _customers = null!;
-	// A right-side index: a filter callback that narrows by index is the one kind the build probe refuses
-	// to compile into a per-right check, so it is what still sends a chain to the replay (step 3c).
+	// A right-side index, for filter callbacks that narrow by index: an outer JoinOne keeps its paired read after
+	// the pass for one, an inner JoinOne replays, a JoinMany fuses it.
 	private CacheKeyValueListIndex<int, PqCustomer, string> _customerByRegion = null!;
 	private InMemoryDataCache<int, PqLine> _lines = null!;
 	private CacheKeyValueListIndex<int, PqLine, int> _lineByOrder = null!;
@@ -152,7 +152,7 @@ public class FrozenPipelineJoinManyTests {
 		}
 
 		for (var c = 0; c < Customers - 2; c++) {
-			_customers.AddOrUpdate(c, new PqCustomer { Id = c, Region = c % 2 == 0 ? "EU" : "US" });
+			_customers.AddOrUpdate(c, new PqCustomer { Id = c, Region = (c % 3) switch { 0 => "EU", 1 => "US", _ => "APAC" } });
 			for (var k = 0; k < c % 3; k++)
 				_notes.AddOrUpdate(c * 10 + k, new PqNote { Id = c * 10 + k, CustomerId = c, Text = "n" + k });
 		}
@@ -594,6 +594,32 @@ public class FrozenPipelineJoinManyTests {
 		}
 	}
 
+	/// <summary>
+	///   An <c>Or</c> filter is a set operation, so its <c>JoinMany</c> fans out after the pass instead of fusing: outer and
+	///   inner, every variant × page matches eager. The filter keeps two orders' lines and rejects the rest.
+	/// </summary>
+	[Test]
+	public void OrFilteredMany_UnfusedFanOut_MatchesEager() {
+		foreach (var p in new[] { 1, 3, 5 }) {
+			var (first, second) = (p, p + 5 * Products);
+			var outer = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static a => a)
+				.JoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second)));
+			var inner = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static a => a)
+				.InnerJoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second)));
+			var (outerP, outerF) = (outer.Build(), outer.BuildFrozen());
+			var (innerP, innerF) = (inner.Build(), inner.BuildFrozen());
+			Assert.That(new[] { outerF.Explain(), innerF.Explain() }, Has.All.Contain("joins: 1 (fused: 0, unfused: 1, many: 1"));
+			using (var rows = innerF.ExecutePooled(p))
+				Assert.That(rows.Count, Is.EqualTo(2), "two orders of the product keep lines");
+			AssertParity((v, s, t) => Eager(_orders.Query().UseIndex(_byProduct, p).JoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).JoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second))).Count(),
+				outerP, outerF, p, LinesStrict, "Or many " + p);
+			AssertParity((v, s, t) => Eager(_orders.Query().UseIndex(_byProduct, p).InnerJoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).InnerJoinMany(_lines, _lineByOrder, q => q.Or(b => b.UseIndex(_lineByOrder, first), b => b.UseIndex(_lineByOrder, second))).Count(),
+				innerP, innerF, p, LinesStrict, "Or many, inner " + p);
+		}
+	}
+
 	[Test]
 	public void Executor_JoinManyChainsTakeThePipeline_NoSeedAndPipelineOffReplay() {
 		Assert.Multiple(() => {
@@ -611,7 +637,7 @@ public class FrozenPipelineJoinManyTests {
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "bounded then many");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).JoinOne(_byCustomer, _customers).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "the step-6 shape with a many");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, static q => q.Where(static n => n.Id > 0)).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a value-predicate filter on the JoinOne fuses (step 3c), many or not");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "an index-narrowing filter fuses as the index's per-right check");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "an outer index-narrowed JoinOne keeps its paired read after the pass");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "an outer Or-filtered JoinOne runs after the pass, beside a JoinMany");
 			Assert.That(_orders.Prepare().JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "no seed source");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinMany(_lines, _lineByOrder).BuildFrozen(NoPipeline).Plan.Executor, Is.EqualTo("Replay"), "pipeline off");

@@ -68,9 +68,9 @@ public class QueryResultsDisposerTests {
 			Return(rented);
 		}
 		outer.Dispose();
-		var after = Rent();
-		Assert.That(after.Count(b => held.Contains(b)), Is.EqualTo(Deep), "the outer returns every absorbed buffer");
-		Return(after);
+		// Asked of the ledger: which arrays the shared pool hands out next is not specified.
+		var live = LeakTracker.Snapshot();
+		Assert.That(held.Count(b => live.Contains(b)), Is.Zero, "the outer returns every absorbed buffer");
 		AssertNoDoubleReturn(baseline);
 	}
 

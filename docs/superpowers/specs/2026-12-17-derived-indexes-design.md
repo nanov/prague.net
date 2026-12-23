@@ -150,7 +150,8 @@ After applying the registered sets, the cache's constructor lists its derived in
 For the same uses, the derived set is the explicit one: the same factory and the same selector or comparison per
 member. `DerivedIndexBenchmarks` (100k rows, explicit vs derived on one model): before windows and not-equal sets
 became the attributes' key sets (they were a filtered range index and a comparer-based key set), eager `Group` +
-window measured 28×; after, the eager shapes and writes measured 1.01–1.02× (short job, loaded machine). A 4–5 ns gap on a frozen unique
+window measured 28×; after, the eager shapes and writes measured 1.01–1.02× (short job, loaded machine). The write figure is to be measured again: until the pre-push
+review of 2026-12-23 the benchmark rewrote most members with the value they had. A 4–5 ns gap on a frozen unique
 lookup is per type: a second explicit cache measured as slow as the derived one.
 
 ## Scope
@@ -163,7 +164,10 @@ lookup is per type: a second explicit cache measured as slow as the derived one.
   - a range builder passed as a method group or a delegate variable rather than a lambda: its bounds can't be
     read from syntax, so the use is classified unbound;
   - the lower-level `JoinOne` / `JoinMany` called with an index directly;
-  - `[DataCache<T>]` external caches.
+  - `[DataCache<T>]` external caches;
+  - CACHE056 for an untraceable `JoinWith{T}` (only `WithX` reports it);
+  - in same-project name lookup: nested `namespace` blocks, a cache written with its namespace, and the innermost of
+    two caches with one name.
 
 ## Later
 

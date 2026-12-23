@@ -61,6 +61,7 @@ public class FrozenFusedFilterChecksTests {
 		OptionalUnique,
 		OptionalRange,
 		TwoNarrowingsAndPredicate,
+		Or,
 	}
 
 	public enum Join {
@@ -133,11 +134,12 @@ public class FrozenFusedFilterChecksTests {
 		var query = Build(narrowing, join);
 		// A JoinOne narrowed by an index keeps its paired read: an outer one after the pass, an inner one by replay.
 		// Every JoinMany and count join fuses, and so does an empty list In, which narrows nothing (eager returns
-		// without touching the candidates).
+		// without touching the candidates). An Or written on the Core builder is a set operation: no join fuses it.
 		var narrows = narrowing != Narrowing.ListInEmpty;
 		var (executor, joins) = (join, narrows) switch {
-			(Join.One, true) => ("Pipeline", "fused: 0, unfused: 1"),
 			(Join.InnerOne, true) => ("Replay", null),
+			(Join.One, true) => ("Pipeline", "fused: 0, unfused: 1"),
+			_ when narrowing == Narrowing.Or => ("Pipeline", "fused: 0, unfused: 1"),
 			_ => ("Pipeline", "fused: 1, unfused: 0"),
 		};
 		Assert.That(query.Executor, Is.EqualTo(executor));
@@ -225,6 +227,7 @@ public class FrozenFusedFilterChecksTests {
 			Narrowing.OptionalUnique => Pair(inner, q => q.UseIndex(_bonusUnique, 213)),
 			Narrowing.OptionalRange => Pair(inner, q => q.UseIndex(_bonusRange, static rb => rb.Lte(1))),
 			Narrowing.TwoNarrowingsAndPredicate => Pair(inner, q => q.UseIndex(_group, (ReadOnlySpan<int>)Groups).Where(static r => r.Score > 5).UseIndex(_flag)),
+			Narrowing.Or => Pair(inner, q => q.Or(b => b.UseIndex(_group, 1), b => b.UseIndex(_score, static rb => rb.Lt(10)))),
 			_ => throw new ArgumentOutOfRangeException(nameof(narrowing)),
 		};
 

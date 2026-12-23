@@ -57,7 +57,8 @@ public partial class DibDerived {
 ///   per call. A few-ns gap on <c>Unique</c> is per-type (a second explicit cache measured as slow as the derived one).
 ///
 ///   100k rows: Group = Id % 100, Starts = Id * 10, ClosedAt on a quarter, Stock &gt; 0 on 40%, Venue "Club" on a
-///   quarter, two tags per row (50 + 7 distinct). <c>Write</c> updates 1k rows per op, every indexed member changing.
+///   quarter, two tags per row (50 + 7 distinct). <c>Write</c> updates 1k rows per op, every indexed member but
+///   the unique <c>Code</c> changing.
 /// </summary>
 [MemoryDiagnoser]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -263,14 +264,14 @@ public class DerivedIndexBenchmarks {
 		return r.Count;
 	}
 
-	// ── write: every indexed member of 1k rows changes ────────────────────────────
+	// ── write: every indexed member but Code changes on 1k rows ────────────────────────────
 
 	[BenchmarkCategory("Write"), Benchmark(Baseline = true, OperationsPerInvoke = WriteBatch)]
 	public void Write_Explicit() {
 		var gen = ++_generation;
 		var start = gen * WriteBatch % N;
 		for (var i = start; i < start + WriteBatch; i++)
-			_explicit.AddOrUpdate(Explicit(i, gen));
+			_explicit.AddOrUpdate(Explicit(i, Shift(gen)));
 	}
 
 	[BenchmarkCategory("Write"), Benchmark(OperationsPerInvoke = WriteBatch)]
@@ -278,6 +279,10 @@ public class DerivedIndexBenchmarks {
 		var gen = ++_generation;
 		var start = gen * WriteBatch % N;
 		for (var i = start; i < start + WriteBatch; i++)
-			_derived.AddOrUpdate(Derived(i, gen));
+			_derived.AddOrUpdate(Derived(i, Shift(gen)));
 	}
+
+	// A row comes round every N / WriteBatch = 100 generations, a multiple of most members' moduli: shifted by the
+	// generation alone it would be rewritten unchanged. One more per round moves it by 101.
+	private static int Shift(int gen) => gen + gen / (N / WriteBatch);
 }

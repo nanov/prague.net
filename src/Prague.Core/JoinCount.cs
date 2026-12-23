@@ -53,6 +53,7 @@ public readonly struct JoinCount<T> : IEquatable<JoinCount<T>>, IEquatable<int>,
 		=> obj switch {
 			null => 1,
 			JoinCount<T> count => _value.CompareTo(count._value),
+			int value => _value.CompareTo(value), // as Equals: code that compared the slot when it was an int
 			_ => throw new ArgumentException($"Object must be of type {nameof(JoinCount<T>)}.", nameof(obj))
 		};
 

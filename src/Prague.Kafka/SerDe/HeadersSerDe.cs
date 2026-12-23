@@ -116,7 +116,8 @@ public static class HeadersSerDe {
 	/// </summary>
 	public static bool TryDeserializeMessagePackExact<T>(byte[] bytes, out T? value) {
 		// Empty is no MessagePack value, as the span overload says: the reader returns default with 0 bytes read.
-		if (bytes.Length == 0) {
+		// Null is a Kafka header without a value.
+		if (bytes is null || bytes.Length == 0) {
 			value = default;
 			return false;
 		}

@@ -52,6 +52,7 @@ public class DeepJoinChainTests {
 
 	[Test]
 	public void FifteenJoins_Pooled_ReturnsEveryBuffer() {
+		using var ledger = new PoolLedger();
 		using (var rows = _authors.Query()
 			       .JoinWithAuthorProfile().JoinWithBook().CountJoinWithBook()
 			       .JoinWithAuthorProfile().JoinWithBook().CountJoinWithBook()
@@ -65,6 +66,7 @@ public class DeepJoinChainTests {
 			Assert.That(read.Select(r => (r.Id, r.Bio, r.Count, r.Right12)).ToArray(), Is.EquivalentTo(Expected));
 			Assert.That(read.Select(r => r.Titles).ToArray(), Is.EquivalentTo(new[] { "Hobbit,LOTR", "Foundation", "" }));
 		}
+		ledger.AssertBalanced();
 	}
 
 	[TestCase(false)]

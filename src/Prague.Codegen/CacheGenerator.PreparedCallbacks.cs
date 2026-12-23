@@ -263,12 +263,7 @@ public partial class CacheGenerator {
 			ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 1 } parenthesized => parenthesized.ParameterList.Parameters[0].Identifier.ValueText,
 			_ => null,
 		};
-		if (parameter is null || lambda.Body is not InvocationExpressionSyntax body)
-			return false;
-		ExpressionSyntax current = body;
-		while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax step } && RangeBounds.Contains(step.Name.Identifier.ValueText))
-			current = step.Expression;
-		return current != body && current is IdentifierNameSyntax root && root.Identifier.ValueText == parameter;
+		return parameter is not null && lambda.Body is ExpressionSyntax body && IsBoundChain(body, parameter);
 	}
 
 	private static bool IsClock(ISymbol symbol) {

@@ -41,6 +41,12 @@ public partial class Show {
 	/// <summary>A collection member: <c>WithTags(tag)</c> matches the shows holding that tag.</summary>
 	public List<string> Tags { get; set; } = new();
 
+	/// <summary>Narrowed only after a range in the same prepared chain, whose type then names a range narrower too.</summary>
+	public int Doors { get; set; }
+
+	/// <summary>Narrowed only after a key set in the same prepared chain.</summary>
+	public int Floor { get; set; }
+
 	/// <summary>A collection no query narrows.</summary>
 	public List<string> Sponsors { get; set; } = new();
 }

@@ -2,6 +2,7 @@ namespace Prague.Kafka.Tests.SerDe;
 
 using MessagePack;
 using NUnit.Framework;
+using Prague.Kafka.SerDe;
 
 [TestFixture]
 public class PragueMessagePackConfigureTests {
@@ -22,6 +23,39 @@ public class PragueMessagePackConfigureTests {
 		var bytes = MessagePackSerializer.Serialize(dt, opts);
 		Assert.That(bytes[0], Is.EqualTo(0xd3), "DateTime must be int64-encoded (0xd3 prefix)");
 	}
+
+	/// <summary>
+	///   A record written before a <c>required</c> member existed still loads, the member at its default, as with v3.
+	///   MessagePack 4's default throws, and the consumer would skip the record.
+	/// </summary>
+	[Test]
+	public void AMissingRequiredMember_ReadsAsItsDefault() {
+		var old = MessagePackSerializer.Serialize(new ParcelV1 { Id = 5 }, PragueMessagePack.Options);
+
+		var parcel = MessagePackSerializer.Deserialize<ParcelV2>(old, PragueMessagePack.Options);
+		var positional = MessagePackSerializer.Deserialize<ParcelRecord>(old, PragueMessagePack.Options);
+
+		Assert.Multiple(() => {
+			Assert.That((parcel.Id, parcel.Carrier, parcel.Weight), Is.EqualTo((5, (string?)null, 0)));
+			Assert.That((positional.Id, positional.Carrier), Is.EqualTo((5, (string?)null)));
+		});
+	}
+
+	public class ParcelV1 {
+		public int Id { get; set; }
+	}
+
+	public class ParcelV2 {
+		public required int Id { get; init; }
+		public required string Carrier { get; init; }
+		public required int Weight { get; init; }
+	}
+
+	public record ParcelRecord(int Id, string Carrier);
+
+	[Test]
+	public void ANullHeaderValue_IsNoMessagePackValue()
+		=> Assert.That(HeadersSerDe.TryDeserializeMessagePackExact<int>((byte[])null!, out _), Is.False);
 
 	[Test]
 	public void Configure_FirstCall_SetsOptions() {

@@ -39,8 +39,7 @@
         <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
     </PropertyGroup>
 
-    <!-- MessagePack floats on the 3.x line so the library always builds against the
-         latest 3.x; consumers are free to pull any newer 3.x of their own. -->
+    <!-- MessagePack is pinned to an exact 4.0 preview: previews can break each other. -->
     <PropertyGroup>
         <MessagePackVersion>4.0.0-preview.1</MessagePackVersion>
     </PropertyGroup>

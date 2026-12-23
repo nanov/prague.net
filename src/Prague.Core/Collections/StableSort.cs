@@ -4,6 +4,11 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+/// <summary>A comparer that reads both rows in place: the sort's own contract, so a wide row is never copied to compare.</summary>
+internal interface IInComparer<T> {
+	int Compare(in T x, in T y);
+}
+
 /// <summary>
 ///   Stable ascending sort for the classic (unbounded) sorted pipeline: rows that compare equal keep
 ///   their encounter order, so a full result, a finite page over the same rows and the concatenation
@@ -38,11 +43,6 @@ using System.Runtime.InteropServices;
 ///   orders indices until a final permutation that compares nothing) and in an unspecified permutation
 ///   below it, like the framework sort.
 /// </summary>
-/// <summary>A comparer that reads both rows in place: the sort's own contract, so a wide row is never copied to compare.</summary>
-internal interface IInComparer<T> {
-	int Compare(in T x, in T y);
-}
-
 internal static class StableSort {
 	// Below this many rows the index machinery does not pay for itself: a stable insertion sort on the
 	// rows themselves finishes the job.

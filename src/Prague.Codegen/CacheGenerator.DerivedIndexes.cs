@@ -227,15 +227,21 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	///   The members of a document that hold a foreign key: its direct-form ones, and those a dual-form declaration on
-	///   one of <paramref name="candidates" /> hoists onto it.
+	///   The members of a document whose foreign key gets a derived index: its direct-form ones, and those a dual-form
+	///   declaration on one of <paramref name="candidates" /> hoists onto it. The cache class emits no index of the
+	///   foreign key's own, and so no factory, for a member with an explicit index or a one-to-one selector on the key.
 	/// </summary>
 	private static IEnumerable<string> ForeignKeyMembers(INamedTypeSymbol document, IEnumerable<INamedTypeSymbol> candidates) {
+		var indexed = new HashSet<string>(ExtractIndexedProperties(document)
+			.Where(i => i.IndexAttribute is not null && !IsIndexedEnumForeignKey(i.Property))
+			.Select(i => i.Property.Name), StringComparer.Ordinal);
+		var key = GetKeyPropertyName(document);
 		foreach (var fk in ExtractForeignKeyProperties(document))
-			yield return fk.Property.Name;
+			if (!indexed.Contains(fk.Property.Name) && !(fk.SelectorType is not null && fk.JoinType == "OneToOne" && fk.Property.Name == key))
+				yield return fk.Property.Name;
 		foreach (var anchor in candidates)
 		foreach (var dual in DualForeignKeys(anchor))
-			if (SymbolEqualityComparer.Default.Equals(dual.Holder, document))
+			if (SymbolEqualityComparer.Default.Equals(dual.Holder, document) && !indexed.Contains(dual.Property.Name))
 				yield return dual.Property.Name;
 	}
 
@@ -454,14 +460,13 @@ public partial class CacheGenerator {
 							SiteExact, member, UseForeignKey, "", (Location?)null));
 				return ImmutableArray<(string, int, string, int, string, Location?)>.Empty;
 			}
-			// The prepared family names its narrower in the return type; the eager one returns the builder, so its
-			// parameters tell: a range builder, or two bounds or more.
-			var returnType = method.ReturnType.ToDisplayString();
-			var parameters = method.ReducedFrom is not null ? method.Parameters.Length : method.Parameters.Length - 1; // less the builder
+			// The method's own parameters tell: none, a range builder or two bounds and more, or a value. Not the return
+			// type: a prepared one also names every narrower earlier in the chain, the document and the joined types.
+			var declared = (method.ReducedFrom ?? method).OriginalDefinition.Parameters;
+			var parameters = declared.Length - 1; // less the builder
 			var use = without ? (parameters == 0 ? UseNoValue : UseNotEqual)
-				: returnType.Contains("KeySetNarrower") || parameters == 0 ? UseHasValue
-				: returnType.Contains("Range") || parameters >= 2
-				  || method.Parameters.Any(p => p.Type.ToDisplayString().Contains("RangeQueryBuilder")) ? UseRange
+				: parameters == 0 ? UseHasValue
+				: parameters >= 2 || TakesRangeBuilder(declared[1].Type) ? UseRange
 				: UseEquality;
 			if (use == UseRange && ConstantWindow(model, call, ct) is { } boundWindow) {
 				use = UseWindow;
@@ -490,6 +495,10 @@ public partial class CacheGenerator {
 			? (name, SiteExact, member, classified, "", (Location?)null)
 			: (name, SiteByName, member, classified, LookupScope(model, call, BaseCacheName(name), ct), (Location?)access.Name.GetLocation()));
 	}
+
+	/// <summary>A <c>Func&lt;RangeQueryBuilder&lt;T&gt;, …&gt;</c>.</summary>
+	private static bool TakesRangeBuilder(ITypeSymbol type)
+		=> type is INamedTypeSymbol { Name: "Func", TypeArguments: { Length: > 0 } arguments } && arguments[0].Name == "RangeQueryBuilder";
 
 	/// <summary>Separates a traced cache from the joins its builder went through: <c>"TicketCache&gt;Show"</c>.</summary>
 	private const char JoinStep = '>';
@@ -723,8 +732,8 @@ public partial class CacheGenerator {
 
 	/// <summary>
 	///   Range or equality from the call's shape (it does not bind): two or more arguments are the optional-bounds
-	///   form, and a lambda whose body calls a method on its first parameter is a range builder (<c>rb =&gt; rb.Gte(1)</c>).
-	///   Anything else is an equality use.
+	///   form, and a lambda returning range bounds chained on its first parameter is a range builder
+	///   (<c>rb =&gt; rb.Gte(1)</c>, from any <c>return</c> or conditional branch). Anything else is an equality use.
 	/// </summary>
 	private static int ClassifyUse(InvocationExpressionSyntax call) {
 		var arguments = call.ArgumentList.Arguments;
@@ -736,14 +745,35 @@ public partial class CacheGenerator {
 				ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: > 0 } p => p.ParameterList.Parameters[0].Identifier.ValueText,
 				_ => null
 			};
-			var receiver = lambda.Body as ExpressionSyntax;
-			while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax inner })
-				receiver = inner.Expression;
-			if (parameter is not null && lambda.Body is InvocationExpressionSyntax
-			    && receiver is IdentifierNameSyntax { Identifier.ValueText: var id } && id == parameter)
+			if (parameter is not null && ReturnedBy(lambda).Any(result => IsBoundChain(result, parameter)))
 				return UseRange;
 		}
 		return UseEquality;
+	}
+
+	/// <summary>The expressions a lambda can return, its nested functions' own returns left out.</summary>
+	private static IEnumerable<ExpressionSyntax> ReturnedBy(LambdaExpressionSyntax lambda) {
+		if (lambda.Body is ExpressionSyntax body)
+			return Results(body);
+		return lambda.Body.DescendantNodes(static n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+			.OfType<ReturnStatementSyntax>()
+			.Where(static r => r.Expression is not null)
+			.SelectMany(static r => Results(r.Expression!));
+
+		static IEnumerable<ExpressionSyntax> Results(ExpressionSyntax expression) => expression switch {
+			ParenthesizedExpressionSyntax parenthesized => Results(parenthesized.Expression),
+			ConditionalExpressionSyntax conditional => Results(conditional.WhenTrue).Concat(Results(conditional.WhenFalse)),
+			SwitchExpressionSyntax choice => choice.Arms.SelectMany(static arm => Results(arm.Expression)),
+			_ => new[] { expression }
+		};
+	}
+
+	/// <summary><c>rb.Gte(a).Lt(b)</c>: range bounds, one or more, chained on <paramref name="parameter" />.</summary>
+	private static bool IsBoundChain(ExpressionSyntax expression, string parameter) {
+		var current = expression;
+		while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax step } && RangeBounds.Contains(step.Name.Identifier.ValueText))
+			current = step.Expression;
+		return current != expression && current is IdentifierNameSyntax { Identifier.ValueText: var id } && id == parameter;
 	}
 
 	private static readonly DiagnosticDescriptor UntracedWithCall = new(
@@ -813,8 +843,10 @@ public partial class CacheGenerator {
 					.ToList();
 			foreach (var t in targets) {
 				if (use == UseJoin) {
+					// Only a foreign key whose cache emitted a factory: one with an explicit index joins through that.
 					foreach (var (cacheFullName, document, foreignKey) in ResolveJoin(compilation, own, t, member))
-						Add(cacheFullName, document, foreignKey, UseForeignKey);
+						if (IsForeignKeyMember((cacheFullName, document), foreignKey))
+							Add(cacheFullName, document, foreignKey, UseForeignKey);
 				} else if (IsForeignKeyMember(t, member)) {
 					Add(t.FullName, t.Document, member, UseForeignKey);
 				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, baseMember)) {

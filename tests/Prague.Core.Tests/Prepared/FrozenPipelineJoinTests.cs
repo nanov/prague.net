@@ -60,8 +60,8 @@ public class FrozenPipelineJoinTests {
 	private CacheKeyValueListIndex<int, PqOrder, int> _byQty = null!;
 	private CacheSymmetricUniqueIndex<int, PqOrder, int> _orderShipKey = null!;
 	private InMemoryDataCache<int, PqCustomer> _customers = null!;
-	// A right-side index, so a filter callback can narrow by index instead of by value: a single narrowing
-	// compiles to the index's per-right check and fuses; an Or over it is a set operation and still replays.
+	// A right-side index, so a filter callback can narrow by index instead of by value: an outer JoinOne keeps
+	// its paired read after the pass for one (an Or too), an inner JoinOne replays.
 	private CacheKeyValueListIndex<int, PqCustomer, string> _customerByRegion = null!;
 	private InMemoryDataCache<int, PqCustomer> _customerCodes = null!;
 	private CacheUniqueIndex<int, PqCustomer, int> _codeByCustomer = null!;
