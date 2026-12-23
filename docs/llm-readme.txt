@@ -302,8 +302,7 @@ type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot in the Eng
 r.Categories, r.People; a name already plural or without a plural stays: r.OrderDetails, r.News), a count slot
 {T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
 nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. A slot whose
-table is named after a JoinResult member (Size, Clone) has no name, nor has a chain with a reverse join
-(customers.JoinWithOrder()) over models from another project; read those by position.
+table is named after a JoinResult member (Size, Clone) has no name; read it by position.
 
 
 8. PREPARED AND FROZEN QUERIES

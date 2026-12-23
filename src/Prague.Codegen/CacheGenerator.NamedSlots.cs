@@ -17,7 +17,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 public partial class CacheGenerator {
 	/// <remarks>
 	///   A chain is (root cache as traced, how it was traced, lookup scope, its joins): the join methods in call order,
-	///   ',' separated, a nested join's own in brackets after it, <c>JoinWithBook(JoinWithBookReview),JoinWithAuthorProfile</c>.
+	///   ',' separated, a nested join's own in brackets after it, <c>JoinWithBook(JoinWithBookReview),JoinWithAuthorProfile</c>;
+	///   and, when the call binds, the documents its row type names, '|' separated: a reverse join over a compiled model
+	///   finds its far side there, as nothing on the receiver points at it.
 	/// </remarks>
 	private static void RegisterNamedSlots(IncrementalGeneratorInitializationContext context,
 		IncrementalValueProvider<CacheGate> caches, IncrementalValueProvider<ImmutableArray<string>> globalUsings) {
@@ -44,16 +46,20 @@ public partial class CacheGenerator {
 	///   b.JoinWithBookReview())</c>) is walked too, its joins kept in brackets after the join's name. A chain the row
 	///   type cannot be rebuilt for is dropped: a low-level join, a builder received as a parameter.
 	/// </summary>
-	private static (string Root, int Kind, string Scope, string Joins)? GetJoinChain(GeneratorSyntaxContext context, CancellationToken ct) {
+	private static (string Root, int Kind, string Scope, string Joins, string Documents)? GetJoinChain(GeneratorSyntaxContext context, CancellationToken ct) {
 		var model = context.SemanticModel;
 		var joins = new List<string>();
 		if (WalkChain(model, (InvocationExpressionSyntax)context.Node, joins, null, ct) is not { } root || joins.Count == 0
 		    || TraceCache(model, root, ct, 0) is not { } cache || cache.Name.IndexOf(JoinStep) >= 0)
 			return null;
 		var joined = string.Join(",", joins);
+		var documents = new SortedSet<string>(StringComparer.Ordinal);
+		if (model.GetSymbolInfo(context.Node, ct).Symbol is IMethodSymbol method)
+			CollectDocuments(method.ReturnType, documents, 0);
+		var named = string.Join("|", documents);
 		return cache.Exact
-			? (cache.Name, SiteExact, "", joined)
-			: (cache.Name, SiteByName, LookupScope(model, root, cache.Name, ct), joined);
+			? (cache.Name, SiteExact, "", joined, named)
+			: (cache.Name, SiteByName, LookupScope(model, root, cache.Name, ct), joined, named);
 	}
 
 	/// <summary>
@@ -165,7 +171,7 @@ public partial class CacheGenerator {
 	}
 
 	private static void ExecuteNamedSlots(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> types,
-		ImmutableArray<(string Root, int Kind, string Scope, string Joins)> sites, ImmutableArray<string> globalUsings, SourceProductionContext context) {
+		ImmutableArray<(string Root, int Kind, string Scope, string Joins, string Documents)> sites, ImmutableArray<string> globalUsings, SourceProductionContext context) {
 		// Extension blocks are C# 14.
 		if (sites.IsEmpty || compilation is not CSharpCompilation { LanguageVersion: var version } || (int)version < 1400)
 			return;
@@ -175,6 +181,8 @@ public partial class CacheGenerator {
 			if (compilation.GetSemanticModel(type.SyntaxTree).GetDeclaredSymbol(type) is INamedTypeSymbol document && CacheFullNameOf(document) is { } fullName)
 				own[fullName] = (fullName, document);
 
+		var ownDocuments = own.Values.Select(static o => o.Document).ToList();
+
 		// row type -> slot names, in slot order; a slot chains name differently stays unnamed (null)
 		var rows = new SortedDictionary<string, string?[]>(StringComparer.Ordinal);
 		foreach (var site in sites) {
@@ -182,8 +190,14 @@ public partial class CacheGenerator {
 			var receiver = site.Kind == SiteExact ? ResolveExactCache(compilation, own, site.Root) : ResolveByScope(own, site.Root, site.Scope, globalUsings);
 			if (receiver is not { Document: var root })
 				continue;
+			// The far side of a join: a document the bound call names, or one this run generates.
+			var candidates = ownDocuments;
+			if (site.Documents.Length > 0) {
+				candidates = site.Documents.Split('|').Select(compilation.GetTypeByMetadataName).OfType<INamedTypeSymbol>().ToList();
+				candidates.AddRange(ownDocuments);
+			}
 			var at = 0;
-			BuildRow(own, root, ParseJoins(site.Joins, ref at), rows);
+			BuildRow(candidates, root, ParseJoins(site.Joins, ref at), rows);
 		}
 		if (rows.Count == 0)
 			return;
@@ -223,17 +237,17 @@ public partial class CacheGenerator {
 	///   prefix of the chain is a row of its own and is named too; a nested join's slot holds its callback's rows, which
 	///   are built (and named) the same way.
 	/// </summary>
-	private static string? BuildRow(Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, INamedTypeSymbol root,
+	private static string? BuildRow(List<INamedTypeSymbol> candidates, INamedTypeSymbol root,
 		List<JoinStepNode> joins, SortedDictionary<string, string?[]> rows) {
 		var slotTypes = new List<string> { root.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) };
 		var slotNames = new List<string> { root.Name };
 		string? row = null;
 		foreach (var join in joins) {
-			if (JoinTargetOf(join.Method) is not { } target || JoinSlot(own, root, target) is not { } slot)
+			if (JoinTargetOf(join.Method) is not { } target || JoinSlot(candidates, root, target) is not { } slot)
 				return null;
 			var other = slot.Other.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			if (join.Nested is not null) {
-				if (!slot.Many || BuildRow(own, slot.Other, join.Nested, rows) is not { } inner)
+				if (!slot.Many || BuildRow(candidates, slot.Other, join.Nested, rows) is not { } inner)
 					return null;
 				slotTypes.Add($"global::Prague.Core.QueryResults<{inner}>");
 				slotNames.Add(EnglishPlural.Of(slot.Other.Name));
@@ -268,24 +282,25 @@ public partial class CacheGenerator {
 	/// <summary>
 	///   The far side of a <c>JoinWith{T}[By{Prop}]</c> on <paramref name="receiver" /> and whether its slot holds many:
 	///   forward, a foreign key of the receiver (a collection foreign key fans out); reverse, a foreign key of
-	///   <c>T</c> back to the receiver (one only for <c>OneToOne</c>); and the dual form both ways.
+	///   <c>T</c>, among <paramref name="candidates" />, back to the receiver (one only for <c>OneToOne</c>); and the dual
+	///   form both ways.
 	/// </summary>
-	private static (INamedTypeSymbol Other, bool Many)? JoinSlot(Dictionary<string, (string FullName, INamedTypeSymbol Document)> own,
+	private static (INamedTypeSymbol Other, bool Many)? JoinSlot(List<INamedTypeSymbol> candidates,
 		INamedTypeSymbol receiver, string target) {
 		foreach (var fk in ExtractForeignKeyProperties(receiver))
 			if (fk.ReferencedType is { } referenced && fk.JoinType is "ManyToOne" or "OneToOne"
 			    && target == referenced.Name + ForeignKeyJoinSuffix(receiver, fk.Property, referenced))
 				return (referenced, fk.SelectorType is null && fk.JoinType == "ManyToOne" && IsCollectionType(fk.Property.Type, out _));
-		foreach (var entry in own.Values)
-		foreach (var fk in ExtractForeignKeyProperties(entry.Document))
+		foreach (var candidate in candidates)
+		foreach (var fk in ExtractForeignKeyProperties(candidate))
 			if (fk.SelectorType is null && SymbolEqualityComparer.Default.Equals(fk.ReferencedType, receiver)
-			    && target == entry.Document.Name + ForeignKeyJoinSuffix(entry.Document, fk.Property, receiver))
-				return (entry.Document, fk.JoinType != "OneToOne");
-		foreach (var entry in own.Values)
-		foreach (var dual in DualForeignKeys(entry.Document))
+			    && target == candidate.Name + ForeignKeyJoinSuffix(candidate, fk.Property, receiver))
+				return (candidate, fk.JoinType != "OneToOne");
+		foreach (var candidate in candidates)
+		foreach (var dual in DualForeignKeys(candidate))
 			if (SymbolEqualityComparer.Default.Equals(dual.Holder, receiver)
-			    && target == entry.Document.Name + ForeignKeyJoinSuffix(receiver, dual.Property, entry.Document))
-				return (entry.Document, false);
+			    && target == candidate.Name + ForeignKeyJoinSuffix(receiver, dual.Property, candidate))
+				return (candidate, false);
 		foreach (var anchorProperty in receiver.GetMembers().OfType<IPropertySymbol>())
 		foreach (var attribute in anchorProperty.GetAttributes())
 			if (attribute is { AttributeClass: { } attributeClass, ConstructorArguments.Length: 2 }

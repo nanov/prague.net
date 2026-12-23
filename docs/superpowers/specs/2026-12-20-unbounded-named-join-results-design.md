@@ -166,9 +166,9 @@ emits one `extension(in JoinResult<…> row)` block per row type into an interna
   encodes its chain in brackets after the join, and builds and names the inner row too, so `r.Books[0].BookReviews`
   reads. `NamedJoinSlotsTests` pins chains, join order, counts, a `var` local, a frozen prepared query, nested joins at
   levels 0 and 1, and a self-join's numbering.
-- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter, and reverse joins
-  over a model library's caches from another project (`r.Right` works, `r.Bookings` is not generated). `JoinCount<T>`
-  has since landed.
+- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter. `JoinCount<T>` has since
+  landed, and so have reverse joins over caches from another project: the call binds, and its return type names the
+  documents on both sides.
 - **Bug found, since fixed:** narrowing inside a nested join's callback was dropped.
   `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returned every book: `JoinManyNestedResolver` seeded the
   inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrote the callback's

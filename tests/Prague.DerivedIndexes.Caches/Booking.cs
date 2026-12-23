@@ -18,3 +18,15 @@ public partial class Booking {
 
 	public int Seats { get; set; }
 }
+
+/// <summary>Two joins away from <see cref="Show" />: <c>shows.JoinWithBookingByShowId(b =&gt; b.JoinWithPayment())</c>.</summary>
+[DataCache(DeriveIndexes = true)]
+public partial class Payment {
+	[DataCacheKey]
+	public long Id { get; set; }
+
+	[DataCacheForeignKey<Booking>(DataCacheJoinType.ManyToOne)]
+	public long BookingId { get; set; }
+
+	public int Amount { get; set; }
+}

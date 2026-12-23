@@ -83,7 +83,7 @@ public class DerivedIndexesTests {
 			.ToArray();
 
 		Assert.That(uses, Is.EqualTo(new[] {
-			"BookingCache.ShowId:ForeignKey", "GigCache.PerformerId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Doors:Equality", "ShowCache.Floor:Equality", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
+			"BookingCache.ShowId:ForeignKey", "GigCache.PerformerId:ForeignKey", "PaymentCache.BookingId:ForeignKey", "ShowCache.CancelledAt:NoValue", "ShowCache.CancelledAt:Range", "ShowCache.Doors:Equality", "ShowCache.Floor:Equality", "ShowCache.Genre:Equality", "ShowCache.Promoter:Equality", "ShowCache.Remaining:Window",
 			"ShowCache.Starts:Range", "ShowCache.Status:Equality", "ShowCache.Tags:Equality", "ShowCache.Venue:Equality", "ShowCache.Venue:NotEqual"
 		}));
 	}
@@ -219,6 +219,34 @@ public class DerivedIndexesTests {
 		var seats = rows.ToDictionary(r => r.Left.Id, r => r.Right!.Sum(b => b.Seats));
 		Assert.That(seats, Is.EqualTo(new Dictionary<long, int> { [1] = 6, [2] = 1, [4] = 0 }));
 		Assert.That(bookings.Cache.HasDerivedIndex("ShowId", DerivedIndexUse.ForeignKey), Is.True);
+	}
+
+	/// <summary>Reverse joins of a query library over another project's caches are read by table name.</summary>
+	[Test]
+	public void ReverseJoinsOverACompiledModel_HaveNamedSlots() {
+		var shows = Shows();
+		var bookings = new BookingCache();
+		bookings.AddOrUpdate(new Booking { Id = 10, ShowId = 1, ReplacesShowId = 3, Seats = 2 });
+		bookings.AddOrUpdate(new Booking { Id = 11, ShowId = 1, ReplacesShowId = 3, Seats = 4 });
+		shows.AddJoinedCaches(bookings);
+		var payments = new PaymentCache();
+		payments.AddOrUpdate(new Payment { Id = 1, BookingId = 10, Amount = 5 });
+		payments.AddOrUpdate(new Payment { Id = 2, BookingId = 10, Amount = 7 });
+		bookings.AddJoinedCaches(shows, payments);
+
+		Assert.That(BoxOfficeQueries.SeatsByShow(shows), Is.EquivalentTo(new[] { (1L, 6, 2), (2L, 0, 0), (3L, 0, 0), (4L, 0, 0) }));
+		Assert.That(BoxOfficeQueries.PaidByBooking(shows), Is.EqualTo(new[] { "10:12", "11:0" }));
+	}
+
+	[Test]
+	public void DualFormJoinsOverACompiledModel_HaveNamedSlots() {
+		var gigs = Gigs();
+		var performers = new PerformerCache();
+		performers.AddOrUpdate(new Performer { Id = 1, Name = "a" });
+		performers.AddJoinedCaches(gigs);
+		gigs.AddJoinedCaches(performers, new HallCache(), new AgentCache(), new SponsorCache());
+
+		Assert.That(BoxOfficeQueries.GigsBothWays(performers, gigs, 1), Is.EqualTo((2, "a")));
 	}
 
 	[Test]

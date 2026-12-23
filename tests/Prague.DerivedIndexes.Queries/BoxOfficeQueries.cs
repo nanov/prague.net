@@ -41,6 +41,27 @@ public static class BoxOfficeQueries {
 	public static FrozenQuery<NoArgs, JoinResult<Performer, QueryResults<Gig>>> PerformersWithGigs(PerformerCache performers)
 		=> performers.Prepare().JoinWithGig().BuildFrozen();
 
+	// Slot names over a model compiled elsewhere: that these compile is the test.
+
+	/// <summary>Reverse joins, many and count, and a slot after them.</summary>
+	public static (long Show, int Seats, int Count)[] SeatsByShow(ShowCache shows) {
+		using var rows = shows.Query().JoinWithBookingByShowId().CountJoinWithBookingByShowId().ExecutePooled();
+		return rows.Map(r => (r.Show.Id, r.Bookings.Sum(b => b.Seats), (int)r.BookingCount)).ToArray();
+	}
+
+	/// <summary>A reverse join whose rows join on inside its callback: the nested rows are named too.</summary>
+	public static string[] PaidByBooking(ShowCache shows) {
+		using var rows = shows.Query().WithKey(1).JoinWithBookingByShowId(b => b.JoinWithPayment()).ExecutePooled();
+		return rows[0].Bookings.Select(b => $"{b.Booking.Id}:{b.Payments.Sum(p => p.Amount)}").Order().ToArray();
+	}
+
+	/// <summary>The dual form from both ends: the anchor's many, the holder's one.</summary>
+	public static (int Gigs, string? Performer) GigsBothWays(PerformerCache performers, GigCache gigs, long performer) {
+		using var forward = performers.Query().WithKey(performer).JoinWithGig().ExecutePooled();
+		using var back = gigs.Query().JoinWithPerformer().ExecutePooled();
+		return (forward[0].Gigs.Count, back.First(r => r.Gig.PerformerId == performer).Performer?.Name);
+	}
+
 	private const int Few = 10;
 
 	/// <summary>Constant bounds: the executable builds an index holding only the shows inside them.</summary>
