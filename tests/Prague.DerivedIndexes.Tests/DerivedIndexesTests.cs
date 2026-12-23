@@ -517,9 +517,9 @@ public class DerivedIndexesTests {
 
 	private static RosterCache Rosters() {
 		var rosters = new RosterCache();
-		rosters.AddOrUpdate(new Roster { Id = 1, Station = 1, Hours = 4, Pay = 10, ShowId = 1 });
-		rosters.AddOrUpdate(new Roster { Id = 2, Station = 2, Hours = 8, Pay = 20, ShowId = 2 });
-		rosters.AddOrUpdate(new Roster { Id = 3, Station = 2, Hours = 9, Pay = 30, ShowId = 1 });
+		rosters.AddOrUpdate(new Roster { Id = 1, Station = 1, Hours = 4, Pay = 10, Shifts = 1, ShowId = 1 });
+		rosters.AddOrUpdate(new Roster { Id = 2, Station = 2, Hours = 8, Pay = 20, Shifts = 2, ShowId = 2 });
+		rosters.AddOrUpdate(new Roster { Id = 3, Station = 2, Hours = 9, Pay = 30, Shifts = 5, ShowId = 1 });
 		return rosters;
 	}
 
@@ -539,6 +539,26 @@ public class DerivedIndexesTests {
 
 		Assert.That(Ids(hours, r => r.Id), Is.EqualTo(new[] { 2L, 3L }));
 		Assert.That(Ids(pay, r => r.Id), Is.EqualTo(paid));
+	}
+
+	[Test]
+	public void ATwoParameterLambda_IsARangeUse_WhateverItsBody() {
+		using var rows = Rosters().Prepare<(int From, int To)>()
+			.WithShifts(static (rb, a) => { var from = rb.Gte(a.From); return from.Lt(a.To); })
+			.BuildFrozen().ExecutePooled((1, 5));
+
+		Assert.That(Ids(rows, r => r.Id), Is.EqualTo(new[] { 1L, 2L }));
+	}
+
+	/// <summary>As below, for a dual-form one-to-one selector foreign key on the holder's key.</summary>
+	[Test]
+	public void AKeyThatIsADualSelectorForeignKey_StillFilters() {
+		var lockers = new LockerCache();
+		lockers.AddOrUpdate(new Locker { Id = 5 });
+
+		using var rows = lockers.Prepare().WithId(5L).BuildFrozen().ExecutePooled(default);
+
+		Assert.That(Ids(rows, l => l.Id), Is.EqualTo(new[] { 5L }));
 	}
 
 	/// <summary>Compiling is most of the test: the executable must not register a derived index the cache has no factory for.</summary>

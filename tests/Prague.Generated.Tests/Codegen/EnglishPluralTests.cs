@@ -25,6 +25,9 @@ public class EnglishPluralTests {
 	[TestCase("Child", "Children")]
 	[TestCase("Woman", "Women")]
 	[TestCase("Human", "Humans")]
+	[TestCase("Superhuman", "Superhumans")]
+	[TestCase("Specimen", "Specimens")]
+	[TestCase("Salesman", "Salesmen")]
 	[TestCase("Mouse", "Mice")]
 	[TestCase("Bookshelf", "Bookshelves")]
 	[TestCase("Hero", "Heroes")]
@@ -56,6 +59,10 @@ public class EnglishPluralTests {
 	[TestCase("UserData")]
 	[TestCase("Equipment")]
 	[TestCase("SKUs")]
+	[TestCase("Salesmen")]
+	[TestCase("CustomerKpis")]
+	[TestCase("OrderSkus")]
+	[TestCase("Pdfs")]
 	public void AlreadyPluralOrWithoutOne_StaysAsItIs(string name) => Assert.That(EnglishPlural.Of(name), Is.EqualTo(name));
 
 	[TestCase("SKU", "SKUs")]

@@ -99,7 +99,7 @@ Each `JoinWith{X}` appends a typed slot; the result element type is `JoinResult<
 | count | the type and `Count` | `row.OrderCount` |
 | a name already used | numbered in slot order | `row.Category`, `row.Category2` |
 
-A type name that is already plural or has no plural is kept: `row.OrderDetails`, `row.News`. The generator emits the names for the `JoinWith{X}` chains it finds in your project, and they need C# 14. The positions work everywhere: `Left`, `Right` (the first joined slot — there is no `Right1`), `Right2`, `Right3`, … Use them where no name is generated: a `JoinOne` / `JoinMany` call with an index, a generic helper, or a table named after a member of `JoinResult` (`Size`, `Clone`).
+A type name that is already plural or has no plural is kept: `row.OrderDetails`, `row.News`. The generator emits the names for the `JoinWith{X}` chains it finds in your project, and they need C# 14. The positions work everywhere: `Left`, `Right` (the first joined slot — there is no `Right1`), `Right2`, `Right3`, … Use them where no name is generated: a `JoinOne` / `JoinMany` call with an index, a generic helper, a chain with a reverse join (`customers.JoinWithOrder()`) over models that live in another project, or a table named after a member of `JoinResult` (`Size`, `Clone`).
 
 Pooled join results rent one shared buffer; a single `Dispose()` on the outer `QueryResults` returns everything.
 

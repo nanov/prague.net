@@ -241,7 +241,8 @@ public partial class CacheGenerator {
 				yield return fk.Property.Name;
 		foreach (var anchor in candidates)
 		foreach (var dual in DualForeignKeys(anchor))
-			if (SymbolEqualityComparer.Default.Equals(dual.Holder, document) && !indexed.Contains(dual.Property.Name))
+			if (SymbolEqualityComparer.Default.Equals(dual.Holder, document) && !indexed.Contains(dual.Property.Name)
+			    && !(dual.OneToOneSelector && dual.Property.Name == key))
 				yield return dual.Property.Name;
 	}
 
@@ -251,7 +252,7 @@ public partial class CacheGenerator {
 	///   the key and its property, kept only when <c>ExtractVirtualForeignKeysOnEntity</c> would hoist it (the property
 	///   exists, is public and has the anchor property's type; it reports the rest).
 	/// </summary>
-	private static IEnumerable<(INamedTypeSymbol Holder, IPropertySymbol Property)> DualForeignKeys(INamedTypeSymbol anchor) {
+	private static IEnumerable<(INamedTypeSymbol Holder, IPropertySymbol Property, bool OneToOneSelector)> DualForeignKeys(INamedTypeSymbol anchor) {
 		foreach (var anchorProperty in anchor.GetMembers().OfType<IPropertySymbol>())
 		foreach (var attribute in anchorProperty.GetAttributes()) {
 			if (attribute.AttributeClass is not { } attributeClass || attribute.ConstructorArguments.Length != 2)
@@ -265,7 +266,7 @@ public partial class CacheGenerator {
 				continue;
 			var property = holder.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault(p => p.DeclaredAccessibility == Accessibility.Public);
 			if (property is not null && SymbolEqualityComparer.Default.Equals(property.Type, anchorProperty.Type))
-				yield return (holder, property);
+				yield return (holder, property, name == AttributeNames.DataCacheForeignKeySelector && GetForeignKeyJoinType(attribute) == "OneToOne");
 		}
 	}
 
@@ -733,13 +734,17 @@ public partial class CacheGenerator {
 	/// <summary>
 	///   Range or equality from the call's shape (it does not bind): two or more arguments are the optional-bounds
 	///   form, and a lambda returning range bounds chained on its first parameter is a range builder
-	///   (<c>rb =&gt; rb.Gte(1)</c>, from any <c>return</c> or conditional branch). Anything else is an equality use.
+	///   (<c>rb =&gt; rb.Gte(1)</c>, from any <c>return</c> or conditional branch). Anything else is an equality use: a
+	///   one-parameter lambda that goes through a method of the user's own cannot be told from <c>a =&gt; a.GetCode()</c>.
 	/// </summary>
 	private static int ClassifyUse(InvocationExpressionSyntax call) {
 		var arguments = call.ArgumentList.Arguments;
 		if (arguments.Count >= 2)
 			return UseRange;
 		if (arguments.Count == 1 && arguments[0].Expression is LambdaExpressionSyntax lambda) {
+			// (rb, args) => …: only a range overload takes two parameters.
+			if (lambda is ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 2 })
+				return UseRange;
 			var parameter = lambda switch {
 				SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText,
 				ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: > 0 } p => p.ParameterList.Parameters[0].Identifier.ValueText,

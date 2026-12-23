@@ -163,6 +163,8 @@ lookup is per type: a second explicit cache measured as slow as the derived one.
   - windows on the optional-bounds form (`WithX(from, to)`);
   - a range builder passed as a method group or a delegate variable rather than a lambda: its bounds can't be
     read from syntax, so the use is classified unbound;
+  - in the cache's own project, a one-parameter range lambda that goes through a method of the user's own
+    (`rb => rb.Within(…)`): it reads as an equality;
   - the lower-level `JoinOne` / `JoinMany` called with an index directly;
   - `[DataCache<T>]` external caches;
   - CACHE056 for an untraceable `JoinWith{T}` (only `WithX` reports it);

@@ -45,12 +45,15 @@ internal static class EnglishPlural {
 		"human", "german", "roman", "norman", "shaman", "talisman", "ottoman", "caiman"
 	};
 
+	private static readonly HashSet<string> RegularMen = new(StringComparer.Ordinal) { "specimen", "regimen", "abdomen", "omen" };
+
 	/// <summary>Words with no plural of their own, and plurals no ending gives away.</summary>
 	private static readonly HashSet<string> Unchanged = new(StringComparer.Ordinal) {
 		"data", "metadata", "information", "info", "equipment", "software", "hardware", "firmware", "middleware", "malware", "money", "cash",
 		"feedback", "traffic", "music", "evidence", "research", "knowledge", "advice", "furniture", "luggage", "baggage", "merchandise",
 		"weather", "staff", "personnel", "wildlife", "police", "cattle", "sheep", "fish", "deer", "moose", "bison", "salmon", "trout", "shrimp",
 		"offspring", "aircraft", "spacecraft", "hovercraft", "watercraft", "chassis", "debris", "tennis", "hertz",
+		"apis", "kpis", "skus", "cpus", "gpus",
 		"people", "children", "men", "women", "taxis", "skis", "menus", "gurus"
 	};
 
@@ -83,15 +86,15 @@ internal static class EnglishPlural {
 		if (Unchanged.Contains(word) || IrregularPlurals.Contains(word))
 			return word;
 		foreach (var (singular, plural) in IrregularEndings) {
-			if (Ends(word, singular) && !(singular == "man" && RegularMan.Contains(word)))
+			if (Ends(word, singular) && !(singular == "man" && (RegularMan.Contains(word) || Ends(word, "human"))))
 				return word.Substring(0, word.Length - singular.Length) + plural;
-			if (Ends(word, plural))
+			if (Ends(word, plural) && !RegularMen.Contains(word))
 				return word;
 		}
 
 		if (Ends(word, "s")) {
-			if (Ends(word, "ss") || Ends(word, "us") || word.IndexOfAny(Vowels) < 0)
-				return word + "es"; // address, status, sms
+			if (Ends(word, "ss") || Ends(word, "us") || (word.Length <= 3 && word.IndexOfAny(Vowels) < 0))
+				return word + "es"; // address, status, sms; a longer one without a vowel is a plural: pdfs
 			return Ends(word, "is") ? word.Substring(0, word.Length - 2) + "es" : word; // analysis; settings, details, news
 		}
 		if (Ends(word, "x") || Ends(word, "z") || Ends(word, "ch") || Ends(word, "sh"))
