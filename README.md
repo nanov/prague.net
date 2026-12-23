@@ -55,9 +55,9 @@ using var results = productCache.Query()
     .ExecutePooled();                            // rents from ArrayPool; Dispose() returns it
 
 foreach (var row in results) {
-    var product = row.Left;                      // Product
-    var info    = row.Right;                     // ProductInfo? (1:1, null when missing)
-    var offers  = row.Right2;                    // QueryResults<Offer> (1:N)
+    var product = row.Product;                   // Product
+    var info    = row.ProductInfo;               // ProductInfo? (1:1, null when missing)
+    var offers  = row.Offers;                    // QueryResults<Offer> (1:N)
 }
 ```
 

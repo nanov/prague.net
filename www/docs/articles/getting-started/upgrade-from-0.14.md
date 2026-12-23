@@ -21,6 +21,7 @@ Every C# block on this page compiles and runs in [`UpgradeFrom014.cs`](https://g
 | `EndpointsMapped` | removed |
 | `ICacheAfterHandler<,>`, `UpdateType` in `Prague.Kafka` | in `Prague.Core` |
 | Generator-facing types in `Prague.Kafka.Internal`, `Prague.Kafka`, `Prague.Kafka.SerDe` | in `Prague.Kafka.Generated`, hidden |
+| `JoinResult<Customer, int>` from a count join | `JoinResult<Customer, JoinCount<Order>>` |
 | typeless polymorphic members | `[UnionTag<T>(n)]` |
 | `/prague`: `{ "Consumers": … }` | `{ "feeds": [ … ] }`, camelCase |
 
@@ -61,7 +62,7 @@ Both default to `true`.
 
 ## MessagePack 4
 
-Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls MessagePack directly follows MessagePack's v4 migration; on Prague's side three things change.
+Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls MessagePack directly follows MessagePack's v4 migration; on Prague's side these things change.
 
 **Custom formatters.** `WithMessagePackResolver` and the resolver composite are replaced by formatter factories. The serialization delegate is the last argument of `AddKafka`, and its builder is `PragueSerializationBuilder` (was `KafkaCachesGlobalOptionsBuilder`). The lambda receives Prague's default chain; combine yours in front of it:
 
@@ -71,7 +72,19 @@ Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls Mes
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs#upgrade-union-tag)]
 
-**Integer keys keep their bytes.** Integer keys and integer `[DataCacheHeader]` values are still written at full width (`int` 7 is `d2 00 00 00 07`), as 0.14 wrote them; MessagePack 4 alone would write the one-byte form. Kafka compacts and partitions by key bytes, so a topic written by 0.14 and by this release keeps one record per key, and tombstones still hit the old records. No action is needed.
+**Integer keys keep their bytes.** Integer keys and integer `[DataCacheHeader]` values are still written at full width (`int` 7 is `d2 00 00 00 07`), as 0.14 wrote them; MessagePack 4 alone would write the one-byte form. Kafka compacts and partitions by key bytes, so a topic written by 0.14 and by this release keeps one record per key, and tombstones still hit the old records. No action is needed for a plain integer key.
+
+**Composite keys can change bytes.** The full width covers a key that is an integer. An integer inside a tuple key, and a nullable integer (`int?`, `long?`) inside a record struct key, is now written in the short form: `(1, 2)` was `92 d2 00 00 00 01 d2 00 00 00 02` and is `92 01 02`. If a producing service has such a key, Kafka treats the old and new forms as different keys, so a tombstone no longer removes the old record. Have the upgraded producer write such a cache to a new topic. Non-nullable integers in a record struct key keep their bytes.
+
+## Count joins: `JoinCount<T>`
+
+The slot of a `CountJoinWith{T}` was an `int` and is now a `JoinCount<T>`. It converts to `int`, so arithmetic, comparisons and `int n = row.Right` still compile. Code that spells the row type out has to name the counted type: a result or `FrozenQuery` field, an `IComparer<JoinResult<…>>`, a method parameter.
+
+[!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs#upgrade-count-slot)]
+
+`var n = row.Right` now holds a `JoinCount<T>`. System.Text.Json writes it as the number; MessagePack has no formatter for it, so copy the count into an `int` before serializing a row with MessagePack.
+
+New, and optional: joined rows can be read by table name, `row.Customer` and `row.Orders` instead of `row.Left` and `row.Right`. The positions keep working. See [Joins](../core-concepts/joins.md#calling-joins).
 
 ## Generated `Add{Cache}` shorthands
 

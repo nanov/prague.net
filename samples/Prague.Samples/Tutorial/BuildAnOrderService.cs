@@ -256,19 +256,19 @@ public class BuildAnOrderService {
 		#region tutorial-join
 		using var rows = orders.Query()
 			.WithCustomerId(42)
-			.JoinWithCustomer()                                 // ManyToOne forward: row.Right is Customer?
-			.JoinWithOrderLine()                                // 1:N reverse: row.Right2 is QueryResults<OrderLine>
+			.JoinWithCustomer()                                 // ManyToOne forward: row.Customer is Customer?
+			.JoinWithOrderLine()                                // 1:N reverse: row.OrderLines is QueryResults<OrderLine>
 			.ExecutePooled();                                   // one Dispose returns every buffer, lines included
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.OrderId} for {row.Right?.Name ?? "unknown"}: {row.Right2.Count} line(s)");
+			Console.WriteLine($"{row.Order.OrderId} for {row.Customer?.Name ?? "unknown"}: {row.OrderLines.Count} line(s)");
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(3));
-		var first = rows.Single(r => r.Left.OrderId == "ORD-001");
-		Assert.That(first.Right!.Name, Is.EqualTo("Ada"));
-		Assert.That(first.Right2.Count, Is.EqualTo(2));
-		Assert.That(rows.Single(r => r.Left.OrderId == "ORD-002").Right2.Count, Is.Zero);
+		var first = rows.Single(r => r.Order.OrderId == "ORD-001");
+		Assert.That(first.Customer!.Name, Is.EqualTo("Ada"));
+		Assert.That(first.OrderLines.Count, Is.EqualTo(2));
+		Assert.That(rows.Single(r => r.Order.OrderId == "ORD-002").OrderLines.Count, Is.Zero);
 	}
 
 	[Test]

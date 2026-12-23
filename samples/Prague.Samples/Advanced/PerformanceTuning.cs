@@ -105,7 +105,7 @@ public class PerformanceTuning {
 		#endregion
 
 		Assert.That(noCapture.Count, Is.EqualTo(30));
-		Assert.That(noCapture.Map(r => r.Right is not null).ToArray().Count(x => x), Is.EqualTo(20));
+		Assert.That(noCapture.Map(r => r.Customer is not null).ToArray().Count(x => x), Is.EqualTo(20));
 		Assert.That(capturing.Count, Is.EqualTo(30));
 	}
 

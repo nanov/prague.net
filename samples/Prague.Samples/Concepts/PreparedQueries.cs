@@ -179,10 +179,10 @@ public class PreparedQueries {
 		using var rows = withBigLines.ExecutePooled((42, 3));    // each order with its lines of 3 or more
 		#endregion
 
-		var first = rows.Single(r => r.Left.OrderId == "ORD-001");
-		Assert.That(first.Right.Select(l => l.LineId), Is.EqualTo(new[] { "ORD-001/2" }));
+		var first = rows.Single(r => r.Order.OrderId == "ORD-001");
+		Assert.That(first.OrderLines.Select(l => l.LineId), Is.EqualTo(new[] { "ORD-001/2" }));
 		using var all = withBigLines.ExecutePooled((42, 1));
-		Assert.That(all.Single(r => r.Left.OrderId == "ORD-001").Right.Count, Is.EqualTo(2));
+		Assert.That(all.Single(r => r.Order.OrderId == "ORD-001").OrderLines.Count, Is.EqualTo(2));
 	}
 
 	[Test]

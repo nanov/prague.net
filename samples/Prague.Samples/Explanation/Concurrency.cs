@@ -223,7 +223,7 @@ public class Concurrency {
 					if (rows.Truncated)
 						throw new InvalidOperationException("a slot dropped a row");
 					foreach (var row in rows)
-						if (row.Right.Count < 5)
+						if (row.OrderLines.Count < 5)
 							throw new InvalidOperationException("the five stable lines are always there");
 				}
 			} catch (Exception e) {

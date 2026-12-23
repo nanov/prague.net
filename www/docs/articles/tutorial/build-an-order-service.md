@@ -63,7 +63,7 @@ The foreign keys on `Order` and `OrderLine` generate the join methods. `JoinWith
 
 [!code-csharp[](../../../../samples/Prague.Samples/Tutorial/BuildAnOrderService.cs#tutorial-join)]
 
-**What to expect:** three rows for customer 42; `ORD-001` has two lines, the others none (an empty, not null, `Right2`). One `Dispose` on the outer result returns every nested buffer. Inner joins, chained joins and the leak rules are in [Joins](../core-concepts/joins.md).
+**What to expect:** three rows for customer 42; `ORD-001` has two lines, the others none (an empty, not null, `OrderLines`). One `Dispose` on the outer result returns every nested buffer. Inner joins, chained joins and the leak rules are in [Joins](../core-concepts/joins.md).
 
 ## 6. Freeze the hot path
 

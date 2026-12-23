@@ -116,6 +116,25 @@ public class UpgradeFrom014 {
 	}
 
 	[Test]
+	public void CountSlots() {
+		var registry = new DataCacheRegistryBuilder().Register<OrderCache>().Build();
+		var customers = registry.GetCache<CustomerCache>();
+		customers.AddOrUpdate(new Customer { Id = 42, Email = "ada@example.com", Country = "GB", Tier = CustomerTier.Gold, Name = "Ada" });
+
+		#region upgrade-count-slot
+		QueryResults<JoinResult<Customer, JoinCount<Order>>> rows =   // was QueryResults<JoinResult<Customer, int>>
+			customers.Query().CountJoinWithOrder().Execute();
+
+		foreach (var row in rows) {
+			int orders = row.OrderCount;                              // or row.Right; converts to int as before
+			Console.WriteLine($"{row.Customer.Name}: {orders}");
+		}
+		#endregion
+
+		Assert.That(rows[0].OrderCount, Is.EqualTo(0));
+	}
+
+	[Test]
 	public void FeedStatistics() {
 		var services = NewServices();
 		services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<OrderCache, string, Order>()));

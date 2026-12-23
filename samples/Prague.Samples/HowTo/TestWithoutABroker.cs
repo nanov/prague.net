@@ -59,7 +59,7 @@ public class TestWithoutABroker {
 
 		// Two stand-alone caches can be joined too, once: orders.AddJoinedCaches(customers, lines, shipments).
 		using var joined = orders.Query().WithCustomerId(42).JoinWithCustomer().ExecutePooled();
-		Assert.That(joined[0].Right!.Name, Is.EqualTo("Ada"));
+		Assert.That(joined[0].Customer!.Name, Is.EqualTo("Ada"));
 	}
 
 	[Test]

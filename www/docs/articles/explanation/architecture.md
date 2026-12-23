@@ -229,7 +229,7 @@ the backing array in place. Whether the array is pooled is recorded inside the s
 
 **Ownership is the whole story.** A pooled result owns one rented array plus, for joins, a
 `QueryResultsDisposer` holding the child buffers — a `JoinMany` fills every left's slot from one shared
-buffer partitioned by the recorded pair counts, and the slot you read as `row.Right` (a
+buffer partitioned by the recorded pair counts, and the slot you read as `row.OrderLines` (a
 `QueryResults<TRight>`) is a window into it. One `Dispose()` on the outer result returns everything.
 `Dispose()` writes through the `readonly` fields to null the array reference and zero the disposer's
 count, so disposing the same variable twice is harmless — but a *copy* of the struct taken before the
