@@ -96,8 +96,11 @@ extension(JoinResult<Author, QueryResults<Book>, Author?> r) {
 Naming rules:
 
 1. **One-to-one or many.** A `JoinOne` slot (`T?`) takes the singular type name: `Book`. A `JoinMany` slot
-   (`QueryResults<T>`) takes the plural: `Books`. The plural is a simple rule (`y` → `ies`, `s`/`x`/`ch`/`sh` →
-   `es`, else `s`). Irregular words come out regular (`Person` → `Persons`); there is no override, by decision.
+   (`QueryResults<T>`) takes the plural: `Books`. The plural is English (`EnglishPlural`): spelling rules plus the short list of
+   words they get wrong, applied to the last word of the name (`SalesPerson` → `SalesPeople`, `BillOfLading` →
+   `BillsOfLading`). A name already plural or without a plural stays (`OrderDetails`, `News`, `Metadata`). No override, by
+   decision. Rejected: a fixed suffix (`BookRows`), and a library, whose DLL would ship in the analyzer package and
+   whose updates could rename properties.
 2. **Clashes.** If a name is still taken, later slots get `2`, `3`, … in slot order: `Author`, `Author2`. The root row
    counts as the first.
 3. **Count slots** are `JoinCount<T>`, where `T` is the counted table: `r.BookCount`. A plain `int` slot has no type
@@ -163,8 +166,9 @@ emits one `extension(in JoinResult<…> row)` block per row type into an interna
   encodes its chain in brackets after the join, and builds and names the inner row too, so `r.Books[0].BookReviews`
   reads. `NamedJoinSlotsTests` pins chains, join order, counts, a `var` local, a frozen prepared query, nested joins at
   levels 0 and 1, and a self-join's numbering.
-- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter. `JoinCount<T>` has since
-  landed.
+- **Not covered yet:** low-level `JoinOne` / `JoinMany`, a builder received as a parameter, and reverse joins
+  over a model library's caches from another project (`r.Right` works, `r.Bookings` is not generated). `JoinCount<T>`
+  has since landed.
 - **Bug found, since fixed:** narrowing inside a nested join's callback was dropped.
   `JoinWithBook(b => b.WithId(101).JoinWithBookReview())` returned every book: `JoinManyNestedResolver` seeded the
   inner plan with the union of the parents' children through `UnsafeSeedCandidates`, which overwrote the callback's
@@ -217,8 +221,8 @@ An 8- and a 15-join category, eager, frozen and sorted, comes before any of thes
 1. **Named slots, from the chain scan.** Done (`8f7b063`), nested joins included.
 2. **15 levels and `PragueMaxJoinLevels`.** Done. `DeepJoinChainTests` run a 15-join chain (one-to-one, many and
    count, five times each) eager, pooled, `Build()` and `BuildFrozen()`; `MaxJoinLevelsSettingTests` pin the setting.
-3. **Named slots, rest:** `JoinCount<T>` (done); low-level `JoinOne` / `JoinMany` chains.
-4. **Migration:** samples and docs move to named slots; the upgrade guide.
+3. **Named slots, rest:** `JoinCount<T>` (done). Low-level `JoinOne` / `JoinMany` chains stay positional, by decision.
+4. **Migration:** done. Samples and docs read named slots; the upgrade guide covers `JoinCount<T>`.
 5. **Copies in the join path**, after an 8- and a 15-join benchmark category.
 
 Each step lands with the differential tests (eager against prepared and frozen) and the benchmarks above.

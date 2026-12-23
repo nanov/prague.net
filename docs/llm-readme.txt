@@ -298,7 +298,8 @@ Wiring: caches built by DataCacheRegistryBuilder or AddKafka are joined automati
 Pooled join results share one rented buffer; one Dispose() on the QueryResults returns everything.
 At most 15 joins per query (MSBuild property PragueMaxJoinLevels, 1..15, lowers the generated depth).
 Join rows read by table name as well as by position (C# 14 extension properties the generator emits per row
-type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot plural (r.OrderLines), a count slot
+type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot in the English plural (r.OrderLines,
+r.Categories, r.People; a name already plural or without a plural stays: r.OrderDetails, r.News), a count slot
 {T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
 nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. A slot whose
 table is named after a JoinResult member (Size, Clone) has no name; read it by position.

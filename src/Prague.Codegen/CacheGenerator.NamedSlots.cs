@@ -236,13 +236,13 @@ public partial class CacheGenerator {
 				if (!slot.Many || BuildRow(own, slot.Other, join.Nested, rows) is not { } inner)
 					return null;
 				slotTypes.Add($"global::Prague.Core.QueryResults<{inner}>");
-				slotNames.Add(Plural(slot.Other.Name));
+				slotNames.Add(EnglishPlural.Of(slot.Other.Name));
 			} else if (join.Method.IndexOf("CountJoinWith", StringComparison.Ordinal) >= 0) {
 				slotTypes.Add($"global::Prague.Core.JoinCount<{other}>");
 				slotNames.Add(slot.Other.Name + "Count");
 			} else if (slot.Many) {
 				slotTypes.Add($"global::Prague.Core.QueryResults<{other}>");
-				slotNames.Add(Plural(slot.Other.Name));
+				slotNames.Add(EnglishPlural.Of(slot.Other.Name));
 			} else {
 				slotTypes.Add($"{other}?");
 				slotNames.Add(slot.Other.Name);
@@ -336,15 +336,6 @@ public partial class CacheGenerator {
 				chars[i] = '_';
 		var identifier = char.IsDigit(chars[0]) ? "_" + new string(chars) : new string(chars);
 		return Escaped(identifier);
-	}
-
-	private static string Plural(string name) {
-		if (name.Length > 1 && name.EndsWith("y", StringComparison.Ordinal) && "aeiou".IndexOf(name[name.Length - 2]) < 0)
-			return name.Substring(0, name.Length - 1) + "ies";
-		if (name.EndsWith("s", StringComparison.Ordinal) || name.EndsWith("x", StringComparison.Ordinal)
-		    || name.EndsWith("ch", StringComparison.Ordinal) || name.EndsWith("sh", StringComparison.Ordinal))
-			return name + "es";
-		return name + "s";
 	}
 
 	/// <summary>The top-level type arguments of <c>global::Prague.Core.JoinResult&lt;…&gt;</c>.</summary>
