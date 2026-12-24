@@ -52,6 +52,9 @@ public class CacheSourceGeneratorTests {
 		yield return Case("NoKey", "CACHE063", Row("public int A { get; init; }"), "has no member with [PragueCacheKey]");
 		yield return Case("TwoKeys", "CACHE063", Row(Key + "[PragueCacheKey] public int A { get; init; }"), "more than one");
 		yield return Case("ANullableKey", "CACHE063", Row("[PragueCacheKey] public int? Id { get; init; }"), "cannot be nullable");
+		yield return Case("AListKey", "CACHE063", Row("[PragueCacheKey] public PragueList<int> Id { get; init; }"), "equal only to itself");
+		yield return Case("ATupleKeyWithAList", "CACHE063", Row(Key.Replace("[PragueCacheKey] ", "") + "public PragueList<int> B { get; init; } [PragueCacheKey] public (int, PragueList<int>) Both => (Id, B);"), "equal only to itself");
+		yield return Case("ARecordKeyWithMemory", "CACHE063", Row("[PragueCacheKey] public Code Id { get; init; }", "public readonly record struct Code(int A, System.ReadOnlyMemory<byte> B);"), "equal only to itself");
 		yield return Case("ARangeOverAList", "CACHE065", Row(Key + "[PragueCacheIndex(Range = true)] public PragueList<int> A { get; init; }"), "a list has no order");
 		yield return Case("ATimestampThatIsNone", "CACHE065", Row(Key + "[PragueCacheFromTimestamp] public string? A { get; init; }"), "Row.A");
 	}
@@ -166,5 +169,17 @@ public class CacheSourceGeneratorTests {
 			.RunGeneratorsAndUpdateCompilation(Compile(source, parse).WithAssemblyName("Sample" + source.Length).AddReferences(more), out var output, out var diagnostics);
 		reported = diagnostics.ToArray();
 		return output;
+	}
+
+	[Test]
+	public void ARecordKey_WithItsOwnEquals_IsTrusted() {
+		Run(Row("[PragueCacheKey] public Code Id { get; init; }", """
+			public readonly record struct Code(byte[] B) {
+				public bool Equals(Code other) => B.AsSpan().SequenceEqual(other.B);
+				public override int GetHashCode() => B.Length;
+			}
+			"""), out var reported);
+
+		Assert.That(reported.Select(static d => d.Id), Has.None.EqualTo("CACHE063"));
 	}
 }

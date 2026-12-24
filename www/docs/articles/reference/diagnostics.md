@@ -592,7 +592,7 @@ Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCach
 
 ## CACHE063 — A PragueCacheSource needs one key
 
-Fires when no member or more than one has `[PragueCacheKey]`, or when the key is nullable or does not implement `IEquatable<T>`. For a key of several members, mark one computed property:
+Fires when no member or more than one has `[PragueCacheKey]`, or when the key is nullable or does not implement `IEquatable<T>`. A key that is a list, array or memory, or a tuple or record with such a part, is refused as well: two of them with the same content are not equal, so no lookup would find the row. For a key of several members, mark one computed property:
 
 ```csharp
 [PragueCacheKey] public (int Hall, int Number) Key => (Hall, Number);

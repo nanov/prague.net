@@ -99,7 +99,37 @@ internal sealed class CacheSourceReader {
 			_rejected.Add(type);
 			return;
 		}
+		if (ComparedByReference(keys[0].Type, new HashSet<ISymbol>(SymbolEqualityComparer.Default)) is { } part) {
+			Report(BadKey, keys[0].Property, $"{type.Name}.{keys[0].Name}",
+				$"is the key, but {CacheSourceNames.Nullable(part)} is equal only to itself, not to another with the same content, so no lookup would find the row. A string can hold it instead.");
+			_rejected.Add(type);
+			return;
+		}
 		Caches.Add(new SourceCache(row, keys[0], attribute));
+	}
+
+	/// <summary>
+	///   The list, array or memory a key is or has as a part, or null. Tuples and records compare their parts; any other
+	///   type, and a record with an <c>Equals</c> of its own, is trusted to compare what it holds.
+	/// </summary>
+	private static ITypeSymbol? ComparedByReference(ITypeSymbol type, HashSet<ISymbol> seen) {
+		if (type is IArrayTypeSymbol)
+			return type;
+		if (type is not INamedTypeSymbol named || !seen.Add(type))
+			return null;
+		if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+			return ComparedByReference(named.TypeArguments[0], seen);
+		if (named is { Name: "PragueList" or "PragueArray", Arity: 1 } && named.ContainingNamespace.ToDisplayString() == "Prague.Core"
+		    || named is { Name: "Memory" or "ReadOnlyMemory" or "ArraySegment", Arity: 1 } && named.ContainingNamespace.ToDisplayString() == "System"
+		    || named.ContainingNamespace?.ToDisplayString() is "System.Collections.Generic" or "System.Collections.Immutable")
+			return type;
+		if (named.IsTupleType)
+			return named.TupleElements.Select(e => ComparedByReference(e.Type, seen)).FirstOrDefault(static t => t is not null);
+		if (!named.IsRecord || named.GetMembers("Equals").OfType<IMethodSymbol>().Any(m => !m.IsImplicitlyDeclared
+			    && m.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, named)))
+			return null;
+		return named.GetMembers().OfType<IFieldSymbol>().Where(static f => !f.IsStatic)
+			.Select(f => ComparedByReference(f.Type, seen)).FirstOrDefault(static t => t is not null);
 	}
 
 	/// <summary>Adds a class this run completes, with every class it reaches, and checks each member on the way.</summary>
