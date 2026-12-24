@@ -56,6 +56,23 @@ public interface IJoinResult {
 
 	/// <summary>How many joins the row holds: the position of its last slot.</summary>
 	internal static abstract int Joins { get; }
+
+	/// <summary>
+	///   Copies the left row and the first slots into <paramref name="prefix" />, a row of the same query with fewer joins.
+	///   Slot by slot, because the runtime orders the fields of each row type as it likes: a shorter row is not the start of
+	///   a longer one.
+	/// </summary>
+	internal void CopyPrefixTo<TPrefix>(ref TPrefix prefix) where TPrefix : IJoinResult;
+
+	/// <summary>
+	///   Sorts rows that later joins made longer by a comparer of this row type, <typeparamref name="TRow" />. A sorter knows
+	///   its row type without the constraint that it is a join row, so it asks an instance (<see cref="JoinRowSort{TRow}" />),
+	///   once per execution.
+	/// </summary>
+	internal void SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		where TKey : IEquatable<TKey>
+		where TFullResult : struct, IJoinResult
+		where TComparer : IComparer<TRow>;
 }
 
 <#
@@ -140,6 +157,22 @@ public readonly struct JoinResult<<#= typeParamsStr #>> : <#= interfaceStr #> {
 #>
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<<#= typeParamsStr #>>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+<#
+		for (int i = 0; i < joinCount; i++) {
+			var propName = GetPropName(i);
+#>
+		if (TPrefix.Joins > <#= i #>)
+			prefix.TUnsafeGetValAt<T<#= i + 1 #>?>(<#= i + 1 #>) = <#= propName #>;
+<#
+		}
+#>
 	}
 
 

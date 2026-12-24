@@ -3,6 +3,7 @@ namespace Prague.DI.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Prague.Core;
+using Prague.DependencyInjection;
 
 [TestFixture]
 public class AddPragueCachesTests {
@@ -29,6 +30,19 @@ public class AddPragueCachesTests {
 
 		Assert.That(registry.GetCache<DiCustomerCache>(), Is.Not.Null);
 		Assert.That(sp.GetService<DiCustomerCache>(), Is.Null, "Only caches added explicitly are DI singletons.");
+	}
+
+	private sealed class Feed : IPragueFeedStatisticsSource {
+		public void Collect(ICollection<PragueFeedStatistics> feeds) { }
+	}
+
+	[Test]
+	public void TheLoad_IsComplete_UnlessAFeedIsToCompleteIt() {
+		using var without = new ServiceCollection().AddPragueCaches(c => c.AddCache<DiCustomerCache>()).BuildServiceProvider();
+		Assert.That(without.GetRequiredService<IDataCacheRegistry>().LoadingCompletion.IsCompletedSuccessfully, Is.True);
+
+		using var with = new ServiceCollection().AddPragueCaches(c => c.AddCache<DiCustomerCache>()).AddSingleton<IPragueFeedStatisticsSource, Feed>().BuildServiceProvider();
+		Assert.That(with.GetRequiredService<IDataCacheRegistry>().LoadingCompletion.IsCompleted, Is.False);
 	}
 
 	[Test]

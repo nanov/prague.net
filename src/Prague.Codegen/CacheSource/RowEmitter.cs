@@ -7,10 +7,22 @@ using Microsoft.CodeAnalysis;
 internal sealed class CacheSourceContext {
 	private readonly Dictionary<ISymbol, SourceRow> _rows;
 
-	public CacheSourceContext(Compilation compilation, IEnumerable<SourceRow> rows) {
+	private readonly HashSet<SourceRow> _cached;
+
+	public CacheSourceContext(Compilation compilation, IEnumerable<SourceRow> rows, IEnumerable<SourceCache> caches) {
+		_cached = new HashSet<SourceRow>(caches.Select(static c => c.Row));
 		_rows = rows.ToDictionary(static r => (ISymbol)r.Type, SymbolEqualityComparer.Default);
 		HasKafka = compilation.GetTypeByMetadataName("Prague.Kafka.IKafkaCache") is not null;
 		HasMessagePack = compilation.GetTypeByMetadataName("MessagePack.IgnoreMemberAttribute") is not null;
+	}
+
+	/// <summary>The topmost class of a row's hierarchy that is a cache's row, where all of it keeps its metadata; null without one.</summary>
+	public SourceRow? MetadataOwner(SourceRow row) {
+		SourceRow? owner = null;
+		for (var r = row; r is not null; r = r.Base)
+			if (_cached.Contains(r))
+				owner = r;
+		return owner;
 	}
 
 	public bool HasKafka { get; }
@@ -42,6 +54,8 @@ internal sealed class CacheSourceContext {
 			return false;
 		if (_rows.TryGetValue(type, out var row) && row.Subclasses.Any(static s => s.TakesEdits))
 			return true;
+		if (UpdateOf(type) is not null)
+			return false; // the last class of its hierarchy
 		for (var t = type as INamedTypeSymbol; t is not null; t = t.BaseType) // of a referenced project
 			if (!t.GetMembers("__AsRow").IsEmpty)
 				return true;
@@ -113,7 +127,8 @@ internal sealed class RowEmitter {
 		WriteCopy();
 		WriteEquality();
 		if (_cache is not null) {
-			WriteMetadata();
+			if (_context.MetadataOwner(_row) == _row)
+				WriteMetadata();
 			if (_context.HasKafka)
 				WriteEnricher();
 		}
@@ -134,7 +149,7 @@ internal sealed class RowEmitter {
 				foreach (var field in _row.Type.GetMembers().OfType<IFieldSymbol>())
 					if (field is { IsStatic: false, IsConst: false, AssociatedSymbol: null })
 						_b.AppendLine($"        this.{CacheSourceNames.Escape(field.Name)} = row.{CacheSourceNames.Escape(field.Name)};");
-				if (_cache is not null)
+				if (_context.MetadataOwner(_row) is not null)
 					_b.AppendLine("        __pragueMetadata = row.__pragueMetadata;");
 				_b.AppendLine("    }\n");
 			}
@@ -163,7 +178,7 @@ internal sealed class RowEmitter {
 		if (!overrides || held.Count > 0) {
 			_b.AppendLine($"    /// <summary>For the cache, before a write: moves the lists and nested rows an update has opened into the row.</summary>\n{hidden}    public {(overrides ? "override" : "virtual")} void __TakeEdits()\n    {{");
 			foreach (var member in held)
-				TakeWithin(member, member.Type, member.Escaped, "        ", 0);
+				TakeWithin(member, member.Type, "this." + member.Escaped, "        ", 0);
 			_b.AppendLine("    }\n");
 		}
 		if (!overrides && _row.Subclasses.Any(static s => s.TakesEdits))
@@ -223,7 +238,7 @@ internal sealed class RowEmitter {
 		if (_row.Subclasses.Count > 0)
 			_b.AppendLine($"        if (other is {string.Join(" or ", _row.Subclasses.Select(static s => s.FullName))})\n            return false;");
 		_b.Append("        return ");
-		_b.Append(compared.Count == 0 ? "true" : string.Join("\n            && ", compared.Select(m => Equal(m.Type, m.Escaped, "other." + m.Escaped, m.Name, "forceDeep"))));
+		_b.Append(compared.Count == 0 ? "true" : string.Join("\n            && ", compared.Select(m => Equal(m.Type, "this." + m.Escaped, "other." + m.Escaped, m.Name, "forceDeep"))));
 		_b.AppendLine(";\n    }\n");
 
 		_b.AppendLine($$"""
@@ -235,7 +250,7 @@ internal sealed class RowEmitter {
 			_b.AppendLine($"        if (this is {_row.Subclasses[i].FullName} row{i})\n            return row{i}.CacheGetHashCode();");
 		_b.AppendLine("        var hash = new global::System.HashCode();");
 		foreach (var member in compared)
-			Hash(member.Type, member.Escaped, "        ", 0);
+			Hash(member.Type, "this." + member.Escaped, "        ", 0);
 		_b.AppendLine("        return hash.ToHashCode();\n    }\n");
 
 		if (_cache is not null)
@@ -326,7 +341,7 @@ internal sealed class RowEmitter {
 	}
 
 	private void WriteMetadata() {
-		_b.AppendLine("    private global::Prague.Core.PersistenceInfo __pragueMetadata;\n");
+		_b.AppendLine($"    private{(_row.Type.IsSealed ? "" : " protected")} global::Prague.Core.PersistenceInfo __pragueMetadata;\n");
 		_b.AppendLine("    /// <summary>Where the row came from: its message's timestamp, offset and partition.</summary>");
 		if (_context.HasMessagePack)
 			_b.AppendLine("    [global::MessagePack.IgnoreMember]");
@@ -352,8 +367,9 @@ internal sealed class RowEmitter {
 		var stamps = _row.Members.Where(static m => m.Has(CacheSourceNames.FromTimestamp)).ToList();
 		var self = _row.FullName;
 		var any = headers.Count + stamps.Count > 0;
+		var hides = _context.MetadataOwner(_row) == _row ? "" : "new ";
 		_b.AppendLine($"    /// <summary>Fills a consumed row from its message's headers and timestamp.</summary>");
-		_b.AppendLine($"    public static global::Prague.Kafka.Generated.Enricher<{self}> GetEnricher() => {(any ? "RowEnricher" : $"global::Prague.Kafka.Generated.NoOpEnricher<{self}>")}.Instance;\n");
+		_b.AppendLine($"    public static {hides}global::Prague.Kafka.Generated.Enricher<{self}> GetEnricher() => {(any ? "RowEnricher" : $"global::Prague.Kafka.Generated.NoOpEnricher<{self}>")}.Instance;\n");
 		foreach (var sink in new[] { "global::Nanov.Kafka.Headers headers", "ref global::Nanov.Kafka.KafkaHeaders headers" }) {
 			_b.AppendLine("    /// <summary>Adds the members read from headers to <paramref name=\"headers\"/>.</summary>");
 			_b.AppendLine($"    public static void Derich({self} entity, {sink})\n    {{");

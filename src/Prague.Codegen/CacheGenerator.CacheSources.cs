@@ -79,7 +79,7 @@ public partial class CacheGenerator {
 
 	private static SourceOutput EmitCacheSources(Compilation compilation, ImmutableArray<string> types, CancellationToken ct) {
 		var reader = CacheSourceReader.Read(compilation, types.Distinct().OrderBy(static t => t, StringComparer.Ordinal), ct);
-		var context = new CacheSourceContext(compilation, reader.Rows);
+		var context = new CacheSourceContext(compilation, reader.Rows, reader.Caches);
 		var caches = reader.Caches.ToDictionary(static c => c.Row);
 		var files = ImmutableArray.CreateBuilder<(string, string)>();
 		foreach (var row in reader.Rows) {

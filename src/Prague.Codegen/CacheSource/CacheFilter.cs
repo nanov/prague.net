@@ -68,6 +68,10 @@ internal sealed class CacheFilter {
 			_member = "row." + member.Escaped,
 			_isStruct = member.Type.IsValueType
 		};
+		if (!list && member.Has(CacheSourceNames.Unique) && !type.AllInterfaces.Any(i => i is { Name: "IEquatable", TypeArguments.Length: 1 } && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], type))) {
+			reader.ReportMember(cache, member, "PragueCacheUnique", $"a unique index needs a type that implements IEquatable<T>, and {CacheSourceNames.Nullable(type)} does not.");
+			return null;
+		}
 		if (index is not null) {
 			var why = range && list ? "a list has no order to keep."
 				: range && (type.TypeKind == TypeKind.Enum || !type.AllInterfaces.Any(static i => i.OriginalDefinition.ToDisplayString() == "System.IComparable<T>")) ? "its type does not implement IComparable<T>."

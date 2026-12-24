@@ -89,8 +89,10 @@ internal sealed class SourceRow {
 
 	/// <summary>It can be created without arguments.</summary>
 	public bool HasDefaultConstructor => Type.IsRecord
-		? Type.InstanceConstructors.Any(static c => c.Parameters.IsEmpty)
-		: Type.InstanceConstructors.All(static c => c.IsImplicitlyDeclared) || Type.InstanceConstructors.Any(static c => c.Parameters.IsEmpty);
+		? Type.InstanceConstructors.Any(static c => IsUsable(c))
+		: Type.InstanceConstructors.All(static c => c.IsImplicitlyDeclared) || Type.InstanceConstructors.Any(static c => IsUsable(c));
+
+	private static bool IsUsable(IMethodSymbol constructor) => constructor.Parameters.IsEmpty && constructor.DeclaredAccessibility != Accessibility.Private;
 
 	public string Access => Type.DeclaredAccessibility == Accessibility.Public ? "public" : "internal";
 }
@@ -110,7 +112,8 @@ internal sealed class CacheReference {
 	public string FullName => CacheSourceNames.Prefix(Row) + CacheName;
 	public string RowName => CacheSourceNames.Full(Row);
 	public string KeyName => CacheSourceNames.Nullable(KeyType);
-	public string FieldName => "Joined" + Row.Name;
+	/// <summary>The field a joining cache keeps it in, with the namespace: two tables can share a name.</summary>
+	public string FieldName => "Joined" + FullName.Replace("global::", "").Replace("@", "").Replace('.', '_');
 }
 
 /// <summary>A foreign key: the member that holds it and the cache whose key it is.</summary>

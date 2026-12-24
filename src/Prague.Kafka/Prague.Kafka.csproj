@@ -8,7 +8,8 @@
     <Authors>Dimitar Nanov</Authors>
     <IsPackable>true</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Nanov.HighPerformance.Threading.Workers has no stable release yet; drop once it does. -->
+    <!-- Nanov.HighPerformance.Threading.Workers and MessagePack 4 have no stable release yet; drop once both do. Until then
+         a stable Prague.Kafka would ship on previews without a pack warning. -->
     <NoWarn>$(NoWarn);NU5104</NoWarn>
   </PropertyGroup>
 
@@ -25,7 +26,7 @@
   <ItemGroup>
     <PackageReference Include="Nanov.Kafka" Version="2.16.0.3" />
     <PackageReference Include="Nanov.HighPerformance.Threading.Workers" Version="0.0.1-preview.2" />
-    <PackageReference Include="MessagePack" Version="$(MessagePackVersion)"/>
+    <PackageReference Include="MessagePack" Version="[$(MessagePackVersion)]"/>
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftRuntimeVersion)"/>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="$(MicrosoftRuntimeVersion)"/>

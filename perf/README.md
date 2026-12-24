@@ -68,14 +68,16 @@ against `perf/baseline/<machine-class>.json` and prints a per-metric table.
 | `2` | **the comparison itself is not trustworthy** — see below |
 
 `2` is deliberately distinct from `1`. A tripwire that cannot fail is worse than no
-tripwire, because a green run reads as coverage. Two ways that used to happen
-silently, both now hard errors:
+tripwire, because a green run reads as coverage. Three ways that used to happen
+silently, all now hard errors:
 
 - **No baseline for this machine class.** Every metric prints `NEW`, nothing is
   compared, and the old script returned `0`. Seed it with `--bless` — and be
   deliberate about it, since blessing writes whatever the current run measured.
 - **A baselined metric missing from the run.** A renamed or dropped benchmark is
   simply not compared, so a whole scenario can silently stop being watched.
+- **Another .NET major than the baseline's.** The runtime alone moves every number.
+  Re-bless on the new one, from a commit whose performance is already accepted.
 
 A note on the `*.alloc` metrics: the BDN process runs with
 `System.GC.HighMemoryPercent=99` (set in `Prague.Baseline.Bdn.csproj`).

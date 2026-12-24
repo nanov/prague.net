@@ -145,14 +145,12 @@ internal sealed class CacheSourceReader {
 		}
 		if (!CanComplete(known, editable))
 			_rejected.Add(type);
-		foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
-			if (!field.IsStatic && !field.IsReadOnly && !field.IsConst && field.DeclaredAccessibility == Accessibility.Public)
-				ReportMutable(field, root, $"{path}.{field.Name}", "is a field anyone can assign. Make it a property with init.");
+		CheckHidden(type, root, path);
 		foreach (var member in known.Members) {
 			var at = $"{path}.{member.Name}";
 			CheckAttributes(known, member);
-			if (member.Property.SetMethod is { IsInitOnly: false, DeclaredAccessibility: Accessibility.Public })
-				ReportMutable(member.Property, root, at, "has a public setter. Use init.");
+			if (member.Property.SetMethod is { IsInitOnly: false, DeclaredAccessibility: not Accessibility.Private and var access })
+				ReportMutable(member.Property, root, at, $"has {(access == Accessibility.Public ? "a public" : "an accessible")} setter. Use init.");
 			// The type of a computed member is only read, never held.
 			if (member.IsStored)
 				CheckType(member.Type, member.Property, root, at, editable, inStruct: false);
@@ -160,6 +158,23 @@ internal sealed class CacheSourceReader {
 		foreach (var subclass in SubclassesOf(type))
 			AddRow(subclass, root, path + " -> " + subclass.Name, editable, reachedAt);
 		return known;
+	}
+
+	/// <summary>What is not a public property: a field other code can assign, and a property that no copy, comparison or update would know.</summary>
+	private void CheckHidden(INamedTypeSymbol type, string root, string path) {
+		for (var declaring = type; declaring is { SpecialType: not SpecialType.System_Object }; declaring = declaring.BaseType) {
+			if (!SymbolEqualityComparer.Default.Equals(declaring, type) && _rows.ContainsKey(declaring))
+				return; // checked as a row of its own
+			foreach (var member in declaring.GetMembers())
+				if (member.IsStatic || member.Name.StartsWith("__", StringComparison.Ordinal))
+					continue; // the latter: generated, in a referenced project
+				else if (member is IFieldSymbol { IsReadOnly: false, IsConst: false, DeclaredAccessibility: not Accessibility.Private })
+					ReportMutable(member, root, $"{path}.{member.Name}", "is a field other code can assign. Make it a property with init.");
+				else if (member is IFieldSymbol { AssociatedSymbol: IPropertySymbol { DeclaredAccessibility: not Accessibility.Public } hidden }) {
+					Report(BadRow, hidden, $"{type.Name}.{hidden.Name}", "is not public, so an edited copy of the row would lose it. Make it public, or compute it from other members.");
+					_rejected.Add(type);
+				}
+		}
 	}
 
 	private readonly HashSet<ISymbol> _editable = new(SymbolEqualityComparer.Default);
@@ -231,6 +246,10 @@ internal sealed class CacheSourceReader {
 		    && type.SpecialType is not (SpecialType.System_Array or SpecialType.System_Collections_IEnumerable))
 			return;
 		if (CacheSourceNames.ShapeOfCollection(type) is not ValueShape.Plain) {
+			if (inStruct) {
+				ReportMutable(member, root, path, "is a Prague collection inside a struct, where it is compared by reference. Make the struct a class.");
+				return;
+			}
 			CheckType(CacheSourceNames.ElementOf(type), member, root, path + "[]", editable, inStruct);
 			return;
 		}
@@ -253,14 +272,23 @@ internal sealed class CacheSourceReader {
 			if (named.IsTupleType)
 				foreach (var element in named.TupleElements)
 					CheckType(element.Type, member, root, $"{path}.{element.Name}", editable, inStruct: true);
-			else if (!system)
+			else if (system) {
+				if (named is { Name: "KeyValuePair", TypeArguments.Length: 2 })
+					foreach (var argument in named.TypeArguments)
+						CheckType(argument, member, root, path, editable, inStruct: true);
+				else if (named.IsGenericType || !named.AllInterfaces.Any(i => i is { Name: "IEquatable", TypeArguments.Length: 1 } && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], named)))
+					ReportMutable(member, root, path, $"is {Article(name)} {name}, which points to data that can change or is compared by reference. Use PragueArray<T>, or a class of the model.");
+			} else
 				foreach (var field in named.GetMembers().OfType<IFieldSymbol>())
 					if (!field.IsStatic && !SymbolEqualityComparer.Default.Equals(field.Type, named))
 						CheckType(field.Type, member, root, $"{path}.{(field.AssociatedSymbol ?? field).Name}", editable, inStruct: true);
 			return;
 		}
-		if (system)
-			return; // Uri, Version
+		if (system) {
+			if (named.ToDisplayString() is not ("System.Uri" or "System.Version" or "System.TimeZoneInfo" or "System.Net.IPAddress"))
+				ReportMutable(member, root, path, $"is {Article(name)} {name}, which may be changed. Hold its value as a string, a number or a class of the model.");
+			return;
+		}
 		if (inStruct) {
 			ReportMutable(member, root, path, $"is {Article(name)} {name}, a class inside a struct, which is compared by reference. Make the struct a class.");
 			return;
@@ -298,8 +326,16 @@ internal sealed class CacheSourceReader {
 				foreach (var type in AllTypes(inner))
 					yield return type;
 			} else if (member is INamedTypeSymbol type) {
-				yield return type;
+				foreach (var nested in WithNested(type))
+					yield return nested;
 			}
+	}
+
+	private static IEnumerable<INamedTypeSymbol> WithNested(INamedTypeSymbol type) {
+		yield return type;
+		foreach (var inner in type.GetTypeMembers())
+			foreach (var nested in WithNested(inner))
+				yield return nested;
 	}
 
 	private void LinkBases() {
@@ -319,7 +355,7 @@ internal sealed class CacheSourceReader {
 		foreach (var row in Rows)
 			if (_editable.Contains(row.Type) && !row.Type.IsAbstract && row.Subclasses.Count == 0) {
 				var name = row.Name + "Update";
-				while (!row.Type.ContainingNamespace.GetTypeMembers(name).All(static t => t.DeclaringSyntaxReferences.Any(IsPartial)))
+				while (!row.Type.ContainingNamespace.GetTypeMembers(name).All(t => !_rows.ContainsKey(t) && t.DeclaringSyntaxReferences.Any(IsPartial)))
 					name += "Model";
 				row.UpdateName = name;
 			}
@@ -337,26 +373,42 @@ internal sealed class CacheSourceReader {
 				    && ForeignKeyOf(cache, member, attribute) is { } key)
 					cache.ForeignKeys.Add(key);
 
-		foreach (var cache in Caches) {
-			foreach (var group in cache.ForeignKeys.GroupBy(static k => (ISymbol)k.Target.Row, SymbolEqualityComparer.Default)) {
-				var keys = group.ToList();
-				var names = new HashSet<string>(StringComparer.Ordinal);
-				foreach (var key in keys) {
-					key.NeedsLink = keys.Count > 1 || SymbolEqualityComparer.Default.Equals(key.Target.Row, cache.Row.Type);
-					if (keys.Count > 1)
+		// Methods and slots are named after the class, so two tables of one name are told apart like two links to one table.
+		foreach (var cache in Caches)
+			foreach (var group in cache.ForeignKeys.GroupBy(static k => k.Target.Row.Name, StringComparer.Ordinal)) {
+				var several = group.Count() > 1;
+				foreach (var key in group) {
+					key.NeedsLink = several || SymbolEqualityComparer.Default.Equals(key.Target.Row, cache.Row.Type);
+					if (several)
 						key.MethodSuffix = "By" + key.Member.Name;
-					if (!names.Add(key.LinkName))
-						key.LinkName = key.Member.Name;
 				}
 			}
+
+		foreach (var cache in Caches) {
 			foreach (var key in cache.ForeignKeys) {
 				cache.Joins.Add(new SourceJoin(key, reverse: false));
 				// A row that links to its own table has the forward join only: both would have one name.
 				if (!local.TryGetValue(key.Target.Row, out var target) || target == cache)
 					continue;
-				key.NeedsReverseLink = target.ForeignKeys.Any(k => SymbolEqualityComparer.Default.Equals(k.Target.Row, cache.Row.Type));
+				key.NeedsReverseLink = target.ForeignKeys.Any(k => k.Target.Row.Name == cache.Row.Name)
+				                       || Caches.Any(c => c != cache && c.Row.Name == cache.Row.Name && c.ForeignKeys.Any(k => SymbolEqualityComparer.Default.Equals(k.Target.Row, key.Target.Row)));
 				target.Joins.Add(new SourceJoin(key, reverse: true));
 			}
+			var names = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var key in cache.ForeignKeys)
+				if ((key.NeedsLink || key.NeedsReverseLink) && !names.Add(key.LinkName))
+					names.Add(key.LinkName = key.Member.Name);
+		}
+		foreach (var cache in Caches) {
+			var names = new Dictionary<string, SourceJoin>(StringComparer.Ordinal);
+			foreach (var join in cache.Joins.ToList())
+				if (names.TryGetValue(join.Name, out var first)) {
+					Report(BadForeignKey, join.Key.Member.Property, $"{join.Key.Holder.Row.Name}.{join.Key.Member.Name}", join.Key.Target.Row.Name,
+						$"{first.Other.RowName} already gives {cache.Reference.CacheName} a JoinWith{join.Name}. Rename the member or one of the classes.");
+					cache.Joins.Remove(join);
+				} else {
+					names.Add(join.Name, join);
+				}
 		}
 	}
 

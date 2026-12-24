@@ -79,9 +79,13 @@ Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls Mes
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#messagepack-resolver)]
 
-**Polymorphic members.** The default chain no longer includes the typeless resolver. A member declared as an interface, an abstract class or `object` is serialized only when the declared type lists its implementations with `[UnionTag<T>(n)]`:
+**Polymorphic members.** The default chain no longer includes the typeless resolver. A member declared as an interface or an abstract class is serialized only when the declared type lists its implementations with `[UnionTag<T>(n)]`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/UpgradeFrom014.cs#upgrade-union-tag)]
+
+An `object` member cannot carry `[UnionTag]`, and it is written without its type. A number, a string or a `bool` comes back as itself; an instance of a class comes back as an `object[]` or a dictionary, and a `Guid` or `decimal` as a string, with no error on either side. Declare such a member as an interface or an abstract class.
+
+**Topics with such members have to be written again.** 0.14 put the .NET type name in the payload, and this release cannot read that form, with or without `[UnionTag]`. The consumer logs each such record and skips it, so the load completes without those rows. Before you upgrade the consumers, run the upgraded producer against a new topic until it has published every row, then point the consumers at that topic. This affects a cache only if one of its types, at any depth, has an interface, abstract or `object` member that held an instance of a class.
 
 **Integer keys keep their bytes.** Integer keys and integer `[DataCacheHeader]` values are still written at full width (`int` 7 is `d2 00 00 00 07`), as 0.14 wrote them; MessagePack 4 alone would write the one-byte form. Kafka compacts and partitions by key bytes, so a topic written by 0.14 and by this release keeps one record per key, and tombstones still hit the old records. No action is needed for a plain integer key.
 

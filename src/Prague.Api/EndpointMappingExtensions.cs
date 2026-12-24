@@ -19,9 +19,15 @@ public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 		// Map GET by ID endpoint if the key is parsable
 		if (TCache.IsKeyParsable)
 			endpoints.MapGet($"{typeof(TCache).Name}/" + "{id}",
-				(IDataCacheRegistry registry, [FromRoute] TKey id) => {
+				async (IDataCacheRegistry registry, HttpResponse response, [FromRoute] TKey id) => {
 					var cache = registry.GetCache<TCache>();
-					return !cache.TryGet(id, out var item) ? Results.NotFound() : Results.Json(item);
+					if (!cache.TryGet(id, out var item)) {
+						response.StatusCode = StatusCodes.Status404NotFound;
+						return;
+					}
+					// As the declared type: a stored update's own getters open its lists for editing. A row of an abstract
+					// class is never an update.
+					await response.WriteAsJsonAsync(item, typeof(TValue).IsAbstract ? item!.GetType() : typeof(TValue));
 				});
 
 		// Map GET collection endpoint with query string support

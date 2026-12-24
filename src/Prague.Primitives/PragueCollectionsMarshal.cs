@@ -21,6 +21,6 @@ public static class PragueCollectionsMarshal {
 	///   Hands the array of an edited list to a row, without a copy unless the list has spare slots. Null for an
 	///   empty list.
 	/// </summary>
-	/// <remarks>The list cannot be used afterwards: every member of it throws, so nobody can change the row through it.</remarks>
+	/// <remarks>The list cannot be used afterwards: every member of it throws. A reference or span taken from it earlier still points into the row, so do not keep one.</remarks>
 	public static T[]? TakeArray<T>(PragueListUpdate<T> list) => list.TakeArray();
 }

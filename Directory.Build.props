@@ -41,7 +41,8 @@
         <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
     </PropertyGroup>
 
-    <!-- MessagePack is pinned to an exact 4.0 preview: previews can break each other. -->
+    <!-- MessagePack is pinned to an exact 4.0 preview: previews can break each other. Prague.Kafka packs it as [exact], so NuGet
+         warns an app that brings another one. -->
     <PropertyGroup>
         <MessagePackVersion>4.0.0-preview.1</MessagePackVersion>
     </PropertyGroup>

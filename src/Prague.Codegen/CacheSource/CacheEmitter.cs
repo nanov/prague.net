@@ -64,7 +64,7 @@ internal sealed class CacheEmitter {
 		if (!_cache.IsProducible)
 			_b.AppendLine(CacheSourceText.InterfaceWrites);
 		else
-			_b.AppendLine(CacheSourceText.Writes);
+			_b.AppendLine(CacheSourceText.Writes.Replace("$Taken", TakenBody));
 		if (edits)
 			_b.AppendLine(CacheSourceText.WriteCallbacks);
 		if (_context.HasKafka) {
@@ -80,6 +80,15 @@ internal sealed class CacheEmitter {
 		if (_context.HasKafka)
 			WriteRegistration();
 	}
+
+	/// <summary>
+	///   A row of a class others derive from is stored and produced as a plain row: MessagePack picks a union's tag by the exact
+	///   class, and writes nil for one it does not know, such as an update's.
+	/// </summary>
+	private string TakenBody
+		=> _cache.Row.Subclasses.Any(static s => s.TakesEdits) ? "        => document.__AsRow();\n"
+			: _cache.Row.TakesEdits ? "    {\n        document.__TakeEdits();\n        return document;\n    }\n"
+			: "        => document;\n";
 
 	// ---- indexes --------------------------------------------------------------------------------------------------------
 

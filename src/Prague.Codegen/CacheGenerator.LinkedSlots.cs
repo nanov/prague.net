@@ -31,8 +31,14 @@ public partial class CacheGenerator {
 		var assembly = context.CompilationProvider.Select(static (compilation, _)
 			=> compilation is CSharpCompilation { LanguageVersion: var version } && (int)version >= 1400 ? IdentifierOf(compilation.AssemblyName) : null);
 
-		context.RegisterSourceOutput(rows.Collect().Combine(sourceCalls.Select(static (calls, _) => calls.Rows)).Combine(assembly),
+		context.RegisterSourceOutput(rows.Collect().WithComparer(RowsComparer.Instance).Combine(sourceCalls.Select(static (calls, _) => calls.Rows).WithComparer(RowsComparer.Instance)).Combine(assembly),
 			static (spc, source) => ExecuteLinkedSlots(source.Left.Left.AddRange(source.Left.Right), source.Right, spc));
+	}
+
+	private sealed class RowsComparer : IEqualityComparer<ImmutableArray<(string Row, string Block)>> {
+		public static readonly RowsComparer Instance = new();
+		public bool Equals(ImmutableArray<(string Row, string Block)> x, ImmutableArray<(string Row, string Block)> y) => x.SequenceEqual(y);
+		public int GetHashCode(ImmutableArray<(string Row, string Block)> rows) => rows.Length;
 	}
 
 	private static (string Row, string Block)? GetLinkedRow(InvocationExpressionSyntax call, SemanticModel model, CancellationToken ct) {

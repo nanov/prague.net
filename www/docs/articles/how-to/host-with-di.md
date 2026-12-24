@@ -47,7 +47,7 @@ Each section name passed to `AddKafka(sectionName, …)` is a cluster: its own o
 
 ## 6. Start work after the load
 
-Await the registry's `LoadingCompletion` at the top of `ExecuteAsync`, with the stopping token. `BackgroundService.StartAsync` returns at that first `await`, so the worker can be registered before or after `AddPragueCaches`, and shutdown cancels the wait.
+Await the registry's `LoadingCompletion` at the top of `ExecuteAsync`, with the stopping token. `BackgroundService.StartAsync` returns at that first `await`, so the worker can be registered before or after `AddPragueCaches`, and shutdown cancels the wait. In a host without a feed (no `AddKafka`) there is nothing to load, and the task is complete from the start.
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HostWithDi.cs#host-after-load-worker)]
 

@@ -36,7 +36,8 @@ Rows that cannot be changed plus `XUpdate : X`. Design: `docs/superpowers/specs/
 
 - **Pipeline:** type names → `CacheSourceReader` (model, CACHE059–065) → `RowEmitter`, `UpdateEmitter`, `CacheEmitter` (+ `CacheFilter`, `JoinEmitter`; fixed text in `CacheSourceText`) → files compared by text. The model is read again after every edit because it needs the whole compilation; the step `CacheSourceFiles` is what stays cached.
 - **Calls in the same project do not bind**, since a generator does not see its own output. `ReadCalls` adds the output to a copy of the compilation and runs the two `[PragueCache]` readers (`GetLinkedRow`, `GetPragueIndexUse`) there.
-- **`__TakeEdits`:** a write moves open lists and nested updates into the row. The row's own method walks its nested rows, because a plain row built in an initializer can hold updates. `__AsRow` turns an update into a plain row where the member's class has derived classes: MessagePack picks a union tag by `GetType() ==`.
+- **`__TakeEdits`:** a write moves open lists and nested updates into the row. The row's own method walks its nested rows, because a plain row built in an initializer can hold updates. `__AsRow` turns an update into a plain row where the member's class has derived classes: MessagePack picks a union tag by `GetType() ==`. The cache does the same to a whole row whose class has derived classes (`TakenBody` in `CacheEmitter`).
+- **Metadata** sits on the topmost class of a hierarchy that is a cache's row (`CacheSourceContext.MetadataOwner`); a derived row with a cache of its own shares it.
 - **`PragueListUpdate.TakeArray` ends the list:** the array is the row's from then on, so every later use throws.
 - **Setters** are `UnsafeAccessor` calls to `set_X`, so a custom `init` body runs.
 - **Array stores:** a cache of `Order` holds `OrderUpdate` objects, which makes `T[]` stores pay the covariance check. Result buffers store through `ArrayStore.Set`.

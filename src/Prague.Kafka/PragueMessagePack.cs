@@ -17,8 +17,9 @@ public static class PragueMessagePack {
 	///   weakly interns every deserialized string by its UTF-8 bytes;
 	///   <see cref="PragueDateTimeFormatterFactory"/> intercepts DateTime;
 	///   <see cref="PragueCollectionFormatterFactory"/> serves PragueList and PragueArray; the contractless default
-	///   chain handles everything else. Polymorphic members must carry <c>[UnionTag]</c>: the typeless
-	///   mode (payload-supplied .NET type names) is deliberately not on the chain.
+	///   chain handles everything else. The type of a polymorphic member must carry <c>[UnionTag]</c>: the typeless
+	///   mode (payload-supplied .NET type names) is deliberately not on the chain. An <c>object</c> member is written
+	///   without its type and reads back as a primitive, an array or a dictionary.
 	/// </summary>
 	internal static MessagePackFormatterFactory CreateDefaultFactory() =>
 		MessagePackFormatterFactory.Combine(

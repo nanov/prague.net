@@ -128,7 +128,7 @@ public partial class CacheGenerator {
 	///   number, char or enum (lifted over a nullable one, so a null row is outside), the default comparer otherwise.
 	/// </summary>
 	private static string WindowPredicate(DerivedMember info, string[] parts) {
-		var name = info.Property.Name;
+		var name = Escaped(info.Property.Name);
 		var type = info.Property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
 			? nullable.TypeArguments[0]
 			: info.Property.Type;
@@ -160,7 +160,7 @@ public partial class CacheGenerator {
 		// WithoutX(constant): [DataCacheNoValueIndex(CompareOp.Equal, constant)]'s key set and comparison. A nullable
 		// member's lifted != keeps the null rows.
 		if (member.Split(NotEqualMark) is { Length: 2 } differs)
-			return $"cache.Cache.TryAddDerivedNotEqual<{keyType}>(\"{differs[0]}\", ({keyType})({differs[1]}), static (key, doc) => doc.{differs[0]} != ({keyType})({differs[1]}));";
+			return $"cache.Cache.TryAddDerivedNotEqual<{keyType}>(\"{differs[0]}\", ({keyType})({differs[1]}), static (key, doc) => doc.{Escaped(differs[0])} != ({keyType})({differs[1]}));";
 		// A constant window: [DataCacheValueIndex]'s key set, its comparison written out.
 		if (member.Split(WindowMark) is { Length: 2 } windowed) {
 			var parts = windowed[1].Split(WindowPart);
@@ -170,9 +170,10 @@ public partial class CacheGenerator {
 		if (info.IsCollection)
 			return $"cache.Cache.TryAddDerivedIndex(\"{member}\", global::Prague.Core.DerivedIndexUse.Equality, static c => c.CacheCollectionSymmetricKeyValueListIndex<{keyType}>(static (key, doc) => {info.Elements}));";
 		// A nullable member's index skips null rows: its selector reads only present values.
-		var selector = !info.IsOptional ? $"doc.{member}"
-			: info.Property.Type.IsValueType ? $"doc.{member}.GetValueOrDefault()" : $"doc.{member}!";
-		var hasValue = info.Property.Type.IsValueType ? $"doc.{member}.HasValue" : $"doc.{member} is not null";
+		var value = "doc." + Escaped(member);
+		var selector = !info.IsOptional ? value
+			: info.Property.Type.IsValueType ? value + ".GetValueOrDefault()" : value + "!";
+		var hasValue = info.Property.Type.IsValueType ? value + ".HasValue" : value + " is not null";
 		if (use is UseHasValue or UseNoValue)
 			return $"cache.Cache.TryAddDerivedIndex(\"{member}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]}, static c => c.AddKeySetIndex(static (key, doc) => {(use == UseHasValue ? hasValue : $"!({hasValue})")}));";
 		var create = (use == UseRange, info.IsUnique, info.IsOptional) switch {

@@ -673,7 +673,7 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 /// Resolver for a nested JoinMany: the Many-side cache is itself queried via a captured inner
 /// plan, producing <c>QueryResults&lt;TInnerResult&gt;</c> per parent. Identity selector, no outer
 /// filter (v1). The inner plan is a full <see cref="CacheQueryBuilderCombined{T1,T2,T3,T4,T5,T6}"/>
-/// built once at query-build time from the continuation lambda.
+/// the continuation lambda builds anew on every execution.
 /// </summary>
 /// <typeparam name="TLeftKey">Parent (Room) key type.</typeparam>
 /// <typeparam name="TLeftValue">Parent (Room) value type.</typeparam>
@@ -846,6 +846,12 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 		inner.ExecuteCoreJoinedKeyed<TInnerResult>(disposer.IsActive, cloneOnAdd, out var innerByKey, out var innerDisposer);
 
 		try {
+			// Before anything below can throw (a user key's Equals): the outer disposer returns the inner plan's pooled
+			// buffers (depth-3 inner-Many slices) exactly once, whether the execution completes or not. (No-op while
+			// non-pooled — disposer.IsActive is false for Execute().)
+			if (disposer.IsActive)
+				disposer.Absorb(in innerDisposer);
+
 			// 3a. Count present inner rows per parent → keyed-init the parent slots.
 			// A callback that narrowed to nothing (b => b.WithId(missing)) leaves no inner rows, and the
 			// keyed map is then never allocated: every parent keeps an empty slot, so skip the lookups.
@@ -864,6 +870,7 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 			}
 
 			container.PrepareSharedBuffer();
+			RegisterPooledBuffer(ref disposer, container.GetSharedBuffer());
 
 			// 3b. Scatter inner rows into their parent's contiguous slice. Rows were already
 			// cloned (if requested) by the inner plan at add time, so this is a plain copy.
@@ -875,14 +882,6 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 					if (innerByKey.TryGetValue(childKey, out var row))
 						container.Add(parentKey, row);
 			}
-
-			// 4. Pooling/disposal cascade: register the parent partition buffer and absorb the
-			// inner plan's pooled buffers (depth-3 inner-Many slices) into the outer disposer, so
-			// they are returned exactly once when the outer result is disposed. (No-op while
-			// non-pooled — disposer.IsActive is false for Execute().)
-			RegisterPooledBuffer(ref disposer, container.GetSharedBuffer());
-			if (disposer.IsActive)
-				disposer.Absorb(in innerDisposer);
 		}
 		finally {
 			// The inner dict's value array is no longer needed once rows are copied into the parent

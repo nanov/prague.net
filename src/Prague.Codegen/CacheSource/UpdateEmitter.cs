@@ -40,6 +40,8 @@ internal sealed class UpdateEmitter {
 		if (_row.HasDefaultConstructor)
 			_b.AppendLine($"    /// <summary>Creates a row to fill.</summary>\n    public {name}() {{ }}\n");
 		_b.AppendLine($"    internal {name}({_row.FullName} row) : base(row) {{ }}");
+		if (_row.Type.IsRecord) // the members below open lists, which printing a stored row must not do
+			_b.AppendLine("\n    /// <inheritdoc/>\n    protected override bool PrintMembers(global::System.Text.StringBuilder builder) => base.PrintMembers(builder);");
 		foreach (var member in _row.Stored)
 			if (member.IsSettable) {
 				_b.AppendLine();

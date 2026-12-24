@@ -54,7 +54,16 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 		if (_isLeftValue)
 			results.SortAndCrop(new LeftSortComparerWrapper<TFullResult>(_comparer), skip, take);
 		else
+			SortJoined(ref results, skip, take);
+	}
+
+	private void SortJoined<TKey, TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
+		where TKey : IEquatable<TKey>
+		where TFullResult : struct, IJoinResult {
+		if (typeof(TFullResult) == typeof(TResult))
 			results.SortAndCrop(new JoinSortComparerWrapper<TFullResult>(_comparer), skip, take);
+		else // more is joined after the sort, whose comparer takes the row without it
+			JoinRowSort<TResult>.Row.SortByPrefix<TKey, TFullResult, TResult, TComparer>(ref results, _comparer, skip, take);
 	}
 
 	bool IJoinResolver.OrdersByLeftValues<TLeft>() => _isLeftValue && typeof(TLeft) == typeof(TResult);

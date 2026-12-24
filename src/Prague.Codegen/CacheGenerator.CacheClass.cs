@@ -1234,7 +1234,8 @@ public partial class CacheGenerator {
 		GenerateQueryMethods(sb, keyTypeName, documentTypeName, cacheClassName, newBuilderType);
 
 		// Compute variables needed by CoreQueryBuilder and extension class generation
-		var hasKeyProperty = indexedProperties.Any(ip => ip.Property.Name == "Key");
+		var hasKeyProperty = indexedProperties.Any(ip => ip.Property.Name == "Key")
+		                     || GetDerivedMembers(classSymbol, keyPropertyName, Array.Empty<string>()).Any(static m => m.Property.Name == "Key"); // whose WithKey is its own
 		var keyPropertyAlreadyIndexed =
 			keyPropertyName != null && (indexedProperties.Any(ip => ip.Property.Name == keyPropertyName) ||
 			                            foreignKeyIndexes.Any(fk => fk.Property.Name == keyPropertyName));

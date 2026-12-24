@@ -252,7 +252,7 @@ Prague routes every SerDe call through `PragueMessagePack.Options`, an internall
 
 The lambda receives Prague's default chain (the string-interning factory, the `DateTime` factory, then MessagePack's contractless chain) and returns the factory to use. Put yours first in `MessagePackFormatterFactory.Combine` so it wins. Calling `WithMessagePackFormatterFactory` twice on one builder keeps the last delegate. The options are process-wide and set while `AddKafka` runs, so pass `serialization` to one `AddKafka` call per process: once custom options are set, a second call that passes it throws `InvalidOperationException`.
 
-The default chain is contractless and has no typeless tier. An `interface`, `abstract` or `object`-typed member is serialized only when its declared type lists its implementations with `[UnionTag<T>(n)]`; Prague no longer embeds .NET type names in the payload, as the typeless resolver of earlier releases did.
+The default chain is contractless and has no typeless tier. An `interface` or `abstract` member is serialized only when its declared type lists its implementations with `[UnionTag<T>(n)]`. An `object` member is written without its type, so a class instance comes back as an `object[]` or a dictionary; Prague no longer embeds .NET type names in the payload, as the typeless resolver of earlier releases did.
 
 Integer keys and integer `[DataCacheHeader]` values are written at full width (`int` 7 is `d2 00 00 00 07`), as MessagePack 3 wrote them. Kafka compacts and partitions by key bytes, so this keeps an upgraded producer writing the same bytes for the same key. Your formatter factories do not apply to integer keys. Integer members inside an object are written in the compact form, as before.
 

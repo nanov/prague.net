@@ -54,8 +54,19 @@ public class CacheSourceGeneratorTests {
 		yield return Case("ANullableKey", "CACHE063", Row("[PragueCacheKey] public int? Id { get; init; }"), "cannot be nullable");
 		yield return Case("AListKey", "CACHE063", Row("[PragueCacheKey] public PragueList<int> Id { get; init; }"), "equal only to itself");
 		yield return Case("ATupleKeyWithAList", "CACHE063", Row(Key.Replace("[PragueCacheKey] ", "") + "public PragueList<int> B { get; init; } [PragueCacheKey] public (int, PragueList<int>) Both => (Id, B);"), "equal only to itself");
-		yield return Case("ARecordKeyWithMemory", "CACHE063", Row("[PragueCacheKey] public Code Id { get; init; }", "public readonly record struct Code(int A, System.ReadOnlyMemory<byte> B);"), "equal only to itself");
+		yield return Case("ARecordKeyWithMemory", "CACHE063", Row("[PragueCacheKey] public Code Id => default;", "public readonly record struct Code(int A, System.ReadOnlyMemory<byte> B);"), "equal only to itself");
 		yield return Case("ARangeOverAList", "CACHE065", Row(Key + "[PragueCacheIndex(Range = true)] public PragueList<int> A { get; init; }"), "a list has no order");
+		yield return Case("AnInternalSetter", "CACHE059", Row(Key + "public int A { get; internal set; }"), "Row.A has an accessible setter");
+		yield return Case("AnInternalField", "CACHE059", Row(Key + "internal int A;"), "Row.A is a field");
+		yield return Case("AFieldOfABaseClass", "CACHE059", Usings + $"public class Base {{ public int A; }} [PragueCacheSource] public partial class Row : Base {{ {Key} }}", "Row.A is a field");
+		yield return Case("ABuilder", "CACHE059", Row(Key + "public System.Text.StringBuilder? A { get; init; }"), "may be changed");
+		yield return Case("AMemory", "CACHE059", Row(Key + "public ReadOnlyMemory<byte> A { get; init; }"), "points to data");
+		yield return Case("AListInAPair", "CACHE059", Row(Key + "public KeyValuePair<string, List<int>> A { get; init; }"), "List<int>");
+		yield return Case("AListInAStruct", "CACHE059", Row(Key + "public Part A { get; init; }", "public struct Part { public PragueList<int> B { get; init; } }"), "Row.A.B is a Prague collection inside a struct");
+		yield return Case("AnInternalProperty", "CACHE060", Row(Key + "internal string? A { get; init; }"), "is not public");
+		yield return Case("ANestedSubclass", "CACHE060",
+			Row(Key + "public Part? A { get; init; }", "public abstract partial class Part { public sealed class Bolt : Part { public int B { get; init; } } }"), "is nested");
+		yield return Case("AUniqueEnum", "CACHE065", Row(Key + "[PragueCacheUnique] public DayOfWeek A { get; init; }"), "a unique index needs");
 		yield return Case("ATimestampThatIsNone", "CACHE065", Row(Key + "[PragueCacheFromTimestamp] public string? A { get; init; }"), "Row.A");
 	}
 
@@ -181,5 +192,58 @@ public class CacheSourceGeneratorTests {
 			"""), out var reported);
 
 		Assert.That(reported.Select(static d => d.Id), Has.None.EqualTo("CACHE063"));
+	}
+
+	/// <summary>Models that are unusual but right, with the statements that use them.</summary>
+	private static IEnumerable<TestCaseData> Unusual() {
+		static TestCaseData Case(string name, string model, string use = "") => new TestCaseData(model, use).SetName(name);
+		yield return Case("NamesOfGeneratedLocals", Row(Key + "public int hash { get; init; } public int other { get; init; } public PragueList<Part> held { get; init; }", "public partial class Part { public int value { get; init; } }"));
+		yield return Case("KeywordNames", Row(Key + "public string @event { get; init; } = \"\"; public int? @class { get; init; } public PragueList<int> @int { get; init; } public DateTime @new { get; init; }"),
+			"void Run(RowCache c) => c.Query().Withevent(\"x\").Withclass().Withoutclass().Withint(1).Withnew(static b => b.Gte(new DateTime(2020, 1, 1))).Execute();");
+		yield return Case("TablesOfOneName", """
+			using Sample; using Prague.Core;
+			namespace Sales { using Prague.Core; [PragueCacheSource] public partial class Customer { [PragueCacheKey] public int Id { get; init; } } }
+			namespace Crm { using Prague.Core; [PragueCacheSource] public partial class Customer { [PragueCacheKey] public int Id { get; init; } } }
+			namespace Sample { using Prague.Core; [PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; }
+				[PragueCacheForeignKey<Sales.Customer>] public int BuyerId { get; init; } [PragueCacheForeignKey<Crm.Customer>] public int ContactId { get; init; } } }
+			""", "void Run(Sample.OrderCache c) { foreach (var r in c.Query().JoinWithCustomerByBuyerId().JoinWithCustomerByContactId().Execute()) { Sales.Customer? a = r.Buyer; Crm.Customer? b = r.Contact; } }");
+		yield return Case("LinksOfOneNameToTwoTables", Usings + """
+			[PragueCacheSource] public partial class Account { [PragueCacheKey] public int Id { get; init; } }
+			[PragueCacheSource] public partial class Person { [PragueCacheKey] public int Id { get; init; } }
+			[PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; }
+				[PragueCacheForeignKey<Account>] public int BuyerId { get; init; } [PragueCacheForeignKey<Account>] public int SellerId { get; init; }
+				[PragueCacheForeignKey<Person>] public int BuyerKey { get; init; } [PragueCacheForeignKey<Person>] public int SellerKey { get; init; } }
+			""");
+		yield return Case("AnInternalTable", Usings + """
+			[PragueCacheSource] internal partial class Customer { [PragueCacheKey] public int Id { get; init; } }
+			[PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; } [PragueCacheForeignKey<Customer>] public int CustomerId { get; init; } }
+			""", "void Run(Sample.OrderCache c, Sample.CustomerCache d) { _ = c.Query().JoinWithCustomer().Execute()[0].Customer!.Id; _ = d.Query().JoinWithOrder().Execute()[0].Orders.Count; }");
+		yield return Case("ARowNamedLikeAnUpdate", Usings + """
+			[PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; } }
+			[PragueCacheSource] public partial class OrderUpdate { [PragueCacheKey] public int Id { get; init; } }
+			""", "int Run(Sample.Order o) { Sample.OrderUpdateModel u = o.ToUpdate(); return u.Id = 2; }");
+		yield return Case("ACacheOfABaseClass_AndOfADerivedOne", Usings + """
+			[PragueCacheSource] public abstract partial class Payment { [PragueCacheKey] public int Id { get; init; } }
+			[PragueCacheSource] public partial class Card : Payment { public string Last4 { get; init; } = ""; }
+			""");
+		yield return Case("AnAbstractRowWithoutDerivedClasses", Usings + "[PragueCacheSource] public abstract partial class Payment { [PragueCacheKey] public int Id { get; init; } }");
+		yield return Case("ARecord", Usings + "[PragueCacheSource] public partial record Order { [PragueCacheKey] public int Id { get; init; } public PragueList<int> Codes { get; init; } }");
+		yield return Case("APrivateDefaultConstructorOfARecord", Usings + "[PragueCacheSource] public partial record Order { private Order() { } public Order(int id) => Id = id; [PragueCacheKey] public int Id { get; init; } }");
+		yield return Case("NoNamespace", "using Prague.Core; [PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; } public int Status { get; init; } }",
+			"void Run(OrderCache c) => c.Query().WithStatus(1).Execute();");
+	}
+
+	[TestCaseSource(nameof(Unusual))]
+	public void AnUnusualModel_Compiles(string model, string use) {
+		// What a build with warnings as errors would refuse, CS0108 for one.
+		var output = Run(model + $"\nstatic class Use {{ static {(use == "" ? "void Run() { }" : use)} }}", out var reported);
+		Assert.That(reported, Is.Empty);
+		Assert.That(output.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning && !d.Id.StartsWith("CS89", StringComparison.Ordinal)), Is.Empty);
+	}
+
+	[Test]
+	public void AFilterOfACacheWithoutANamespace_RegistersItsIndex() {
+		var output = Run("using Prague.Core; [PragueCacheSource] public partial class Order { [PragueCacheKey] public int Id { get; init; } public int Status { get; init; } } static class Use { static void Run(OrderCache c) => c.Query().WithStatus(1).Execute(); }", out _);
+		Assert.That(output.SyntaxTrees.Single(static t => Path.GetFileName(t.FilePath) == "PragueCacheIndexUses.g.cs").ToString(), Does.Contain("\"Status\""));
 	}
 }

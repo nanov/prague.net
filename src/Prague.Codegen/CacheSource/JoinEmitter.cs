@@ -1,6 +1,7 @@
 namespace Prague.Codegen;
 
 using System.Text;
+using Microsoft.CodeAnalysis;
 
 /// <summary>
 ///   The named joins of a cache. A join method is written twice for each kind of query, for a query without joins and for one
@@ -175,6 +176,7 @@ internal sealed class JoinEmitter {
 			({ } link, false) => $"Joined<JoinRoot<$Row>, {slot.Result}, {link}>",
 			({ } link, true) => $"Joined<TRow, {slot.Result}, {link}>"
 		};
+		var access = join.Other.Row.DeclaredAccessibility == Accessibility.Public ? "public" : "internal";
 		var returns = Builder.Replace("#D", phase.Query).Replace("#E", phase.Executor)
 			.Replace("#C", $"Resolvers<TResolverChain, {slot.Resolver.Replace("$F", filter)}>").Replace("#T", row);
 		var call = $"{(later ? "builder.BeforeJoin()" : "Unsafe.AsRef(in builder)")}.{slot.Call}({Arguments(join)}{argument})"
@@ -189,7 +191,7 @@ internal sealed class JoinEmitter {
 		        /// <summary>{{Summary(join, slot.Prefix)}}{{doc}}</summary>
 		        [PragueGeneratedJoin(typeof({{join.Key.Holder.Reference.FullName}}), "{{join.Key.Member.Name}}", PragueRelation.{{Relation(join)}})]
 		        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-		        public {{returns}} {{slot.Prefix}}{{join.Name}}{{generics}}({{parameter}}){{where}}
+		        {{access}} {{returns}} {{slot.Prefix}}{{join.Name}}{{generics}}({{parameter}}){{where}}
 		        {
 		            var cache = {{Receiver(phase, later)}}.GetDiscriminator(ref Unsafe.AsRef(in builder)){{phase.Cache}};
 		            return {{call}};

@@ -59,7 +59,9 @@ public class PragueListUpdateTests {
 	[Test]
 	public void TakeArray_CopiesOnlyToTrim() {
 		PragueListUpdate<int> exact = [1, 2];
+		ref var first = ref exact[0];
 		var taken = PragueCollectionsMarshal.TakeArray(exact);
+		Assert.That(System.Runtime.CompilerServices.Unsafe.AreSame(ref first, ref taken![0]), Is.True, "handed over, not copied");
 		Assert.That(taken, Is.EqualTo(new[] { 1, 2 }));
 
 		PragueListUpdate<int> grown = [1, 2];

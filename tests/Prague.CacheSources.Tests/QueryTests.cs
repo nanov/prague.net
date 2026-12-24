@@ -151,4 +151,27 @@ public class QueryTests {
 		Assert.That(player.TeamsByCaptain.Count, Is.EqualTo(1));
 		Assert.That(teams.Query().Withrank(3).Withoutlet("x").Execute().Count, Is.EqualTo(1));
 	}
+
+	/// <summary>Buyers from the last name to the first, then orders by id.</summary>
+	private sealed class ByBuyerNameDesc : IComparer<Joined<JoinRoot<Order>, User?, OrderCache.Links.Buyer>> {
+		public int Compare(Joined<JoinRoot<Order>, User?, OrderCache.Links.Buyer> x, Joined<JoinRoot<Order>, User?, OrderCache.Links.Buyer> y) {
+			var byName = string.CompareOrdinal(y.Slot!.Name, x.Slot!.Name);
+			return byName != 0 ? byName : x.Previous.Row.Id.CompareTo(y.Previous.Row.Id);
+		}
+	}
+
+	[Test]
+	public void ASortOverAJoinedRow_ReadsThatRow_WhateverIsJoinedAfterIt() {
+		static long[] InOrder<TRow>(QueryResults<TRow> rows, Func<TRow, long> id) {
+			using (rows)
+				return rows.Select(id).ToArray();
+		}
+		var sorted = InOrder(_shop.Orders.Query().InnerJoinWithUserByBuyerId().Sort(new ByBuyerNameDesc()).ExecutePooled(), static r => r.Previous.Row.Id);
+		Assert.That(sorted, Has.Length.EqualTo(3));
+
+		var eager = _shop.Orders.Query().InnerJoinWithUserByBuyerId().Sort(new ByBuyerNameDesc()).JoinWithUserBySellerId().ExecutePooled();
+		Assert.That(InOrder(eager, static r => r.Order.Id), Is.EqualTo(sorted));
+		var frozen = _shop.Orders.Prepare().InnerJoinWithUserByBuyerId().Sort(new ByBuyerNameDesc()).JoinWithUserBySellerId().BuildFrozen();
+		Assert.That(InOrder(frozen.ExecutePooled(), static r => r.Order.Id), Is.EqualTo(sorted));
+	}
 }

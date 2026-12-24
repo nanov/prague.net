@@ -160,8 +160,8 @@ public partial class CacheGenerator {
 		};
 		const string marshal = "global::Prague.Core.PragueCollectionsMarshal.AsArray";
 		member.Elements = member.IsOptional
-			? $"doc.{property.Name} is {{ }} items ? {marshal}(items) : global::System.Array.Empty<{member.KeyTypeName}>()"
-			: $"{marshal}(doc.{property.Name})";
+			? $"doc.{Escaped(property.Name)} is {{ }} items ? {marshal}(items) : global::System.Array.Empty<{member.KeyTypeName}>()"
+			: $"{marshal}(doc.{Escaped(property.Name)})";
 		return member;
 	}
 

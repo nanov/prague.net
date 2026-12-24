@@ -18,6 +18,30 @@ public class UnionTagRoundTripTests {
 		Assert.That(((Circle)back.Shape!).Radius, Is.EqualTo(3));
 	}
 
+	/// <summary>What the docs say of an <c>object</c> member: its value is written without its type.</summary>
+	[Test]
+	public void ObjectMember_ComesBackWithoutItsType() {
+		static object? RoundTrip(object value) => MessagePackSerializer.Deserialize<Loose>(
+			MessagePackSerializer.Serialize(new Loose { Value = value }, PragueMessagePack.Options), PragueMessagePack.Options)!.Value;
+
+		Assert.That(RoundTrip("a"), Is.EqualTo("a"));
+		Assert.That(RoundTrip(true), Is.EqualTo(true));
+		Assert.That(RoundTrip(7), Is.EqualTo(7));
+		Assert.That(RoundTrip(new Circle { Radius = 3 }), Is.TypeOf<object[]>());
+		Assert.That(RoundTrip(new Unmarked { Radius = 3 }), Is.InstanceOf<System.Collections.IDictionary>());
+		Assert.That(RoundTrip(Guid.Empty), Is.TypeOf<string>());
+		Assert.That(RoundTrip(1.5m), Is.TypeOf<string>());
+	}
+
+	public sealed class Unmarked {
+		public int Radius { get; set; }
+	}
+
+	[MessagePackObject]
+	public sealed class Loose {
+		[Key(0)] public object? Value { get; set; }
+	}
+
 	[MessagePackObject]
 	public sealed class Holder {
 		[Key(0)] public IShape? Shape { get; set; }

@@ -285,4 +285,19 @@ public class SortJoinTests {
 		Assert.That(byId[1].Right2!.Bio, Is.EqualTo("UK fantasy"));
 		Assert.That(byId[3].Right2, Is.Null);
 	}
+
+	private sealed class ByBooksThenIdDesc : IComparer<JoinResult<Author, QueryResults<Book>>> {
+		public int Compare(JoinResult<Author, QueryResults<Book>> x, JoinResult<Author, QueryResults<Book>> y) {
+			var byBooks = x.Right.Count.CompareTo(y.Right.Count);
+			return byBooks != 0 ? byBooks : y.Left.Id.CompareTo(x.Left.Id);
+		}
+	}
+
+	[Test]
+	public void ASortThatReadsTheJoinedSlot_ReadsIt_WhateverIsJoinedAfterIt() {
+		var expected = _authors.Query().JoinWithBook().Sort(new ByBooksThenIdDesc()).Execute().Select(static r => r.Left.Id).ToArray();
+		var results = _authors.Query().JoinWithBook().Sort(new ByBooksThenIdDesc()).JoinWithAuthorProfile().Execute();
+
+		Assert.That(results.Select(static r => r.Left.Id).ToArray(), Is.EqualTo(expected));
+	}
 }

@@ -42,11 +42,14 @@ public class QueryResultsDisposerTests {
 	[Test]
 	public void Dispose_ReturnsEveryBuffer_Once() {
 		var baseline = LeakTracker.Snapshot();
-		var disposer = Registered(out _);
+		var disposer = Registered(out var held);
 		var copy = disposer;
 		disposer.Dispose();
 		disposer.Dispose();
 		copy.Dispose();
+
+		var outstanding = LeakTracker.Snapshot();
+		Assert.That(held.Count(b => outstanding.Contains(b)), Is.Zero, "buffers never returned");
 
 		// The tracking pool swallows a double return and records it: that record is what fails here.
 		AssertNoDoubleReturn(baseline);

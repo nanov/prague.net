@@ -42,6 +42,35 @@ public class WireTests {
 	}
 
 	[Test]
+	public void AnUpdateOfADerivedRow_IsStoredAsThePlainRow_SoItsUnionTagIsWritten() {
+		var cache = new ReceiptCache();
+		var wire = new Wire { Id = 1, Notes = ["a"] };
+		((IPragueMetadataSettable)wire).SetPragueMetadata(5, 6, 3);
+		var update = wire.ToUpdate();
+		update.Notes.Add("b");
+		cache.AddOrUpdate(update);
+		cache.TryGet(1, out var stored);
+
+		Assert.That(stored, Is.TypeOf<Wire>());
+		Assert.That(stored!.__PragueMetadata__.Partition, Is.EqualTo(3), "the partition the next write goes to");
+		var read = (Wire)MessagePackSerializer.Deserialize<Receipt>(MessagePackSerializer.Serialize<Receipt>(stored, s_options), s_options)!;
+		Assert.That(read.Notes.AsSpan().ToArray(), Is.EqualTo(new[] { "a", "b" }));
+	}
+
+	[Test]
+	public void PrintingAStoredUpdate_LeavesItAsItIs() {
+		var cache = new LabelCache();
+		var update = new Label { Id = 1, Tags = ["a"] }.ToUpdate();
+		cache.AddOrUpdate(update);
+		cache.TryGet(1, out var stored);
+		var tags = PragueCollectionsMarshal.AsArray(stored!.Tags);
+
+		_ = stored.ToString();
+		_ = stored.ToUpdate();
+		Assert.That(PragueCollectionsMarshal.AsArray(stored.Tags), Is.SameAs(tags));
+	}
+
+	[Test]
 	public void ARow_IsWrittenAsJson_ForTheInspectionApi() {
 		var json = System.Text.Json.JsonSerializer.Serialize(new Order { Id = 1, Tags = ["a", "b"], Lines = [new Line { Sku = "x" }] });
 		Assert.That(json, Does.Contain("\"Tags\":[\"a\",\"b\"]").And.Contain("\"Sku\":\"x\"").And.Not.Contain("PragueMetadata"));

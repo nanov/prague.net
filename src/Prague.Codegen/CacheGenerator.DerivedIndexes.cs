@@ -299,7 +299,7 @@ public partial class CacheGenerator {
 	private static string? DerivedHostCache(INamedTypeSymbol host) {
 		foreach (var suffix in new[] { DerivedExtensionsSuffix, DerivedEagerExtensionsSuffix })
 			if (host.Name.EndsWith(suffix, StringComparison.Ordinal))
-				return $"{host.ContainingNamespace.ToDisplayString()}.{host.Name.Substring(0, host.Name.Length - suffix.Length)}";
+				return NamespacePrefix(host) + host.Name.Substring(0, host.Name.Length - suffix.Length);
 		return null;
 	}
 	private static readonly string[] ForeignKeyExtensionsSuffixes = { "PreparedQueryExtensions", "QueryExtensions" };
@@ -510,7 +510,10 @@ public partial class CacheGenerator {
 		if (type is null)
 			return null;
 		if (type.TypeKind == TypeKind.Error)
-			return type.Name.Length > 0 && SyntaxFacts.IsValidIdentifier(type.Name) ? (type.Name, false) : null;
+			return type.Name.Length == 0 || !SyntaxFacts.IsValidIdentifier(type.Name) ? null
+				// Written with its namespace, Sales.OrderCache: there is nothing left to look up.
+				: type.ContainingNamespace is { IsGlobalNamespace: false } qualifier ? ($"{qualifier.ToDisplayString()}.{type.Name}", false)
+				: (type.Name, false);
 		if (type is not INamedTypeSymbol named)
 			return null;
 		if (DocumentTypeOf(named) is not null || (named.DeclaringSyntaxReferences.Length > 0 && named.Name.EndsWith("Cache", StringComparison.Ordinal)))
@@ -522,25 +525,28 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	///   Where C# would look a simple type name up from <paramref name="node" />: each enclosing namespace and its
-	///   parents, and the namespaces the file and the enclosing namespace declarations import, as "N.Space";
-	///   an alias of <paramref name="name" /> as "=Target". Global usings are added by
-	///   <see cref="ExecuteDerivedIndexes" />, which sees every file.
+	///   Where C# would look a simple type name up from <paramref name="node" />, in its order: each enclosing namespace
+	///   from the innermost out, as "N.Space", followed by what its declaration imports, "+N.Space", or "=Target" for an
+	///   alias of <paramref name="name" />; last the global namespace, "+" alone, and the file's usings. Global usings are
+	///   added by <see cref="ExecuteDerivedIndexes" />, which sees every file.
 	/// </summary>
 	private static string LookupScope(SemanticModel model, SyntaxNode node, string name, CancellationToken ct) {
 		var scope = new List<string>();
 		foreach (var container in node.Ancestors()) {
 			SyntaxList<UsingDirectiveSyntax> usings;
+			var outer = new List<string>();
 			switch (container) {
 				case BaseNamespaceDeclarationSyntax ns:
-					var parts = ns.Name.ToString().Split('.');
-					for (var i = parts.Length; i > 0; i--)
-						scope.Add(string.Join(".", parts.Take(i)));
+					var parts = ns.Name.ToString().Split('.').ToList();
+					var own = parts.Count; // the rest are the blocks around this one, which add themselves
 					for (var parent = ns.Parent as BaseNamespaceDeclarationSyntax; parent is not null; parent = parent.Parent as BaseNamespaceDeclarationSyntax)
-						scope.Add(parent.Name.ToString());
+						parts.InsertRange(0, parent.Name.ToString().Split('.'));
+					scope.Add(string.Join(".", parts));
+					outer = Enumerable.Range(1, own - 1).Select(i => string.Join(".", parts.Take(parts.Count - i))).ToList();
 					usings = ns.Usings;
 					break;
 				case CompilationUnitSyntax unit:
+					scope.Add("+");
 					usings = unit.Usings;
 					break;
 				default:
@@ -553,10 +559,11 @@ public partial class CacheGenerator {
 				var target = model.GetSymbolInfo(directive.Name, ct).Symbol?.ToDisplayString()
 					?? directive.Name.ToString().Replace("global::", "");
 				if (directive.Alias is null)
-					scope.Add(target);
+					scope.Add("+" + target);
 				else if (directive.Alias.Name.Identifier.ValueText == name)
 					scope.Add("=" + target);
 			}
+			scope.AddRange(outer);
 		}
 		return string.Join("|", scope);
 	}
@@ -768,7 +775,8 @@ public partial class CacheGenerator {
 				targets.Add(r);
 			for (var i = 1; i < steps.Length; i++)
 				targets = targets.SelectMany(t => JoinedDocuments(own, t.Document, steps[i]))
-					.Select(d => (CacheFullNameOf(d)!, d))
+					.Where(static d => CacheFullNameOf(d) is not null) // a foreign key can name a class without a cache
+					.Select(static d => (CacheFullNameOf(d)!, d))
 					.ToList();
 			foreach (var t in targets) {
 				if (use == UseJoin) {
@@ -778,7 +786,7 @@ public partial class CacheGenerator {
 							Add(cacheFullName, document, foreignKey, UseForeignKey);
 				} else if (IsForeignKeyMember(t, member)) {
 					Add(t.FullName, t.Document, member, UseForeignKey);
-				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, baseMember)) {
+				} else if (use != UseForeignKey && IsDeriveIndexes(t.Document) && IsDerivedMember(t.Document, baseMember) && !HasExplicitKeySet(t.Document, baseMember, use)) {
 					if (nonConstant)
 						context.ReportDiagnostic(Diagnostic.Create(NonConstantWithout, location, member));
 					else
@@ -842,6 +850,11 @@ public partial class CacheGenerator {
 		var cacheName = GetCacheClassNameFromAttribute(attribute) ?? $"{document.Name}Cache";
 		return document.ContainingNamespace.IsGlobalNamespace ? cacheName : $"{document.ContainingNamespace.ToDisplayString()}.{cacheName}";
 	}
+
+	/// <summary><c>WithX()</c> and <c>WithoutX()</c> of a member with the attribute for it read that attribute's key set, not a derived one.</summary>
+	private static bool HasExplicitKeySet(INamedTypeSymbol document, string member, int use)
+		=> (use == UseHasValue ? AttributeNames.DataCacheHasValueIndex : use == UseNoValue ? AttributeNames.DataCacheHasNotValueIndex : null) is { } attribute
+		   && document.GetMembers(member).OfType<IPropertySymbol>().Any(p => FindAttribute(p, attribute) is not null);
 
 	private static bool IsDerivedForeignKeyMember(INamedTypeSymbol document, string member, IEnumerable<INamedTypeSymbol> candidates)
 		=> IsDeriveIndexes(document) && ForeignKeyMembers(document, candidates).Contains(member);
@@ -923,31 +936,38 @@ public partial class CacheGenerator {
 	}
 
 	/// <summary>
-	///   A cache name as written, resolved the way C# will once the cache class exists: an alias of the name first,
-	///   else the one generated cache of that name in a namespace the call site can see. None or more than one is
-	///   untraceable, which the compiler would reject too.
+	///   A cache name as written, resolved the way C# will once the cache class exists: outwards through the entries of
+	///   <see cref="LookupScope" />, where a namespace's own cache hides an imported one. None, or two imported at one
+	///   level, is untraceable, which the compiler would reject too.
 	/// </summary>
 	private static (string FullName, INamedTypeSymbol Document)? ResolveByScope(
 		Dictionary<string, (string FullName, INamedTypeSymbol Document)> own, string name, string scope, ImmutableArray<string> globalUsings) {
-		var namespaces = new HashSet<string>(globalUsings, StringComparer.Ordinal);
-		foreach (var entry in scope.Split('|')) {
-			if (entry.StartsWith("=", StringComparison.Ordinal))
-				return own.TryGetValue(entry.Substring(1), out var aliased) ? aliased : null;
-			if (entry.Length > 0)
-				namespaces.Add(entry);
-		}
-		(string, INamedTypeSymbol)? match = null;
-		foreach (var candidate in own.Values) {
-			var dot = candidate.FullName.LastIndexOf('.');
-			var candidateName = dot < 0 ? candidate.FullName : candidate.FullName.Substring(dot + 1);
-			var candidateNamespace = dot < 0 ? "" : candidate.FullName.Substring(0, dot);
-			if (candidateName != name || !(candidateNamespace.Length == 0 || namespaces.Contains(candidateNamespace)))
+		if (name.IndexOf('.') >= 0)
+			return own.TryGetValue(name, out var qualified) ? qualified : null;
+		var entries = scope.Split('|').ToList();
+		entries.AddRange(globalUsings.Select(static u => "+" + u)); // the file's level, which is the last
+		var imported = new Dictionary<string, (string FullName, INamedTypeSymbol Document)>(StringComparer.Ordinal);
+		foreach (var entry in entries) {
+			if (entry.Length == 0)
 				continue;
-			if (match is not null)
-				return null;
-			match = candidate;
+			if (entry[0] == '=')
+				return own.TryGetValue(entry.Substring(1), out var aliased) ? aliased : null;
+			if (entry == "+") {
+				if (imported.Count > 0)
+					break;
+				if (own.TryGetValue(name, out var global))
+					return global;
+			} else if (entry[0] == '+') {
+				if (own.TryGetValue($"{entry.Substring(1)}.{name}", out var candidate))
+					imported[candidate.FullName] = candidate;
+			} else {
+				if (imported.Count > 0)
+					break;
+				if (own.TryGetValue($"{entry}.{name}", out var enclosing))
+					return enclosing;
+			}
 		}
-		return match;
+		return imported.Count == 1 ? imported.Values.First() : null;
 	}
 
 	/// <summary>A <c>global using Some.Namespace;</c>: neither an alias nor <c>static</c>.</summary>

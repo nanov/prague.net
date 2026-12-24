@@ -10,7 +10,8 @@ using System.Runtime.CompilerServices;
 /// </summary>
 /// <remarks>
 ///   The indexer and <c>foreach</c> return references, so an element that is a struct can be edited in place. Such a
-///   reference points into the old array once an add has made the list grow.
+///   reference points into the old array once an add has made the list grow, and into the cached row once a write has
+///   taken the array: do not keep one past either.
 /// </remarks>
 [CollectionBuilder(typeof(PragueListUpdate), nameof(PragueListUpdate.Create))]
 [DebuggerDisplay("Count = {Count}")]

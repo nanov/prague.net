@@ -94,11 +94,7 @@ $Indexes        DerivedIndexes<$Cache>.Apply(this);
     public bool Remove($Key key, long timestamp, [MaybeNullWhen(false)] out $Row value) => Cache.Remove(key, timestamp, out value);
 
     private static $Row Taken($Row document)
-    {
-        document.__TakeEdits();
-        return document;
-    }
-
+$Taken
 """;
 
 	/// <summary>The writes that take an on-write callback, which needs the update type to have anything to set.</summary>
@@ -324,7 +320,8 @@ $Joins    }
     {
         var key = document.$key;
         partition = Route(key, partition, document);
-        if (Cache.AddOrUpdate(key, Taken(document)) || force)
+        document = Taken(document);
+        if (Cache.AddOrUpdate(key, document) || force)
             Producer.Produce(Topic, partition, key, document);
     }
 

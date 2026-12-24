@@ -58,7 +58,7 @@ Rows cannot be changed at any depth. Example:
   }
   public partial class Line { public int Quantity { get; init; } }    // held classes: no attribute
 Rules (compile errors CACHE059-065): partial; init or get-only properties; PragueList<T>/PragueArray<T>, never
-  List<T>, T[], maps, sets, object or interfaces; one non-nullable key (composite: a computed tuple property);
+  List<T>, T[], maps, sets, object or interfaces (nor inside a struct or tuple); no non-public stored properties; one non-nullable key (composite: a computed tuple property);
   not sealed and no `required` unless Producible = false; never mix with [DataCache...] attributes.
 Member attributes: [PragueCacheKey], [PragueCacheUnique], [PragueCacheIndex], [PragueCacheIndex(Range = true)],
   [PragueCacheForeignKey<T>], [PragueCacheIgnoreEquality], [PragueCacheHeader("name")], [PragueCacheFromTimestamp].

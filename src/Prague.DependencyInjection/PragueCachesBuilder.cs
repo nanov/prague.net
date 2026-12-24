@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Prague.Core;
+using Prague.Core.Utils;
 
 /// <summary>Adds caches to the registry that <c>AddPragueCaches</c> registers.</summary>
 public sealed class PragueCachesBuilder {
@@ -15,8 +16,14 @@ public sealed class PragueCachesBuilder {
 		ArgumentNullException.ThrowIfNull(services);
 		Services = services;
 		services.AddOptions();
-		services.TryAddSingleton<IDataCacheRegistry>(static sp => sp.GetRequiredService<IOptions<DataCacheRegistryBuilder>>()
-			.Value.Build(sp.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics, sp));
+		services.TryAddSingleton<IDataCacheRegistry>(sp => {
+			var registry = sp.GetRequiredService<IOptions<DataCacheRegistryBuilder>>()
+				.Value.Build(sp.GetRequiredService<IOptions<PragueCachesOptions>>().Value.CollectStatistics, sp);
+			// A feed (Kafka) completes the load. Without one there is nothing to load, and nobody else would complete it.
+			if (services.All(static d => d.ServiceType != typeof(IPragueFeedStatisticsSource)))
+				DataCacheRegistryMarshall.SetLoaded(registry, null);
+			return registry;
+		});
 		services.TryAddSingleton<PragueFeedsStatistics>();
 	}
 

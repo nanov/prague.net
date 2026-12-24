@@ -119,12 +119,12 @@ public class PragueCacheIndexesGeneratorTests {
 
 	private static string Use(string call) => $"public static class Uses {{ public static object Run(Query<OrderCache> q, int from) => {call}; }}";
 
-	private static string? Text(Compilation output, string file)
+	internal static string? Text(Compilation output, string file)
 		=> output.SyntaxTrees.FirstOrDefault(t => Path.GetFileName(t.FilePath) == file)?.ToString();
 
 	private static Compilation Run(string source, OutputKind kind) => Run(source, kind, out _);
 
-	private static Compilation Run(string source, OutputKind kind, out Diagnostic[] diagnostics, params MetadataReference[] more) {
+	internal static Compilation Run(string source, OutputKind kind, out Diagnostic[] diagnostics, params MetadataReference[] more) {
 		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
 			.Split(Path.PathSeparator)
 			// This project's own recorded uses would be registered too.

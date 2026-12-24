@@ -563,7 +563,7 @@ Argument selectors and `Where` predicates run per execution and per row, so a cl
 
 ## CACHE059 — A row of a PragueCacheSource can be changed
 
-Fires when a class a cache holds, at any depth, has a public setter, a public field, a `List<T>`, an array, or a member of a type that could hold anything (`object`, an interface). The message has the path to the member.
+Fires when a class a cache holds, at any depth, has a setter other code can call, a field other code can assign, a `List<T>`, an array, or a member of a type that could hold anything (`object`, an interface). A framework type is accepted only when it cannot change: `string`, `Uri`, `Version`, and structs such as `DateTime` and `Guid`. `StringBuilder` and `Memory<T>` are refused. So is a `PragueList<T>` or `PragueArray<T>` inside a struct or tuple, which the struct would compare by reference; make the struct a class. The message has the path to the member.
 
 ```csharp
 [PragueCacheSource]
@@ -580,7 +580,7 @@ Use `init`, `PragueList<T>` and `PragueArray<T>`.
 
 ## CACHE060 — A row class Prague cannot complete
 
-Fires when a row class is not `partial`, is nested or generic, has no parameterless constructor, or, in a cache the service writes, is sealed or has a `required` member. The update class derives from the row, which the last two prevent. Change the class, or set `Producible = false` if the service only reads the topic.
+Fires when a row class is not `partial`, is nested or generic, has no parameterless constructor, has a stored property that is not public (an edited copy would lose its value), or, in a cache the service writes, is sealed or has a `required` member. The update class derives from the row, which the last two prevent. Change the class, or set `Producible = false` if the service only reads the topic.
 
 ## CACHE061 — Attributes of two kinds of cache on one class
 
@@ -588,7 +588,7 @@ Fires when a `[PragueCacheSource]` class or a class it holds carries a `[DataCac
 
 ## CACHE062 — Invalid foreign key
 
-Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCacheSource]`, or sits on a member whose type is not the type of its key.
+Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCacheSource]`, or sits on a member whose type is not the type of its key. It also fires when two foreign keys would give one cache two `JoinWithX` methods of the same name; rename the member or one of the classes.
 
 ## CACHE063 — A PragueCacheSource needs one key
 
@@ -604,7 +604,7 @@ Fires when the project sets a lower `LangVersion`. Remove the setting or raise i
 
 ## CACHE065 — An attribute this member cannot have
 
-Fires for a range index on a list or on a type without an order, a header or timestamp member without a setter, a timestamp of another type than `DateTime`, `DateTimeOffset` or `long`, and an index on the key or on a foreign key, which have one.
+Fires for a range index on a list or on a type without an order, a header or timestamp member without a setter, a timestamp of another type than `DateTime`, `DateTimeOffset` or `long`, a unique index on a type that does not implement `IEquatable<T>`, such as an enum, and an index on the key or on a foreign key, which have one.
 
 ## CACHE070 — DataCache is replaced by PragueCacheSource
 

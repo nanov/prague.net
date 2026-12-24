@@ -41,6 +41,23 @@ public interface IJoinResult {
 
 	/// <summary>How many joins the row holds: the position of its last slot.</summary>
 	internal static abstract int Joins { get; }
+
+	/// <summary>
+	///   Copies the left row and the first slots into <paramref name="prefix" />, a row of the same query with fewer joins.
+	///   Slot by slot, because the runtime orders the fields of each row type as it likes: a shorter row is not the start of
+	///   a longer one.
+	/// </summary>
+	internal void CopyPrefixTo<TPrefix>(ref TPrefix prefix) where TPrefix : IJoinResult;
+
+	/// <summary>
+	///   Sorts rows that later joins made longer by a comparer of this row type, <typeparamref name="TRow" />. A sorter knows
+	///   its row type without the constraint that it is a join row, so it asks an instance (<see cref="JoinRowSort{TRow}" />),
+	///   once per execution.
+	/// </summary>
+	internal void SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		where TKey : IEquatable<TKey>
+		where TFullResult : struct, IJoinResult
+		where TComparer : IComparer<TRow>;
 }
 
 public interface IJoinResult<TLeft, TRight1> : IJoinResult<TLeft> {
@@ -132,6 +149,15 @@ public readonly struct JoinResult<TLeft, T1> : IJoinResult<TLeft, T1> {
 		throw new IndexOutOfRangeException();
 	}
 
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+	}
+
 
 	// Explicit interface implementations
 	ref TLeft IJoinResult<TLeft>.Left => ref Unsafe.AsRef(in Left);
@@ -183,6 +209,17 @@ public readonly struct JoinResult<TLeft, T1, T2> : IJoinResult<TLeft, T1, T2> {
 			case 2: return ref Unsafe.As<T2, T>(ref Unsafe.AsRef(in Right2))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
 	}
 
 
@@ -242,6 +279,19 @@ public readonly struct JoinResult<TLeft, T1, T2, T3> : IJoinResult<TLeft, T1, T2
 			case 3: return ref Unsafe.As<T3, T>(ref Unsafe.AsRef(in Right3))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
 	}
 
 
@@ -307,6 +357,21 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4> : IJoinResult<TLeft, T1
 			case 4: return ref Unsafe.As<T4, T>(ref Unsafe.AsRef(in Right4))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
 	}
 
 
@@ -378,6 +443,23 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5> : IJoinResult<TLeft
 			case 5: return ref Unsafe.As<T5, T>(ref Unsafe.AsRef(in Right5))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
 	}
 
 
@@ -455,6 +537,25 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6> : IJoinResult<T
 			case 6: return ref Unsafe.As<T6, T>(ref Unsafe.AsRef(in Right6))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
 	}
 
 
@@ -538,6 +639,27 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7> : IJoinResu
 			case 7: return ref Unsafe.As<T7, T>(ref Unsafe.AsRef(in Right7))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
 	}
 
 
@@ -627,6 +749,29 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8> : IJoin
 			case 8: return ref Unsafe.As<T8, T>(ref Unsafe.AsRef(in Right8))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
 	}
 
 
@@ -722,6 +867,31 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9> : I
 			case 9: return ref Unsafe.As<T9, T>(ref Unsafe.AsRef(in Right9))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
 	}
 
 
@@ -823,6 +993,33 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 10: return ref Unsafe.As<T10, T>(ref Unsafe.AsRef(in Right10))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
 	}
 
 
@@ -930,6 +1127,35 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 11: return ref Unsafe.As<T11, T>(ref Unsafe.AsRef(in Right11))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
+		if (TPrefix.Joins > 10)
+			prefix.TUnsafeGetValAt<T11?>(11) = Right11;
 	}
 
 
@@ -1043,6 +1269,37 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 12: return ref Unsafe.As<T12, T>(ref Unsafe.AsRef(in Right12))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
+		if (TPrefix.Joins > 10)
+			prefix.TUnsafeGetValAt<T11?>(11) = Right11;
+		if (TPrefix.Joins > 11)
+			prefix.TUnsafeGetValAt<T12?>(12) = Right12;
 	}
 
 
@@ -1162,6 +1419,39 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 13: return ref Unsafe.As<T13, T>(ref Unsafe.AsRef(in Right13))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
+		if (TPrefix.Joins > 10)
+			prefix.TUnsafeGetValAt<T11?>(11) = Right11;
+		if (TPrefix.Joins > 11)
+			prefix.TUnsafeGetValAt<T12?>(12) = Right12;
+		if (TPrefix.Joins > 12)
+			prefix.TUnsafeGetValAt<T13?>(13) = Right13;
 	}
 
 
@@ -1287,6 +1577,41 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 14: return ref Unsafe.As<T14, T>(ref Unsafe.AsRef(in Right14))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
+		if (TPrefix.Joins > 10)
+			prefix.TUnsafeGetValAt<T11?>(11) = Right11;
+		if (TPrefix.Joins > 11)
+			prefix.TUnsafeGetValAt<T12?>(12) = Right12;
+		if (TPrefix.Joins > 12)
+			prefix.TUnsafeGetValAt<T13?>(13) = Right13;
+		if (TPrefix.Joins > 13)
+			prefix.TUnsafeGetValAt<T14?>(14) = Right14;
 	}
 
 
@@ -1418,6 +1743,43 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 			case 15: return ref Unsafe.As<T15, T>(ref Unsafe.AsRef(in Right15))!;
 		}
 		throw new IndexOutOfRangeException();
+	}
+
+	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
+		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>, TRow, TComparer>(comparer), skip, take);
+
+	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
+		prefix.UnsafeGetLeft<TLeft>() = Left;
+		if (TPrefix.Joins > 0)
+			prefix.TUnsafeGetValAt<T1?>(1) = Right;
+		if (TPrefix.Joins > 1)
+			prefix.TUnsafeGetValAt<T2?>(2) = Right2;
+		if (TPrefix.Joins > 2)
+			prefix.TUnsafeGetValAt<T3?>(3) = Right3;
+		if (TPrefix.Joins > 3)
+			prefix.TUnsafeGetValAt<T4?>(4) = Right4;
+		if (TPrefix.Joins > 4)
+			prefix.TUnsafeGetValAt<T5?>(5) = Right5;
+		if (TPrefix.Joins > 5)
+			prefix.TUnsafeGetValAt<T6?>(6) = Right6;
+		if (TPrefix.Joins > 6)
+			prefix.TUnsafeGetValAt<T7?>(7) = Right7;
+		if (TPrefix.Joins > 7)
+			prefix.TUnsafeGetValAt<T8?>(8) = Right8;
+		if (TPrefix.Joins > 8)
+			prefix.TUnsafeGetValAt<T9?>(9) = Right9;
+		if (TPrefix.Joins > 9)
+			prefix.TUnsafeGetValAt<T10?>(10) = Right10;
+		if (TPrefix.Joins > 10)
+			prefix.TUnsafeGetValAt<T11?>(11) = Right11;
+		if (TPrefix.Joins > 11)
+			prefix.TUnsafeGetValAt<T12?>(12) = Right12;
+		if (TPrefix.Joins > 12)
+			prefix.TUnsafeGetValAt<T13?>(13) = Right13;
+		if (TPrefix.Joins > 13)
+			prefix.TUnsafeGetValAt<T14?>(14) = Right14;
+		if (TPrefix.Joins > 14)
+			prefix.TUnsafeGetValAt<T15?>(15) = Right15;
 	}
 
 
