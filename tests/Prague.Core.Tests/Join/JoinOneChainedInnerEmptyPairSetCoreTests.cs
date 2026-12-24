@@ -107,6 +107,17 @@ public class JoinOneChainedInnerEmptyPairSetCoreTests {
 		Assert.That(_lefts.Query().UseIndex(_byGroup, 0).InnerJoinOne(_first).InnerJoinOne(_byLink, _empty, _emptyByCode).Count(), Is.Zero);
 	}
 
+	// An unfiltered later left-symmetric join answers each row on its own and no longer seeds a pair set; the
+	// empty-pair-set branch is the filtered form's.
+	[Test]
+	public void LeftSymViaRightIndex_Filtered_SecondInnerJoinWithAnEmptyIndex_DropsTheFirstJoinsRows() {
+		using var rows = _lefts.Query().UseIndex(_byGroup, 0).InnerJoinOne(_first)
+			.InnerJoinOne(_byLink, _empty, _emptyByCode, static q => q.Where(static _ => true)).Execute();
+		AssertNoPhantomRows(in rows);
+		Assert.That(_lefts.Query().UseIndex(_byGroup, 0).InnerJoinOne(_first)
+			.InnerJoinOne(_byLink, _empty, _emptyByCode, static q => q.Where(static _ => true)).Count(), Is.Zero);
+	}
+
 	// ── The non-empty-but-no-hits path, for the two families whose seeding always emits pairs ──
 
 	[Test]

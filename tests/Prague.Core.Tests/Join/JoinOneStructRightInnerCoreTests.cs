@@ -126,6 +126,39 @@ public class JoinOneStructRightInnerCoreTests {
 		Assert.That(Ids(rows, static r => r.Left.Id), Is.EqualTo("1,3"));
 	}
 
+	// The later unfiltered left-symmetric join answers each row on its own and drops a struct right's misses
+	// by key; what it leaves behind — the candidates — is read only by a Count() or a further inner join.
+	[Test]
+	public void LeftSym_ChainedInner_StructSecond_Count_AndThirdInnerJoin() {
+		Assert.That(_left.Query().InnerJoinOne(_all).InnerJoinOne(_byCode, _structs).Count(), Is.EqualTo(2));
+
+		var rows = _left.Query().InnerJoinOne(_all).InnerJoinOne(_byCode, _structs).InnerJoinOne(_all).Execute();
+		Assert.That(Ids(rows, static r => r.Left.Id), Is.EqualTo("1,3"));
+		Assert.That(rows.All(static r => r.Left is not null && r.Right3 is not null), Is.True);
+	}
+
+	[Test]
+	public void LeftSym_ChainedInner_StructSecond_LeftRemovedAfterItsRowWasReserved_IsStillReturned() {
+		// The first join's predicate removes a left that has a struct right (1 or 3) once a later right is
+		// delivered: its row exists by then, and its own index no longer lists it.
+		var pending = 0;
+		var removedId = 0;
+		var rows = _left.Query().InnerJoinOne(_all, q => q.Where(right => {
+			if (removedId == 0 && pending != 0) {
+				removedId = pending;
+				_left.Remove(removedId);
+			} else if (pending == 0 && right.Id is 1 or 3) {
+				pending = right.Id;
+			}
+
+			return true;
+		})).InnerJoinOne(_byCode, _structs).Execute();
+
+		Assert.That(removedId, Is.Not.Zero, "the hook ran");
+		Assert.That(Ids(rows, static r => r.Left.Id), Is.EqualTo("1,3"));
+		Assert.That(rows.All(static r => r.Right2.Owner == r.Left.Id), Is.True);
+	}
+
 	[Test]
 	public void LeftSym_ChainedInner_StructSecond_Filtered_OnlyKept() {
 		var rows = _left.Query().InnerJoinOne(_all).InnerJoinOne(_byCode, _structs, static q => q.Where(static s => s.Label == "s3")).Execute();

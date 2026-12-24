@@ -2546,3 +2546,100 @@ three its own, as OLD has.
   0.98–1.01. `perf/run.sh all`: core ingest throughput within 0.5 % of OLD and every query p50 within 4.2 %, the size of the
   gap OLD shows against itself (3.9 %). These and the `PooledSetBenchmarks` table were taken on SHARED and not repeated;
   SHARED and NEW differ only in the callbacks those three index methods pass.
+
+# Inner join — the left is bound when the row is reserved (2026-12-24)
+
+OLD is `b116502`, NEW the working tree: the first inner join of an eager chain reads the left when it reserves the row
+(`Unsafe{Right}BindingAccessor`), the base read that followed is skipped, and the candidates are narrowed to the row keys
+only when a later inner resolver follows. Design: `docs/superpowers/specs/2026-12-23-inner-join-left-bound-at-reservation-design.md`.
+Ryzen 9 9955HX3D, every process pinned to CCD0 (cores 0–7), Windows 11 26300, .NET 9.0.23, default job, `--inProcess`, one
+category per process, strictly one process at a time, the builds alternating (OLD, NEW, OLD, NEW …). Total CPU before each
+process: 2–17 %, except one OLD process of `Fk_InnerManyToOne` at 53 %. Means in µs.
+
+| Row | OLD | NEW | Δ | Pairs |
+|---|---|---|---|---|
+| `Fk_InnerManyToOne_Eager` — index-seeded left, one left-symmetric inner join | 60.28 / 61.87 / 60.31 | 59.54 / 58.03 / 57.11 | −4.3 % | 3 |
+| `Fk_InnerManyToOne_Frozen` — control, code not touched | 30.83 / 32.16 / 30.47 | 31.35 / 30.12 / 31.05 | −1.0 % | 3 |
+| `InnerJoinOne_Eager` — PK-to-PK | 36.49 / 36.70 | 34.18 / 35.41 | −4.9 % | 2 |
+| `InnerJoinOne_Prepared` | 36.39 / 36.23 | 33.97 / 34.05 | −6.3 % | 2 |
+| `InnerJoinOne_Frozen` — control | 18.83 / 18.95 | 18.35 / 18.28 | −3.0 % | 2 |
+| `InnerJoinMany_Eager` | 127.90 / 135.09 | 119.12 / 122.79 | −8.0 % | 2 |
+| `InnerJoinMany_Prepared` | 126.97 / 127.29 | 115.16 / 117.26 | −8.6 % | 2 |
+| `InnerJoinMany_Frozen` — control | 77.10 / 78.66 | 75.55 / 72.23 | −5.1 % | 2 |
+| `Fk_ManyToOne_Eager` — outer, control | 28.69 | 27.55 | −4.0 % | 1 |
+| `StructRight_ChainedInner` 100 | 1.863 / 1.779 | 1.831 / 1.987 | +4.8 % | 2 |
+| `StructRight_ChainedInner` 1 000 | 10.94 / 11.43 | 11.44 / 11.44 | +2.3 % | 2 |
+| `StructRight_ChainedInner` 5 000 | 49.66 / 51.40 | 51.95 / 51.67 | +2.5 % | 2 |
+| `StructRight_ChainedInner` 7 000 | 72.78 / 73.05 | 78.08 / 76.64 | +6.1 % | 2 |
+| `StructRight_ChainedInner` 10 000 | 105.56 / 106.99 | 113.77 / 113.47 | +6.9 % | 2 |
+| `StructRight_ChainedInner` 100 000 | 1 354.8 / 1 364.6 | 1 384.2 / 1 384.6 | +1.8 % | 2 |
+
+Allocated: `-` or 1 B/op on every eager and prepared row in both builds (11–12 B/op on the 100 000-row chained case); the builds differ by at most 1 B/op on any row, in either direction.
+
+- **The control rows move 1–5 % between builds whose code for them is identical**, so that is the noise of this session; a
+  delta inside it is not a result.
+- **One inner join is not slower.** `Fk_InnerManyToOne_Eager` had NEW the faster of the pair in 3 of 3 rounds; without the
+  OLD process taken at 53 % CPU it is 60.30 → 58.23 (−3.4 %), against a control at −1.0 %. A first series of NEW, measured
+  before the candidate narrowing was deferred, read 58.76 / 59.12 / 60.42 → 61.08 / 60.94 / 60.63 (+2.4 %, NEW the slower in
+  3 of 3): the intersect of the candidates with the row keys was the cost, and nothing read its result once the base read
+  was gone.
+- **Chained inner joins pay for the lefts the later join prunes**: +2–7 % on `StructRight_ChainedInner`, whose second join
+  keeps half the rows. The base read used to read only the survivors of every inner join; the reservation reads every left
+  the first join matches. This is the design's cost, not noise — NEW was the slower in 11 of the 12 size rows (six sizes, two rounds).
+- **`InnerJoinMany` is 8 % faster against a control that moved 5 %**; the direction held in 2 of 2 rounds on both rows, the
+  size is not resolved.
+- Not measured: a filtered `InnerJoinMany`, a nested inner `JoinMany`, the count join, and anything with a left `Where`.
+  `perf/run.sh` was not run (it has no inner-join scenario).
+
+# Left-symmetric `JoinOne` — lookup key from the bound left on an index miss; a later unfiltered inner join per row (2026-12-24)
+
+OLD is the previous section's NEW (the left bound at the reservation), NEW the working tree: every per-row lookup of
+`JoinOneLeftSymResolver` falls back, on a reverse-map miss only, to the lookup key of the Left the row carries
+(`TryRightKeyAt`, out of line), and a later inner left-symmetric join without a filter callback answers each row on its own
+(`FillRows` + the null-slot post-walk) instead of seeding a pair set and walking each right's index bucket. Design: the
+section "Later joins through a left-side index" of `docs/superpowers/specs/2026-12-23-inner-join-left-bound-at-reservation-design.md`.
+`LaterJoinLeftSymBenchmarks` is new and runs on both builds. Ryzen 9 9955HX3D, every process pinned to CCD0 (cores 0–7),
+Windows 11 26300, .NET 9.0.23, default job, `--inProcess`, one category per process, one process at a time, the builds
+alternating. Total CPU before each process: 2–22 %, except three of the eight `Fk_ManyToOne_Filtered` processes at 36–51 %
+and two more at 23–26 % (the machine was in use). Means in µs.
+
+| Row | OLD | NEW | Δ | Pairs |
+|---|---|---|---|---|
+| `LaterInner_LeftSym_SmallBuckets` 1 000 | 12.98 / 13.05 | 10.71 / 10.74 | −17.6 % | 2 |
+| `LaterInner_LeftSym_SmallBuckets` 10 000 | 155.75 / 160.21 | 113.45 / 114.53 | −27.8 % | 2 |
+| `LaterInner_LeftSym_LargeBuckets` 1 000 | 11.94 / 11.98 | 9.65 / 9.34 | −20.6 % | 2 |
+| `LaterInner_LeftSym_LargeBuckets` 10 000 | 131.37 / 133.83 | 100.15 / 101.68 | −23.9 % | 2 |
+| `LaterInner_LeftSym_Selector` 1 000 | 14.21 / 14.20 / 14.10 | 10.93 / 10.78 / 11.15 | −22.7 % | 3 |
+| `LaterInner_LeftSym_Selector` 10 000 | 168.75 / 166.13 / 168.30 | 116.95 / 115.21 / 114.03 | −31.2 % | 3 |
+| `LaterInner_LeftSym_Filtered` 1 000 — control, path not touched | 12.30 / 12.40 | 12.45 / 12.41 | +0.6 % | 2 |
+| `LaterInner_LeftSym_Filtered` 10 000 — control | 141.05 / 139.71 | 143.17 / 142.21 | +1.6 % | 2 |
+| `InnerThenOuter_LeftSym` 1 000 | 8.41 / 8.49 | 8.40 / 8.36 | −0.8 % | 2 |
+| `InnerThenOuter_LeftSym` 10 000 | 92.58 / 94.96 | 92.20 / 93.67 | −0.9 % | 2 |
+| `Fk_ManyToOne_Eager` — outer, unfiltered | 27.92 / 27.16 / 27.54 | 28.03 / 27.86 / 27.95 | +1.5 % | 3 |
+| `Fk_ManyToOne_Frozen` — the same fill loop | 25.58 / 25.84 / 25.61 | 25.04 / 25.25 / 25.20 | −2.0 % | 3 |
+| `Fk_ManyToOne_Filtered_Eager` | 35.36 / 38.83 / 35.65 / 37.15 | 37.73 / 37.80 / 37.14 / 36.69 | +1.6 % | 4 |
+| `Fk_ManyToOne_Filtered_Frozen` | 28.69 / 32.08 / 28.58 / 28.49 | 29.36 / 28.49 / 28.66 / 28.74 | −2.2 % | 4 |
+| `Fk_InnerManyToOne_Eager` — first inner join, path not touched | 58.26 / 56.74 / 57.27 | 56.69 / 56.68 / 59.82 | +0.5 % | 3 |
+| `Fk_InnerManyToOne_Frozen` — inner fused fill | 30.61 / 31.09 / 30.00 | 30.25 / 30.48 / 29.96 | −1.1 % | 3 |
+| `TimeWindowListListSortBoundedJoinTwo_Eager` | 29.30 / 29.97 | 28.41 / 28.11 | −4.6 % | 2 |
+| `TimeWindowListListSortBoundedJoinTwo_Prepared` | 28.36 / 28.65 | 27.85 / 27.98 | −2.1 % | 2 |
+| `TimeWindowListListSortBoundedJoinTwo_Frozen` | 17.51 / 16.52 | 18.02 / 16.75 | +2.2 % | 2 |
+| `TimeWindowListListSortBoundedJoinTwo_FrozenIndexSide` | 18.71 / 17.92 | 17.94 / 20.23 | +4.2 % | 2 |
+
+Allocated: `-` to 2 B/op on every row in both builds.
+
+- **A later unfiltered inner join is 18–31 % faster** at every size and bucket shape, the key-selector shape included: no
+  pair set, no paired core, no `Contains` per bucket member, no result-map probe per delivery. It reads the right store once
+  per row instead of once per distinct right and calls a join key selector once per row instead of once per distinct lookup
+  key; with the cheap selector measured here that is still the faster side.
+- **The outer fills did not move.** `Fk_ManyToOne_Eager` reads +1.5 % with NEW the slower in 3 of 3 rounds, the frozen row
+  over the same `FillRows` loop reads −2.0 % with NEW the faster in 3 of 3, and the control that takes no changed path reads
+  +0.6 / +1.6 %: the fallback is one out-of-line call in the miss branch, and the two signs on one loop are the session's noise.
+- **`Fk_ManyToOne_Filtered_Eager` is not resolved from OLD**: 36.75 → 37.34 over four pairs while OLD alone spreads
+  35.36–38.83 (10 %) under the machine load noted above.
+- **Shape B** (`TimeWindowListListSortBoundedJoinTwo`, two left-symmetric joins over a 20-row page) reads −4.6 / −2.1 % eager
+  and prepared, +2.2 / +4.2 % frozen, the last on one NEW process at 20.23 µs with a 1.06 µs standard deviation: forty
+  lookups per execution, inside the noise either way.
+- **The first inner join is where it was**: `Fk_InnerManyToOne_Eager` 57.42 → 57.73, one NEW process with a 3.9 µs standard
+  deviation (median 57.76).
+- Not measured: a later inner join to a struct right, shape B (a right index), a costly key selector, and `perf/run.sh`.

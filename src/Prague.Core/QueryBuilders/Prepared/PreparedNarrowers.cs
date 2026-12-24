@@ -43,4 +43,20 @@ public readonly struct PreparedNarrowers<TKey, TValue, TArgs, TChain> : ICandida
 			return ref Unsafe.NullRef<ValueSet<TKey, DefaultKeyComparer<TKey>>>();
 		}
 	}
+
+	ConcurrentCacheStore<TKey, TValue> ICandidatesExecutor<TKey, TValue>.BaseStore {
+		get {
+			ThrowNotExecutable();
+			return null!;
+		}
+	}
+
+	Predicate<TValue>? ICandidatesExecutor<TKey, TValue>.BaseFilter {
+		get {
+			ThrowNotExecutable();
+			return null;
+		}
+	}
+
+	void ICandidatesExecutor<TKey, TValue>.ConsumeBase() => ThrowNotExecutable();
 }
