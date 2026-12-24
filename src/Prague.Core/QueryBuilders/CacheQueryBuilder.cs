@@ -34,6 +34,18 @@ public struct CacheQueryBuilderCoreCombined<TKey, TValue>
 	void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c) => Execute(ref c);
 	int ICandidatesExecutor<TKey, TValue>.CountBase() => Count();
 
+	ConcurrentCacheStore<TKey, TValue> ICandidatesExecutor<TKey, TValue>.BaseStore => _dataCache.Store;
+	Predicate<TValue>? ICandidatesExecutor<TKey, TValue>.BaseFilter => _filter;
+
+	// Execute's one-shot contract without its read: the inner phase bound every row's left already.
+	void ICandidatesExecutor<TKey, TValue>.ConsumeBase() {
+		if (_disposed)
+			throw new ObjectDisposedException(
+				nameof(CacheQueryBuilderCoreCombined<TKey, TValue>));
+
+		Dispose();
+	}
+
 	public CacheQueryBuilderCoreCombined(InMemoryDataCache<TKey, TValue> dataCache) {
 		_dataCache = dataCache;
 		_filter = null;
@@ -925,6 +937,13 @@ public struct CacheQueryBuilderCoreCombined<TKey, TValue>
 		if (!Candidates.IsInitlized) {
 			var initContainer = new InitContainer(ref Candidates);
 			_dataCache.EnumerateAllValuesInit(ref initContainer, _filter);
+			// An empty store never calls Init, so the set would stay unseeded and the NEXT call would seed
+			// again — every inner resolver calls this, after the result map was sized from the first answer.
+			// A left written in between then reached a resolver with a zero-capacity map ("ValueDictionary
+			// capacity exceeded"), and a Count() fell back to counting the whole cache. Seed once: an empty
+			// store is an empty candidate set for the rest of this execution. Inline storage, nothing rented.
+			if (!Candidates.IsInitlized)
+				Candidates = new ValueSet<TKey, DefaultKeyComparer<TKey>>();
 		} else if (_filter is not null && !_candidatesFiltered) {
 			_candidatesFiltered = true;
 			FilterSeededCandidates();
@@ -974,6 +993,18 @@ public struct PairedCacheQueryBuilderCoreCombined<TLeft, TKey, TValue>
 
 void ICandidatesExecutor<TKey, TValue>.ExecuteBase<TContainer>(ref TContainer c) => Execute(ref c);
 	int ICandidatesExecutor<TKey, TValue>.CountBase() => 0; // stub — not needed in Phase α
+
+	// The paired core is a join's right side: it never sits under an indexed-inner phase as the left
+	// executor, so these exist for the interface and keep its one-shot contract.
+	ConcurrentCacheStore<TKey, TValue> ICandidatesExecutor<TKey, TValue>.BaseStore => _dataCache.Store;
+	Predicate<TValue>? ICandidatesExecutor<TKey, TValue>.BaseFilter => _filter;
+
+	void ICandidatesExecutor<TKey, TValue>.ConsumeBase() {
+		if (_disposed)
+			throw new ObjectDisposedException(nameof(PairedCacheQueryBuilderCoreCombined<TLeft, TKey, TValue>));
+
+		Dispose();
+	}
 
 	/// <summary>
 	/// Constructs with a pre-seeded candidate set.  The caller (typically <c>UseIndexAsPairs</c>)
@@ -1884,8 +1915,9 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 		try {
 			container.PrepareIndexedInner(ref this);
 			// Same narrowing Execute runs: indexed-inner resolvers drop non-matching lefts from
-			// the candidate set (RetainNonNullSlots), so CountBase counts matched rows.
-			container.ExecuteIndexedInner(ref this);
+			// the candidate set (RetainNonNullSlots), so CountBase counts matched rows. No row is
+			// handed out, so no left is read for one.
+			container.NarrowIndexedInnerForCount(ref this);
 			return _leftQuery.CountBase();
 		} finally {
 			container.Dispose();
@@ -1902,7 +1934,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 
 			container.PrepareIndexedInner(ref this);
 			container.ExecuteIndexedInner(ref this);
-			_leftQuery.ExecuteBase(ref container);
+			ExecuteBaseJoined(ref container);
 			container.ExecuteJoins();
 
 			return container.BuildResults();
@@ -1969,6 +2001,23 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 		}
 	}
 
+	// The left side of the classic joined flow. With an inner join in the chain the inner phase bound
+	// every row's left when it reserved the row (ILeftRead), so nothing is read here: a left removed
+	// after its row existed stays in this result, and the read this used to do — which could miss such
+	// a left and leave a row with a default Left — is gone. Without one, the base read creates the rows.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void ExecuteBaseJoined<TJoinResult>(
+		ref JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, TJoinResult> container)
+		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		if (!container.LeftsBound) {
+			_leftQuery.ExecuteBase(ref container);
+			return;
+		}
+
+		_leftQuery.ConsumeBase();
+		container.SealBoundLefts();
+	}
+
 	// A candidate set the indexed-inner phase seeded or auto-populated is owned by this builder
 	// until the base execution consumes it. Base execution disposes candidates BY REF through this
 	// same storage, so after a legitimate consume the arrays are already null and this is a no-op
@@ -1999,7 +2048,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 		try {
 			container.PrepareIndexedInner(ref this);
 			container.ExecuteIndexedInner(ref this);
-			_leftQuery.ExecuteBase(ref container);
+			ExecuteBaseJoined(ref container);
 			container.ExecuteJoins();
 			container.ExtractKeyedResults(out results, out disposer);
 		} finally {
@@ -2150,6 +2199,10 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	}
 
 	int ICandidatesExecutor<TLeftKey, TLeftValue>.CountBase() => _leftQuery.CountBase();
+
+	ConcurrentCacheStore<TLeftKey, TLeftValue> ICandidatesExecutor<TLeftKey, TLeftValue>.BaseStore => _leftQuery.BaseStore;
+	Predicate<TLeftValue>? ICandidatesExecutor<TLeftKey, TLeftValue>.BaseFilter => _leftQuery.BaseFilter;
+	void ICandidatesExecutor<TLeftKey, TLeftValue>.ConsumeBase() => _leftQuery.ConsumeBase();
 
 	[UnscopedRef]
 	ref ValueSet<TLeftKey, DefaultKeyComparer<TLeftKey>> ICandidatesExecutor<TLeftKey, TLeftValue>.Candidates => ref _leftQuery.Candidates;

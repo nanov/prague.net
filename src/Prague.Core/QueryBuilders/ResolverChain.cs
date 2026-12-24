@@ -172,6 +172,8 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 	private readonly int _take;
 	private int _totalCont;
 	private bool _handedOff;
+	private bool _hasInner;
+	private bool _leftsBound;
 	private ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> _results;
 	private QueryResultsDisposer _disposer;
 	private ref TResolverChain _chainedResolvers;
@@ -214,14 +216,70 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 
 		var e = new PrepareIndexedInnerProcessor<TLeftKey, TLeftValue, TExecutor>(ref leftQuery,  _cloneOnAdd, _shouldPool, ref _disposer);
 		_chainedResolvers.Execute(ref e);
+		_hasInner = e._hadHit;
 		if (e._hadHit)
 			Init(leftQuery.Candidates.Count);
 		_totalCont = _results.Count;
 	}
 
+	/// <summary>
+	///   The inner phase of an execution that hands rows out. The first inner join of the chain reserves
+	///   the rows, and it does so through a binding accessor: the left is read from the store at the
+	///   reservation and written into the row with it; no left at that instant (or one the left
+	///   <c>Where</c> rejects) means no row. A left a concurrent writer removes afterwards therefore stays
+	///   in this result, where the base read that used to follow could miss it and leave a row with a
+	///   default <c>Left</c>. <see cref="LeftsBound" /> then tells the caller that read is not needed.
+	///   Filtered or not is a type argument chosen here, once per execution.
+	/// </summary>
 	public void ExecuteIndexedInner<TExecutor>(ref TExecutor leftQuery) where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue> {
-		var e = new ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor>(ref leftQuery, ref _results,  _cloneOnAdd, ref _disposer);
+		if (!_hasInner)
+			return;
+
+		// Where a reservation that found no left sends the resolver's right: every creation site writes
+		// through the ref the accessor returns, so a miss needs somewhere harmless to land.
+		TResult sink = default;
+		var store = leftQuery.BaseStore;
+		var filter = leftQuery.BaseFilter;
+		if (filter is null) {
+			var e = new ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor, LeftRead<TLeftKey, TLeftValue>>(
+				ref leftQuery, ref _results, _cloneOnAdd, ref _disposer, new(store), ref sink);
+			_chainedResolvers.Execute(ref e);
+		} else {
+			var e = new ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor, FilteredLeftRead<TLeftKey, TLeftValue>>(
+				ref leftQuery, ref _results, _cloneOnAdd, ref _disposer, new(store, filter), ref sink);
+			_chainedResolvers.Execute(ref e);
+		}
+
+		_leftsBound = true;
+	}
+
+	/// <summary>
+	///   The inner phase of a <c>Count()</c>: the same narrowing, through the plain accessors. Its rows are
+	///   never handed out, so no left is read for them.
+	/// </summary>
+	public void NarrowIndexedInnerForCount<TExecutor>(ref TExecutor leftQuery) where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue> {
+		var e = new ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor, NoLeftRead<TLeftKey, TLeftValue>>(
+			ref leftQuery, ref _results, _cloneOnAdd, ref _disposer, default, ref Unsafe.NullRef<TResult>());
 		_chainedResolvers.Execute(ref e);
+	}
+
+	/// <summary>True once <see cref="ExecuteIndexedInner{TExecutor}" /> ran over a chain with an inner join: every row carries its left.</summary>
+	public readonly bool LeftsBound => _leftsBound;
+
+	/// <summary>
+	///   What the base read did for the rows besides reading them: the clone-on-add of the left, once per
+	///   row that survived every inner join, and the total.
+	/// </summary>
+	public void SealBoundLefts() {
+		if (_cloneOnAdd) {
+			var rows = _results.ValuesMutable;
+			for (var i = 0; i < rows.Length; i++) {
+				ref var row = ref rows[i];
+				row.Left = row.Left.Clone();
+			}
+		}
+
+		_totalCont = _results.Count;
 	}
 
 	public void Init(int maxCount) {

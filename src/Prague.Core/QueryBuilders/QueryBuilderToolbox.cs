@@ -291,6 +291,14 @@ public interface IUnsafeValueAccessor {
 	/// <summary>This accessor's slot of the row at <paramref name="index" /> — the rows in <see cref="GetKeys{TKey}" />'s order. The fused JoinOne fill's per-row write.</summary>
 	internal ref TRightValue GetSlotAt<TRightValue>(int index);
 
+	/// <summary>
+	///   The <c>Left</c> of the row at <paramref name="index" /> (the row order is <see cref="GetKeys{TKey}" />'s). A join that
+	///   finds its left through a left-side index reads it only when that index no longer lists the left — a writer
+	///   removed it after this query read it — to take the lookup key from the value the row carries. Never on the
+	///   per-row path of a query that is not racing a writer.
+	/// </summary>
+	internal ref TLeft GetLeftAt<TLeft>(int index);
+
 	/// <summary>Drops the rows whose slot here is null / default (an inner fused join's misses), keeping the order of the rest.</summary>
 	internal void PruneNullSlots<TRightValue>();
 

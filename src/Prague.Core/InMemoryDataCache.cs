@@ -1343,6 +1343,9 @@ public sealed class InMemoryDataCache<TKey, TValue>
 
 	internal int Count => _cache.Count;
 
+	/// <summary>The entity store itself, for the eager inner phase's left point read (<see cref="ILeftRead{TKey,TValue}" />).</summary>
+	internal ConcurrentCacheStore<TKey, TValue> Store => _cache;
+
 	internal DataCacheStatisticsCollector StatisticsCollector { get; }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

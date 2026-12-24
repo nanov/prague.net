@@ -1774,6 +1774,10 @@ internal ref struct UnsafeRightAccessor<TKey, TJoinResult>
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight<TRightValue>())!;
 
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
 	/// <summary>Drops the rows whose slot <c>Right</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void PruneNullSlots<TRightValue>()
@@ -1889,6 +1893,165 @@ internal readonly struct RightNonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRightAccessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRightBindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRightBindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new RightNonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new RightNonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new RightNonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new RightNonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new RightNonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new RightNonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight2Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -1934,6 +2097,10 @@ internal ref struct UnsafeRight2Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight2<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right2</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2050,6 +2217,165 @@ internal readonly struct Right2NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight2<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight2Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight2BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight2BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight2<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight2<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight2<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right2</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight2<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right2</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right2NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right2</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right2NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right2</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right2NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right2</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right2NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right2</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right2NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right2NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight3Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2095,6 +2421,10 @@ internal ref struct UnsafeRight3Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight3<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right3</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2211,6 +2541,165 @@ internal readonly struct Right3NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight3<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight3Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight3BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight3BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight3<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight3<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight3<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right3</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight3<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right3</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right3NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right3</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right3NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right3</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right3NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right3</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right3NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right3</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right3NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right3NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight4Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2256,6 +2745,10 @@ internal ref struct UnsafeRight4Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight4<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right4</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2372,6 +2865,165 @@ internal readonly struct Right4NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight4<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight4Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight4BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight4BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight4<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight4<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight4<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right4</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight4<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right4</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right4NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right4</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right4NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right4</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right4NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right4</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right4NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right4</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right4NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right4NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight5Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2417,6 +3069,10 @@ internal ref struct UnsafeRight5Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight5<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right5</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2533,6 +3189,165 @@ internal readonly struct Right5NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight5<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight5Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight5BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight5BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight5<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight5<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight5<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right5</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight5<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right5</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right5NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right5</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right5NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right5</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right5NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right5</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right5NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right5</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right5NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right5NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight6Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2578,6 +3393,10 @@ internal ref struct UnsafeRight6Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight6<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right6</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2694,6 +3513,165 @@ internal readonly struct Right6NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight6<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight6Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight6BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight6BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight6<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight6<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight6<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right6</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight6<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right6</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right6NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right6</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right6NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right6</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right6NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right6</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right6NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right6</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right6NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right6NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight7Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2739,6 +3717,10 @@ internal ref struct UnsafeRight7Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight7<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right7</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2855,6 +3837,165 @@ internal readonly struct Right7NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight7<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight7Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight7BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight7BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight7<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight7<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight7<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right7</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight7<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right7</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right7NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right7</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right7NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right7</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right7NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right7</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right7NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right7</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right7NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right7NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight8Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -2900,6 +4041,10 @@ internal ref struct UnsafeRight8Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight8<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right8</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3016,6 +4161,165 @@ internal readonly struct Right8NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight8<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight8Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight8BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight8BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight8<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight8<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight8<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right8</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight8<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right8</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right8NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right8</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right8NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right8</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right8NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right8</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right8NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right8</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right8NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right8NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight9Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3061,6 +4365,10 @@ internal ref struct UnsafeRight9Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight9<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right9</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3177,6 +4485,165 @@ internal readonly struct Right9NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight9<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight9Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight9BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight9BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight9<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight9<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight9<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right9</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight9<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right9</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right9NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right9</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right9NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right9</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right9NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right9</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right9NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right9</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right9NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right9NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight10Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3222,6 +4689,10 @@ internal ref struct UnsafeRight10Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight10<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right10</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3338,6 +4809,165 @@ internal readonly struct Right10NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight10<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight10Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight10BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight10BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight10<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight10<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight10<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right10</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight10<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right10</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right10NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right10</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right10NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right10</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right10NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right10</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right10NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right10</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right10NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right10NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight11Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3383,6 +5013,10 @@ internal ref struct UnsafeRight11Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight11<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right11</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3499,6 +5133,165 @@ internal readonly struct Right11NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight11<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight11Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight11BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight11BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight11<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight11<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight11<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right11</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight11<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right11</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right11NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right11</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right11NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right11</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right11NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right11</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right11NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right11</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right11NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right11NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight12Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3544,6 +5337,10 @@ internal ref struct UnsafeRight12Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight12<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right12</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3660,6 +5457,165 @@ internal readonly struct Right12NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight12<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight12Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight12BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight12BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight12<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight12<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight12<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right12</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight12<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right12</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right12NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right12</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right12NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right12</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right12NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right12</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right12NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right12</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right12NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right12NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight13Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3705,6 +5661,10 @@ internal ref struct UnsafeRight13Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight13<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right13</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3821,6 +5781,165 @@ internal readonly struct Right13NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight13<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight13Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight13BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight13BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight13<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight13<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight13<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right13</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight13<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right13</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right13NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right13</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right13NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right13</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right13NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right13</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right13NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right13</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right13NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right13NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight14Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -3866,6 +5985,10 @@ internal ref struct UnsafeRight14Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight14<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right14</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3982,6 +6105,165 @@ internal readonly struct Right14NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight14<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight14Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight14BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight14BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight14<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight14<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight14<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right14</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight14<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right14</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right14NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right14</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right14NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right14</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right14NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right14</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right14NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right14</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right14NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right14NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 internal ref struct UnsafeRight15Accessor<TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
 	where TKey : IEquatable<TKey>
@@ -4027,6 +6309,10 @@ internal ref struct UnsafeRight15Accessor<TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight15<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c>Right15</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -4143,6 +6429,165 @@ internal readonly struct Right15NonZeroCountFilter<TKey, TJoinResult>
 		=> value.UnsafeGetRight15<int>() != 0;
 }
 
+/// <summary>
+///   <see cref="UnsafeRight15Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct UnsafeRight15BindingAccessor<TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public UnsafeRight15BindingAccessor(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+
+	public ReadOnlySpan<TKey> Keys => _results.Keys;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRef<TValue>(TKey key) {
+		ref var v = ref _results.GetValueRef(key);
+		if (Unsafe.IsNullRef(ref v))
+			return ref Unsafe.NullRef<TValue>()!;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight15<TValue>())!;
+	}
+
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGetRight15<TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGetRight15<TValue>())!;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRef<TRightValue>(Unsafe.As<TKey1, TKey>(ref key));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetValueRefOrAddDefault<TKey1, TRightValue>(TKey1 key, out bool exists) where TKey1 : IEquatable<TKey1>
+		=> ref GetValueRefOrAddDefault<TRightValue>(Unsafe.As<TKey1, TKey>(ref key), out exists);
+
+	public ReadOnlySpan<TKey1> GetKeys<TKey1>() where TKey1 : IEquatable<TKey1> {
+		var keys = _results.Keys;
+		return Unsafe.As<ReadOnlySpan<TKey>, ReadOnlySpan<TKey1>>(ref keys);
+	}
+
+	/// <summary>THIS accessor's slot (<c>Right15</c>) of the row at <paramref name="index" /> — the row order is <see cref="GetKeys{TKey1}" />'s. The fused JoinOne fill's per-row write (frozen pipeline design §7.1).</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TRightValue GetSlotAt<TRightValue>(int index)
+		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGetRight15<TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
+
+	/// <summary>Drops the rows whose slot <c>Right15</c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneNullSlots<TRightValue>()
+		=> _results.Filter(new Right15NonNullFilter<TKey, TJoinResult, TRightValue>());
+
+	/// <summary>Drops the rows whose slot <c>Right15</c> is an empty <see cref="QueryResults{TInnerValue}"/> — an inner <c>JoinMany</c>'s lefts without a right after the frozen pipeline's post-pass fill (design §7.2 as implemented) — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneEmptyManySlots<TInnerValue>()
+		=> _results.Filter(new Right15NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+
+	/// <summary>Drops the rows whose <see cref="int"/> slot <c>Right15</c> is <c>0</c> — an inner count join's lefts without a right in the frozen pipeline — keeping the order of the rest.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneZeroCountSlots()
+		=> _results.Filter(new Right15NonZeroCountFilter<TKey, TJoinResult>());
+
+	/// <summary>
+	/// Count-join analog of <see cref="RetainNonEmptyManySlots"/>: drops result-map entries where THIS
+	/// accessor's <see cref="int"/> slot (<c>Right15</c>) is <c>0</c>, then narrows
+	/// <paramref name="candidates"/> to the surviving keys. Used by <c>InnerCountJoin</c>. Struct-dispatched
+	/// filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right15NonZeroCountFilter<TKey, TJoinResult>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// Drops result-map entries where THIS accessor's slot (<c>Right15</c>) is
+	/// <see langword="null"/> / <c>default</c>, then narrows <paramref name="candidates"/>
+	/// to the surviving keys. Used by inner-join resolvers (notably LeftSym fan-out) to
+	/// prune stale slots from prior chained resolvers without per-pair miss callbacks.
+	/// Struct-dispatched filter — JIT inlines the Keep check; zero heap allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right15NonNullFilter<TKey, TJoinResult, TRightValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The inner post-walk by key: drops result-map entries whose key <paramref name="keep"/> rejects, then
+	/// narrows <paramref name="candidates"/> to the surviving keys — <see cref="RetainNonNullSlots"/> for a slot
+	/// that cannot be null (a struct right value). Struct-dispatched filter; the slot is not read.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainRows<TKey1, TKeep>(TKeep keep, ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1> {
+		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>
+	/// The first inner join's post-walk: narrows <paramref name="candidates"/> to the result keys without a
+	/// filter pass — every row the first inner join created is a match.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+
+	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void PruneRows<TKey1, TKeep>(TKeep keep)
+		where TKey1 : IEquatable<TKey1>
+		where TKeep : struct, IRowKeyPredicate<TKey1>
+		=> _results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+
+	/// <summary>
+	/// JoinMany analog of <see cref="RetainNonNullSlots"/>: drops result-map entries
+	/// where THIS accessor's slot is an empty <see cref="QueryResults{TInnerValue}"/>
+	/// (Count == 0 — either no rights matched the leftKey, or filter rejected them all),
+	/// then narrows <paramref name="candidates"/> to surviving keys. Used by InnerJoinMany.
+	/// Struct-dispatched filter — zero allocation.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+		_results.Filter(new Right15NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+	}
+}
+
 #endregion
 
 #region Generated Processor Structs
@@ -4171,27 +6616,127 @@ internal ref struct PrepareIndexedInnerProcessor<TLeftKey, TLeftValue, TExecutor
 	}
 }
 
-internal ref struct ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor> : IResolverExecutor
+// TLeftRead: how the first inner join of the chain reads a left when it reserves a row (ILeftRead). The
+// first inner join is the only one that creates rows — every later one meets candidates narrowed to the
+// row keys — so it alone runs through the binding accessor; NoLeftRead (a Count) binds nothing.
+internal ref struct ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor, TLeftRead> : IResolverExecutor
 	where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
-	where TResult : IJoinResult {
+	where TResult : IJoinResult<TLeftValue>
+	where TLeftRead : struct, ILeftRead<TLeftKey, TLeftValue> {
 	private ref TExecutor _leftQuery;
 	private readonly bool _cloneOnAdd;
 	private ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> _results;
 	private ref QueryResultsDisposer _disposer;
+	private ref TResult _sink;
+	private readonly TLeftRead _read;
 	private bool _isFirst;
+	private bool _narrowPending;
 
-	public ExecuteIndexedInnerProcessor(ref TExecutor leftQuery, ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results, bool cloneOnAdd,ref QueryResultsDisposer disposer) {
+	public ExecuteIndexedInnerProcessor(ref TExecutor leftQuery, ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results, bool cloneOnAdd, ref QueryResultsDisposer disposer, TLeftRead read, ref TResult sink) {
 		_leftQuery = ref leftQuery;
 		_cloneOnAdd = cloneOnAdd;
 		_disposer = ref disposer;
 		_results = ref results;
+		_read = read;
+		_sink = ref sink;
 		_isFirst = true;
 	}
 
 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
 		if (!resolver.Inner)
 			return;
+		if (TLeftRead.Binds && _isFirst) {
+			switch (position) {
+				case 1: {
+					var a = new UnsafeRightBindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 2: {
+					var a = new UnsafeRight2BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 3: {
+					var a = new UnsafeRight3BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 4: {
+					var a = new UnsafeRight4BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 5: {
+					var a = new UnsafeRight5BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 6: {
+					var a = new UnsafeRight6BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 7: {
+					var a = new UnsafeRight7BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 8: {
+					var a = new UnsafeRight8BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 9: {
+					var a = new UnsafeRight9BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 10: {
+					var a = new UnsafeRight10BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 11: {
+					var a = new UnsafeRight11BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 12: {
+					var a = new UnsafeRight12BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 13: {
+					var a = new UnsafeRight13BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 14: {
+					var a = new UnsafeRight14BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+				case 15: {
+					var a = new UnsafeRight15BindingAccessor<TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+			}
+			_isFirst = false;
+			_narrowPending = true;
+			return;
+		}
+
+		// The binding accessor leaves the candidates as they were: a sole inner join has no reader for them
+		// (the base read is skipped). A later inner resolver does read them, and relies on them being a subset
+		// of the row keys so that it never creates a row — so they are narrowed here, once.
+		if (_narrowPending) {
+			_narrowPending = false;
+			_leftQuery.Candidates.IntersectWith(_results.Keys);
+		}
+
 		switch (position) {
 			case 1: {
 				var a = new UnsafeRightAccessor<TLeftKey, TResult>(ref _results);

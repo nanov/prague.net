@@ -293,8 +293,11 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			}
 
 			if (fanOut.DistinctRights == 0) {
-				// No left has any right — Inner semantic narrows to empty.
-				candidates.IntersectWith(ReadOnlySpan<TLeftKey>.Empty);
+				// No left has any right — Inner semantic narrows to empty. Through the post-walk, not by
+				// emptying the candidates alone: the slots materialised above (a left with an empty bucket)
+				// and the rows an earlier chained inner join created must go with them, or they surface as
+				// rows this join never matched.
+				accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 				return;
 			}
 
@@ -305,7 +308,7 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			ExecutePairs(ref fanOut, ref container);
 
 			// Post-walk: drop slots with QueryResults.Count == 0 (no rights or all filtered out)
-			// and narrow candidates to surviving keys. Subsequent base execute fills Left for survivors.
+			// and narrow candidates to surviving keys. The first inner join's accessor bound each row's Left as it created it.
 			accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 		}
 		finally {
@@ -540,8 +543,9 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 			}
 
 			if (!anyPairs) {
-				// No left has any right — Inner semantic narrows to empty.
-				candidates.IntersectWith(ReadOnlySpan<TLeftKey>.Empty);
+				// No left has any right — Inner semantic narrows to empty. Through the post-walk, so the
+				// slots materialised above and an earlier inner join's rows go too (see the right-list resolver).
+				accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 				return;
 			}
 
@@ -551,7 +555,7 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 			ExecutePairs(ref fanOut, ref inner);
 
 			// Post-walk: drop slots with QueryResults.Count == 0 (no rights or all filtered out)
-			// and narrow candidates to surviving keys. Subsequent base execute fills Left for survivors.
+			// and narrow candidates to surviving keys. The first inner join's accessor bound each row's Left as it created it.
 			accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 		}
 		finally {
@@ -862,8 +866,8 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	/// Inner-join attach: materialize a slot for every candidate parent so the shared <see cref="Execute"/>
 	/// fill path (which writes through existing slots) populates them, then <c>RetainNonEmptyManySlots</c>
 	/// drops parents whose inner collection stayed empty (no children, or all inner-join-dropped) and
-	/// narrows <paramref name="leftQuery"/>'s candidates to the survivors — the subsequent base execute
-	/// fills <c>Left</c> for those only.
+	/// narrows <paramref name="leftQuery"/>'s candidates to the survivors. As the first inner join of a
+	/// chain it materializes through the binding accessor, so every slot is created with its <c>Left</c>.
 	/// </summary>
 	void IJoinResolver.UnsafeExecuteIndexedInner<TAccessor, TExecutor>(
 		ref TAccessor accessor,
@@ -875,9 +879,15 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 		if (!candidates.IsInitlized || candidates.Count == 0)
 			return;
 
-		// Materialize each candidate parent's Many slot (Left stays default until base execute).
-		foreach (var parentKey in candidates)
+		// Materialize each candidate parent's Many slot (the first inner join's accessor binds its Left with it).
+		// Only a parent with children can keep its row: Execute fills nothing for the rest and the post-walk
+		// drops them, so reserving them would read a left (binding accessor) for a row that cannot survive.
+		foreach (var parentKey in candidates) {
+			var bucket = _rightIndex.GetValuesUnsafe(parentKey);
+			if (bucket is null || bucket.Count == 0)
+				continue;
 			_ = accessor.GetValueRefOrAddDefault<TLeftKey, QueryResults<TInnerResult>>(parentKey, out _);
+		}
 
 		// Same union → inner-execute → scatter as the outer path, now over the materialized slots.
 		Execute(ref accessor, cloneOnAdd, ref disposer);

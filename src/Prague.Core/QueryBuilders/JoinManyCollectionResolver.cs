@@ -241,8 +241,9 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 			}
 
 			if (!anyPairs) {
-				// No left has any right — Inner semantic narrows to empty.
-				candidates.IntersectWith(ReadOnlySpan<TLeftKey>.Empty);
+				// No left has any right — Inner semantic narrows to empty. Through the post-walk, so the
+				// slots materialised above and an earlier inner join's rows go too (see JoinManyRightListIndexResolver).
+				accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 				return;
 			}
 
@@ -252,7 +253,7 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 			ExecutePairs(ref fanOut, ref inner);
 
 			// Post-walk: drop slots with QueryResults.Count == 0 (no rights or all filtered out)
-			// and narrow candidates to surviving keys. Subsequent base execute fills Left for survivors.
+			// and narrow candidates to surviving keys. The first inner join's accessor bound each row's Left as it created it.
 			accessor.RetainNonEmptyManySlots<TLeftKey, TRightValue>(ref candidates);
 		}
 		finally {

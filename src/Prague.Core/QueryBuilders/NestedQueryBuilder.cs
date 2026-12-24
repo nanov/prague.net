@@ -155,6 +155,22 @@ public interface ICandidatesExecutor<TLeftKey, TLeftValue> : IUnsafeCandidatesEx
 
 	[UnscopedRef]
 	internal ref ValueSet<TLeftKey, DefaultKeyComparer<TLeftKey>> Candidates { get; }
+
+	// The three members below serve the eager indexed-inner phase, which binds a row's left when it
+	// reserves the row (ILeftRead) instead of in a base read afterwards. Abstract on purpose: a default
+	// body would box the struct executor on a constrained call.
+
+	/// <summary>The left store the inner phase point-reads a left from.</summary>
+	internal ConcurrentCacheStore<TLeftKey, TLeftValue> BaseStore { get; }
+
+	/// <summary>The left query's <c>Where</c> predicate, or <see langword="null" /> without one.</summary>
+	internal Predicate<TLeftValue>? BaseFilter { get; }
+
+	/// <summary>
+	///   <see cref="ExecuteBase{TContainer}" /> without the read, for an execution whose inner phase already
+	///   bound every row's left: same one-shot contract (throws once disposed, releases the candidates).
+	/// </summary>
+	internal void ConsumeBase();
 }
 
 

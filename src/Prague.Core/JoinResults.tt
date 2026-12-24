@@ -234,10 +234,16 @@ public readonly struct JoinResult<<#= typeParamsStr #>> : <#= interfaceStr #> {
 #region Generated UnsafeRightXAccessor Structs
 
 <#
-	// Generate UnsafeRightXAccessor structs for Right, Right2, Right3, Right4, Right5
+	// Generate UnsafeRightXAccessor structs for Right, Right2, Right3, Right4, Right5 — and, per slot, its
+	// binding twin (variant 1): the same accessor, except that it reads the left when it creates a row.
+	// The twin is emitted from this one body so the two cannot drift; only the header and
+	// GetValueRefOrAddDefault differ.
 	for (int i = 1; i <= MaxJoinResults; i++) {
 		var propName = GetPropName(i - 1);
-		var accessorName = $"Unsafe{propName}Accessor";
+	for (int variant = 0; variant < 2; variant++) {
+		var binding = variant == 1;
+		var accessorName = binding ? $"Unsafe{propName}BindingAccessor" : $"Unsafe{propName}Accessor";
+		if (!binding) {
 #>
 internal ref struct <#= accessorName #><TKey, TJoinResult>
 	: IUnsafeValueAccessor<TKey>
@@ -250,6 +256,35 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	public <#= accessorName #>(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results) {
 		_results = ref results;
 	}
+<#
+		} else {
+#>
+/// <summary>
+///   <see cref="Unsafe<#= propName #>Accessor{TKey,TJoinResult}" /> for the FIRST inner join of an eager chain — the join
+///   that creates the result rows. A row and its left are created together: the left is read from the store
+///   (<typeparamref name="TLeftRead" />) at the reservation, so a left removed afterwards stays in the result of
+///   the query that matched it and no row can exist with a default <c>Left</c>. A key with no left at that
+///   instant gets no row; the resolver's write lands in the sink instead.
+/// </summary>
+internal ref struct <#= accessorName #><TKey, TLeft, TJoinResult, TLeftRead>
+	: IUnsafeValueAccessor<TKey>
+	where TKey : IEquatable<TKey>
+	where TJoinResult : IJoinResult<TLeft>
+	where TLeftRead : struct, ILeftRead<TKey, TLeft> {
+
+	private ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> _results;
+	private ref TJoinResult _sink;
+	private TLeftRead _read;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public <#= accessorName #>(ref ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>> results, TLeftRead read, ref TJoinResult sink) {
+		_results = ref results;
+		_read = read;
+		_sink = ref sink;
+	}
+<#
+		}
+#>
 
 	public ReadOnlySpan<TKey> Keys => _results.Keys;
 
@@ -261,11 +296,34 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 		return ref Unsafe.AsRef(in v.UnsafeGet<#= propName #><TValue>())!;
 	}
 
+<#
+		if (!binding) {
+#>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
 		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
 		return ref Unsafe.AsRef(in v.UnsafeGet<#= propName #><TValue>())!;
 	}
+<#
+		} else {
+#>
+	// Read first, reserve second: a miss then needs no un-add from the map. A key reserved twice (a left a
+	// concurrent move shows in two buckets) re-reads and rewrites its left.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref TValue GetValueRefOrAddDefault<TValue>(TKey key, out bool exists) {
+		if (!_read.TryRead(key, out var left)) {
+			exists = false;
+			return ref Unsafe.AsRef(in _sink.UnsafeGet<#= propName #><TValue>())!;
+		}
+
+		ref var v = ref _results.GetValueRefOrAddDefault(key, out exists);
+		// The typed Left, as the base read's Add wrote it: no generic-method hop per row.
+		v.Left = left;
+		return ref Unsafe.AsRef(in v.UnsafeGet<#= propName #><TValue>())!;
+	}
+<#
+		}
+#>
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetValueRef<TKey1, TRightValue>(TKey1 key) where TKey1 : IEquatable<TKey1>
@@ -284,6 +342,10 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ref TRightValue GetSlotAt<TRightValue>(int index)
 		=> ref Unsafe.AsRef(in _results.ValuesMutable[index].UnsafeGet<#= propName #><TRightValue>())!;
+
+	/// <summary>The <c>Left</c> of the row at <paramref name="index" />: the cold fallback of a left-index join whose index no longer lists the left.</summary>
+	public ref TLeftValue GetLeftAt<TLeftValue>(int index)
+		=> ref _results.ValuesMutable[index].UnsafeGetLeft<TLeftValue>();
 
 	/// <summary>Drops the rows whose slot <c><#= propName #></c> is <see langword="null"/> / <c>default</c> — an inner fused join's misses — keeping the order of the rest.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -309,8 +371,19 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void RetainNonZeroCountSlots<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
 		_results.Filter(new <#= propName #>NonZeroCountFilter<TKey, TJoinResult>());
+<#
+		if (!binding) {
+#>
 		var keys = _results.Keys;
 		Unsafe.As<ValueSet<TKey1, DefaultKeyComparer<TKey1>>, ValueSet<TKey, DefaultKeyComparer<TKey>>>(ref candidates).IntersectWith(keys);
+<#
+		} else {
+#>
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+<#
+		}
+#>
 	}
 
 	/// <summary>
@@ -323,8 +396,19 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void RetainNonNullSlots<TKey1, TRightValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
 		_results.Filter(new <#= propName #>NonNullFilter<TKey, TJoinResult, TRightValue>());
+<#
+		if (!binding) {
+#>
 		var keys = _results.Keys;
 		Unsafe.As<ValueSet<TKey1, DefaultKeyComparer<TKey1>>, ValueSet<TKey, DefaultKeyComparer<TKey>>>(ref candidates).IntersectWith(keys);
+<#
+		} else {
+#>
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+<#
+		}
+#>
 	}
 
 	/// <summary>
@@ -337,8 +421,19 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 		where TKey1 : IEquatable<TKey1>
 		where TKeep : struct, IRowKeyPredicate<TKey1> {
 		_results.Filter(new RowKeyFilter<TKey, TJoinResult, TKey1, TKeep>(keep));
+<#
+		if (!binding) {
+#>
 		var keys = _results.Keys;
 		Unsafe.As<ValueSet<TKey1, DefaultKeyComparer<TKey1>>, ValueSet<TKey, DefaultKeyComparer<TKey>>>(ref candidates).IntersectWith(keys);
+<#
+		} else {
+#>
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+<#
+		}
+#>
 	}
 
 	/// <summary>
@@ -347,8 +442,19 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void NarrowCandidatesToRows<TKey1>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
+<#
+		if (!binding) {
+#>
 		var keys = _results.Keys;
 		Unsafe.As<ValueSet<TKey1, DefaultKeyComparer<TKey1>>, ValueSet<TKey, DefaultKeyComparer<TKey>>>(ref candidates).IntersectWith(keys);
+<#
+		} else {
+#>
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+<#
+		}
+#>
 	}
 
 	/// <summary>Drops the rows whose key <paramref name="keep"/> rejects, keeping the order of the rest — <see cref="PruneNullSlots"/> for a struct right value.</summary>
@@ -368,11 +474,25 @@ internal ref struct <#= accessorName #><TKey, TJoinResult>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void RetainNonEmptyManySlots<TKey1, TInnerValue>(ref ValueSet<TKey1, DefaultKeyComparer<TKey1>> candidates) where TKey1 : IEquatable<TKey1> {
 		_results.Filter(new <#= propName #>NonEmptyManyFilter<TKey, TJoinResult, TInnerValue>());
+<#
+		if (!binding) {
+#>
 		var keys = _results.Keys;
 		Unsafe.As<ValueSet<TKey1, DefaultKeyComparer<TKey1>>, ValueSet<TKey, DefaultKeyComparer<TKey>>>(ref candidates).IntersectWith(keys);
+<#
+		} else {
+#>
+		// Deferred: nothing reads the candidates after a sole inner join. ExecuteIndexedInnerProcessor narrows
+		// them to the row keys once, before a later inner resolver that needs it.
+<#
+		}
+#>
 	}
 }
 
+<#
+		if (!binding) {
+#>
 internal readonly struct <#= propName #>NonNullFilter<TKey, TJoinResult, TRightValue>
 	: ValueDictionary<TKey, TJoinResult, DefaultKeyComparer<TKey>>.IValueDictionaryFilter<TKey, TJoinResult>
 	where TKey : IEquatable<TKey>
@@ -401,6 +521,8 @@ internal readonly struct <#= propName #>NonZeroCountFilter<TKey, TJoinResult>
 }
 
 <#
+		}
+	}
 	}
 #>
 #endregion
@@ -431,27 +553,65 @@ internal ref struct PrepareIndexedInnerProcessor<TLeftKey, TLeftValue, TExecutor
 	}
 }
 
-internal ref struct ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor> : IResolverExecutor
+// TLeftRead: how the first inner join of the chain reads a left when it reserves a row (ILeftRead). The
+// first inner join is the only one that creates rows — every later one meets candidates narrowed to the
+// row keys — so it alone runs through the binding accessor; NoLeftRead (a Count) binds nothing.
+internal ref struct ExecuteIndexedInnerProcessor<TLeftKey, TLeftValue, TResult, TExecutor, TLeftRead> : IResolverExecutor
 	where TExecutor : struct, ICandidatesExecutor<TLeftKey, TLeftValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
-	where TResult : IJoinResult {
+	where TResult : IJoinResult<TLeftValue>
+	where TLeftRead : struct, ILeftRead<TLeftKey, TLeftValue> {
 	private ref TExecutor _leftQuery;
 	private readonly bool _cloneOnAdd;
 	private ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> _results;
 	private ref QueryResultsDisposer _disposer;
+	private ref TResult _sink;
+	private readonly TLeftRead _read;
 	private bool _isFirst;
+	private bool _narrowPending;
 
-	public ExecuteIndexedInnerProcessor(ref TExecutor leftQuery, ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results, bool cloneOnAdd,ref QueryResultsDisposer disposer) {
+	public ExecuteIndexedInnerProcessor(ref TExecutor leftQuery, ref ValueDictionary<TLeftKey, TResult, DefaultKeyComparer<TLeftKey>> results, bool cloneOnAdd, ref QueryResultsDisposer disposer, TLeftRead read, ref TResult sink) {
 		_leftQuery = ref leftQuery;
 		_cloneOnAdd = cloneOnAdd;
 		_disposer = ref disposer;
 		_results = ref results;
+		_read = read;
+		_sink = ref sink;
 		_isFirst = true;
 	}
 
 	public void Process<TResolver>(int position, ref TResolver resolver) where TResolver : struct, IJoinResolver {
 		if (!resolver.Inner)
 			return;
+		if (TLeftRead.Binds && _isFirst) {
+			switch (position) {
+<#
+	for (int i = 1; i <= MaxJoinResults; i++) {
+		var propName = GetPropName(i - 1);
+		var accessorName = $"Unsafe{propName}BindingAccessor";
+#>
+				case <#= i #>: {
+					var a = new <#= accessorName #><TLeftKey, TLeftValue, TResult, TLeftRead>(ref _results, _read, ref _sink);
+					resolver.UnsafeExecuteIndexedInner(ref a, ref _leftQuery, _cloneOnAdd, true, ref _disposer);
+					break;
+				}
+<#
+	}
+#>
+			}
+			_isFirst = false;
+			_narrowPending = true;
+			return;
+		}
+
+		// The binding accessor leaves the candidates as they were: a sole inner join has no reader for them
+		// (the base read is skipped). A later inner resolver does read them, and relies on them being a subset
+		// of the row keys so that it never creates a row — so they are narrowed here, once.
+		if (_narrowPending) {
+			_narrowPending = false;
+			_leftQuery.Candidates.IntersectWith(_results.Keys);
+		}
+
 		switch (position) {
 <#
 	for (int i = 1; i <= MaxJoinResults; i++) {

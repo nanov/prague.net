@@ -341,8 +341,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			// GetValueRefOrAddDefault: outer path always finds an existing slot (slot was created by
-			// the outer base execute via rc.Add); inner path creates the slot here (outer base execute
-			// runs AFTER the inner resolver and fills in the Left side for the survivor set).
+			// the outer base execute via rc.Add); inner path creates the slot here — the first inner join
+			// through the binding accessor, which reads the row's Left as it reserves it.
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
 			valueRef = _cloneOnAdd ? result.Clone() : result;
 			return 0;
@@ -474,8 +474,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	/// hasn't run yet). For each candidate, builds a <c>JoinedKeyPair</c>, runs the paired
 	/// core which looks up <c>rightCache</c> and calls <c>container.Add</c> only on matches.
 	/// Container's <c>Add</c> uses <c>GetValueRefOrAddDefault</c> to create the slot in
-	/// <c>_results</c> with the right value written; the <c>Left</c> slot stays default until
-	/// the outer base execute fills it after this method returns. Finally we narrow
+	/// <c>_results</c> with the right value written; the first inner join's accessor
+	/// reads the row's <c>Left</c> in the same step (binding accessor). Finally we narrow
 	/// <c>leftQuery.Candidates</c> to the keys that produced a match — so the outer base
 	/// execute only walks the survivor set.
 	/// </summary>
@@ -797,6 +797,12 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 			return false;
 		}
 
+		return TryRightKeyOf(lookup, out rightKey);
+	}
+
+	// The tail of TryRightKey: lookup key → right key.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool TryRightKeyOf(TLookupKey lookup, [MaybeNullWhen(false)] out TRightKey rightKey) {
 		if (RightIndex is null) {
 			if (TSelector.IsIdentity) {
 				rightKey = Unsafe.As<TLookupKey, TRightKey>(ref lookup);
@@ -809,6 +815,70 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		}
 
 		return RightIndex.TryGetValue(TSelector.IsIdentity ? Unsafe.As<TLookupKey, TRightIndexKey>(ref lookup) : Selector.Select(lookup), out rightKey!);
+	}
+
+	// ── A left the index no longer lists ─────────────────────────────────────
+	//
+	// The joins below run over rows that already carry their Left. Removing a left also takes it out of this
+	// index, so the reverse map can miss a left the row holds — the join would leave its right null, or an
+	// inner one would drop a row an earlier join reserved, although the left's own key points at a resident
+	// right. On that miss, and only then, the lookup key is the one the index's selector gives for the Left in
+	// the row. A query that is not racing a writer never gets here: the reverse map lists every resident left.
+
+	/// <summary>
+	///   <see cref="TryRightKey" /> for the row at <paramref name="index" />: the reverse map, then — on a miss —
+	///   the lookup key of the Left the row carries.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool TryRightKeyAt<TAccessor>(ref TAccessor accessor, int index, TLeftKey leftKey, [MaybeNullWhen(false)] out TRightKey rightKey)
+		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct {
+		if (!LeftIndex.Reverse.TryGetValue(leftKey, out var lookup) && !TryLookupKeyOfRow(ref accessor, index, leftKey, out lookup)) {
+			rightKey = default;
+			return false;
+		}
+
+		return TryRightKeyOf(lookup, out rightKey);
+	}
+
+	/// <summary><see cref="LookupRight" /> for the row at <paramref name="index" />, through <see cref="TryRightKeyAt{TAccessor}" />.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private bool LookupRightAt<TAccessor>(ref TAccessor accessor, int index, TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right)
+		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct {
+		if (!TryRightKeyAt(ref accessor, index, leftKey, out var rightKey) || !_rightStore.TryGet(rightKey, out right)) {
+			right = default;
+			return false;
+		}
+
+		// TFilter.IsNoOp is JIT-folded: an unfiltered join keeps the bare read with no test per row.
+		if (TFilter.IsNoOp || _fusedFilter is null || _fusedFilter(right))
+			return true;
+		right = default;
+		return false;
+	}
+
+	// Cold, and kept out of line so the per-row loops stay the size they were. A struct Left is left to the
+	// index: a default struct is a value, so a row whose Left was never written (a Count narrows without
+	// reading lefts) could not be told from one that carries it. A reference Left that is null is such a row.
+	// A selector that throws is a miss, as it was before this fallback existed: a left whose selector threw
+	// when it was written is resident but unlisted (the store is written before the indexes), and a query —
+	// which never fails — must not start throwing for it.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private bool TryLookupKeyOfRow<TAccessor>(ref TAccessor accessor, int index, TLeftKey leftKey, [MaybeNullWhen(false)] out TLookupKey lookup)
+		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct {
+		if (!typeof(TLeftValue).IsValueType) {
+			var left = accessor.GetLeftAt<TLeftValue>(index);
+			if (left is not null) {
+				try {
+					lookup = LeftIndex.KeySelector(leftKey, left);
+					return lookup is not null;
+				} catch {
+					// Falls through to the miss.
+				}
+			}
+		}
+
+		lookup = default;
+		return false;
 	}
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint) {
@@ -835,7 +905,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		try {
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
-				if (LookupRight(keys[i], out var right)) {
+				if (LookupRightAt(ref accessor, i, keys[i], out var right)) {
 					slot = cloneOnAdd ? right.Clone() : right;
 					continue;
 				}
@@ -869,7 +939,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		var misses = 0;
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
-			if (LookupRight(keys[i], out var right)) {
+			if (LookupRightAt(ref accessor, i, keys[i], out var right)) {
 				slot = cloneOnAdd ? right.Clone() : right;
 			} else {
 				slot = default!;
@@ -940,9 +1010,9 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	/// Inner fan-out: receives <c>(set-of-lefts, rightValue)</c>, filters by the outer
 	/// query's candidate set (so we only emit lefts that are still in scope), and creates
 	/// new slots in <c>_results</c> for survivors via <c>GetValueRefOrAddDefault</c>.
-	/// The outer base-execute runs AFTER us and fills in the Left side for the slots we
-	/// created; lefts dropped here are absent from <c>_results</c> and from the narrowed
-	/// candidate set, satisfying the inner-join semantic.
+	/// As the first inner join of a chain it runs through the binding accessor, which reads a slot's
+	/// Left as it creates the slot — no base read follows. Lefts dropped here are absent from
+	/// <c>_results</c> and from the narrowed candidate set, satisfying the inner-join semantic.
 	/// </summary>
 	private ref struct InnerFanOutContainer<TAccessor>
 		: IJoinedResultContainer<LeftKeySetView<TLeftKey>, TRightValue>
@@ -1136,7 +1206,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		var handedOff = false;
 		try {
 			for (var i = 0; i < leftKeys.Length; i++) {
-				if (TryRightKey(leftKeys[i], out var rightKey)) {
+				if (TryRightKeyAt(ref accessor, i, leftKeys[i], out var rightKey)) {
 					// The pair's JoinedKey is never read on this path: the slot is the join.
 					pairs.AddOrFind(new JoinedKeyPair<LeftKeySetView<TLeftKey>, TRightKey>(default, rightKey), out var slot);
 					rowSlots[i] = slot;
@@ -1208,6 +1278,25 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		ref var candidates = ref leftQuery.GetCandidates<TLeftKey>();
 		if (!candidates.IsInitlized || candidates.Count == 0)
 			return;
+
+		// A later inner join without a filter callback (TFilter.IsNoOp is JIT-folded): an earlier inner join
+		// reserved the rows and the candidates are exactly their keys, so each row is answered on its own — the
+		// frozen fused fill's per-row lookup — instead of seeding a pair per lookup key and walking each right's
+		// index bucket for the lefts in scope. The bucket walk cannot reach a left a writer took out of the
+		// index after its row was reserved; the per-row lookup falls back to the Left the row carries
+		// (TryRightKeyAt). No pair set, no paired core, nothing rented for a reference right. The first inner
+		// join keeps the fan-out: it has no rows yet, and it is what creates them.
+		if (!isFirst && TFilter.IsNoOp) {
+			if (typeof(TRightValue).IsValueType) {
+				// A default struct slot is not null: the misses are dropped by key, then the candidates narrowed.
+				if (FillRowsPruningMisses(ref accessor, cloneOnAdd))
+					accessor.NarrowCandidatesToRows(ref candidates);
+			} else if (FillRows(ref accessor, cloneOnAdd) != 0) {
+				accessor.RetainNonNullSlots<TLeftKey, TRightValue>(ref candidates);
+			}
+
+			return;
+		}
 
 		var pairs = new ValueSet<JoinedKeyPair<LeftKeySetView<TLeftKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TLeftKey>, TRightKey>>>(candidates.Count);
 		var shared = new JoinOneSharedRights<LeftKeySetView<TLeftKey>>();
@@ -1496,7 +1585,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			// Outer path finds an existing slot (created by the outer base execute);
-			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
+			// Inner path creates the slot here (the first inner join's binding accessor reads its Left with it).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
 			valueRef = _cloneOnAdd ? result.Clone() : result;
 			return 0;
@@ -1945,7 +2034,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			// Outer path finds an existing slot (created by the outer base execute);
-			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
+			// Inner path creates the slot here (the first inner join's binding accessor reads its Left with it).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
 			valueRef = _cloneOnAdd ? result.Clone() : result;
 			return 0;
