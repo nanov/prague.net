@@ -186,8 +186,7 @@ internal abstract class KafkaCacheHandler {
 
 internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 	where TKey : IEquatable<TKey>
-	where TVlaue : class, IDataCacheItem<TKey, TVlaue>, IEnrichable<TVlaue>, ICacheEquatable<TVlaue>, IPragueMetadataSettable,
-	ICacheClonable<TVlaue>
+	where TVlaue : class, IDataCacheItem<TKey, TVlaue>, IEnrichable<TVlaue>, ICacheEquatable<TVlaue>, IPragueMetadataSettable
 	where TCacheEntity : IDataCache<TKey, TVlaue> {
 	private readonly CacheFeedApplier<TCacheEntity, TKey, TVlaue> _applier;
 	private readonly Enricher<TVlaue> _enricher;

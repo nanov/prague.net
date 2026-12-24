@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 internal static class QueryResultMarshal {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static QueryResults<T> Clone<T>(this QueryResults<T> source) where T : ICacheClonable<T> {
+	public static QueryResults<T> Clone<T>(this QueryResults<T> source) {
 		if (typeof(T).IsValueType)
 			CloneInPlaceValueType(source.AsSpan());
 		else
@@ -14,7 +14,7 @@ internal static class QueryResultMarshal {
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static QueryResults<T> CloneInPlace<T>(this QueryResults<T> source) where T : ICacheClonable<T> {
+	public static QueryResults<T> CloneInPlace<T>(this QueryResults<T> source) {
 		if (typeof(T).IsValueType)
 			CloneInPlaceValueType(source.AsSpan());
 		else
@@ -23,7 +23,7 @@ internal static class QueryResultMarshal {
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void CloneInPlace<T>(Span<T> source) where T : ICacheClonable<T> {
+	public static void CloneInPlace<T>(Span<T> source) {
 		if (typeof(T).IsValueType)
 			CloneInPlaceValueType(source);
 		else
@@ -61,7 +61,7 @@ internal static class QueryResultMarshal {
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private static void CloneInPlaceValueType<T>(Span<T> source) where T : ICacheClonable<T> {
+	private static void CloneInPlaceValueType<T>(Span<T> source) {
 		var count = (nuint)source.Length;
 		var destination = source;
 
@@ -73,15 +73,15 @@ internal static class QueryResultMarshal {
 
 		// unroll loop
 		for (; i < unrolledEnd; i += 4) {
-			Unsafe.Add(ref destStart, i) = Unsafe.Add(ref sourceStart, i).Clone();
-			Unsafe.Add(ref destStart, i + 1) = Unsafe.Add(ref sourceStart, i + 1).Clone();
-			Unsafe.Add(ref destStart, i + 2) = Unsafe.Add(ref sourceStart, i + 2).Clone();
-			Unsafe.Add(ref destStart, i + 3) = Unsafe.Add(ref sourceStart, i + 3).Clone();
+			Unsafe.Add(ref destStart, i) = RowCloner.Clone(Unsafe.Add(ref sourceStart, i));
+			Unsafe.Add(ref destStart, i + 1) = RowCloner.Clone(Unsafe.Add(ref sourceStart, i + 1));
+			Unsafe.Add(ref destStart, i + 2) = RowCloner.Clone(Unsafe.Add(ref sourceStart, i + 2));
+			Unsafe.Add(ref destStart, i + 3) = RowCloner.Clone(Unsafe.Add(ref sourceStart, i + 3));
 		}
 
 		// fill reminder
 		for (; i < count; i++)
-			Unsafe.Add(ref destStart, i) = Unsafe.Add(ref sourceStart, i).Clone();
+			Unsafe.Add(ref destStart, i) = RowCloner.Clone(Unsafe.Add(ref sourceStart, i));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -107,7 +107,7 @@ internal static class QueryResultMarshal {
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private static void CloneInPlaceRefType<T>(Span<T> source) where T : ICacheClonable<T> {
+	private static void CloneInPlaceRefType<T>(Span<T> source) {
 		var count = (nuint)source.Length;
 
 		ref var sourceStart = ref MemoryMarshal.GetReference(source);
@@ -121,16 +121,16 @@ internal static class QueryResultMarshal {
 			ref var s1 = ref Unsafe.Add(ref sourceStart, i + 1);
 			ref var s2 = ref Unsafe.Add(ref sourceStart, i + 2);
 			ref var s3 = ref Unsafe.Add(ref sourceStart, i + 3);
-			if (s0 is not null) s0 = s0.Clone();
-			if (s1 is not null) s1 = s1.Clone();
-			if (s2 is not null) s2 = s2.Clone();
-			if (s3 is not null) s3 = s3.Clone();
+			if (s0 is not null) s0 = RowCloner.Clone(s0);
+			if (s1 is not null) s1 = RowCloner.Clone(s1);
+			if (s2 is not null) s2 = RowCloner.Clone(s2);
+			if (s3 is not null) s3 = RowCloner.Clone(s3);
 		}
 
 		// fill reminder
 		for (; i < count; i++) {
 			ref var s = ref Unsafe.Add(ref sourceStart, i);
-			if (s is not null) s = s.Clone();
+			if (s is not null) s = RowCloner.Clone(s);
 		}
 	}
 
@@ -158,7 +158,7 @@ internal static class QueryResultMarshal {
 		// fill reminder
 		for (; i < count; i++) {
 			ref var s = ref Unsafe.Add(ref sourceStart, i);
-			if (s is not null) cloner.Clone(ref s);// Unsafe.Add(ref destStart, i) = s.Clone();
+			if (s is not null) cloner.Clone(ref s);// Unsafe.Add(ref destStart, i) = RowCloner.Clone(s);
 		}
 	}
 

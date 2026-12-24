@@ -1079,7 +1079,7 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 			foreach (var bucket in tables.Buckets) {
 				for (var node = bucket.Node; node is not null; node = node.Next) {
 					if (predicate(node.Value))
-						array[actualCount++] = node.Value;
+						ArrayStore.Set(array, actualCount++, node.Value);
 				}
 			}
 
@@ -1183,7 +1183,7 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 			var index = 0;
 			foreach (var bucket in tables.Buckets) {
 				for (var node = bucket.Node; node is not null; node = node.Next)
-					values[index++] = node.Value;
+					ArrayStore.Set(values, index++, node.Value);
 			}
 		} finally {
 			ReleaseLocks(locksAcquired);

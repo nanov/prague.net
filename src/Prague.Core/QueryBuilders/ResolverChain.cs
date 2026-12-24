@@ -144,22 +144,20 @@ public struct Resolvers<TPrev, TResolver> : IResolvers
 
 internal struct ResolveChainCloner<TResolvers, TLeftValue, TResult> : ICloner<TResult>
 	where TResolvers : struct, IResolvers
-	where TLeftValue : ICacheClonable<TLeftValue>
-	where TResult : struct, IJoinResult<TLeftValue> {
+	where TResult : struct, IJoinResult {
 	public void Clone(ref TResult value) {
-		// `value.Left` returns a writable ref via the explicit IJoinResult<TLeft>.Left
-		// implementation (Unsafe.AsRef over the readonly field). Assignment writes
-		// the cloned reference back into the struct's slot.
-		value.Left = value.Left.Clone();
+		// UnsafeGetLeft hands out a writable ref to the row's readonly field; assigning
+		// through it puts the cloned reference back into the struct's slot.
+		ref var left = ref value.UnsafeGetLeft<TLeftValue>();
+		left = RowCloner.Clone(left);
 		TResolvers.Clone(ref value);
 	}
 }
 
 internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, TResult>
 	: IResultContainerInitializer<TLeftKey, TLeftValue>
-	where TLeftValue : ICacheClonable<TLeftValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
-	where TResult : struct, IJoinResult<TLeftValue>
+	where TResult : struct, IJoinResult
 	where TResolverChain : struct, IResolvers {
 	private readonly bool _shouldPool;
 	private readonly bool _clone;
@@ -227,7 +225,7 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 	public int Add(TLeftKey foreignKey, TLeftValue result) {
 		ref var v = ref _results.GetValueRefOrAddDefault(foreignKey, out var exists);
 		if (!exists) _totalCont++;
-		Unsafe.AsRef(in v.Left) = _cloneOnAdd ? result.Clone() : result;
+		v.UnsafeGetLeft<TLeftValue>() = _cloneOnAdd ? RowCloner.Clone(result) : result;
 		return 0;
 	}
 
@@ -294,7 +292,7 @@ internal ref struct JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, T
 		for (var i = 0; i < count; i++) {
 			ref readonly var pair = ref pairs[start + i];
 			ref var v = ref _results.GetValueRefOrAddDefault(pair.Key, out _);
-			Unsafe.AsRef(in v.Left) = pair.Left;
+			v.UnsafeGetLeft<TLeftValue>() = pair.Left;
 		}
 
 		_totalCont = totalCount;
@@ -359,7 +357,7 @@ internal ref struct SimpleResultContainer<TKey, TValue, TResolver>
 	: IResultContainerInitializer<TKey, TValue>
 	where TResolver : struct, IJoinResolver
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly bool _shouldPool;
 	private readonly bool _clone;
 	private readonly bool _cloneOnAdd;
@@ -389,7 +387,7 @@ internal ref struct SimpleResultContainer<TKey, TValue, TResolver>
 	public void Seal(int actualCount) => _totalCount = actualCount;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public int Add(TKey foreignKey, TValue result) => _results.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+	public int Add(TKey foreignKey, TValue result) => _results.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 
 	public QueryResults<TValue> BuildResults() {
 		// Empty / skip-past-end: the rented buffer (if Init ran) stays ours and the
@@ -441,7 +439,7 @@ internal ref struct TopKSimpleResultContainer<TKey, TValue, TPageComparer>
 	: IResultContainerInitializer<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
 	where TPageComparer : struct, IComparer<(TValue Left, int Ordinal)>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly bool _shouldPool;
 	private readonly bool _clone;
 	private readonly int _skip;

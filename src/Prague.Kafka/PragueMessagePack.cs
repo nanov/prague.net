@@ -15,7 +15,8 @@ public static class PragueMessagePack {
 	/// <summary>
 	///   Builds Prague's default factory chain. <see cref="PragueStringInterningFormatterFactory"/>
 	///   weakly interns every deserialized string by its UTF-8 bytes;
-	///   <see cref="PragueDateTimeFormatterFactory"/> intercepts DateTime; the contractless default
+	///   <see cref="PragueDateTimeFormatterFactory"/> intercepts DateTime;
+	///   <see cref="PragueCollectionFormatterFactory"/> serves PragueList and PragueArray; the contractless default
 	///   chain handles everything else. Polymorphic members must carry <c>[UnionTag]</c>: the typeless
 	///   mode (payload-supplied .NET type names) is deliberately not on the chain.
 	/// </summary>
@@ -23,6 +24,7 @@ public static class PragueMessagePack {
 		MessagePackFormatterFactory.Combine(
 			_stringInterningFactory,
 			PragueDateTimeFormatterFactory.Instance,
+			PragueCollectionFormatterFactory.Instance,
 			MessagePackFormatterFactory.Default.WithContractless(allowPrivate: true));
 
 	/// <summary>

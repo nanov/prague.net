@@ -37,11 +37,13 @@ The body lists the feeds that fill the caches. `AddKafka` registers one feed per
             "CustomerIdIndex": {
               "liveKeysSize": 8010,
               "liveCapacitySlots": 262144,
+              "liveOverwrites": 0,
               "liveValuesSize": 120412,
               "type": 0,
               "keysSize": 8000,
               "valuesSize": 120000,
-              "capacitySlots": 262144
+              "capacitySlots": 262144,
+              "overwrites": 0
             }
           },
           "collectedAt": "2026-12-17T10:15:00+00:00",
@@ -58,8 +60,8 @@ The body lists the feeds that fill the caches. `AddKafka` registers one feed per
 | `name`, `kind` | The feed: for Kafka, the configuration section name and `kafka`. |
 | `initialLoadTime` | Time to the end of the feed's initial load; zero while it is loading. |
 | `source` | Where the feed reads the cache from: for Kafka, the resolved topic. |
-| `size`, `collectedAt`, index `keysSize` / `valuesSize` / `capacitySlots` | A snapshot. The Kafka feed takes it on each librdkafka statistics callback, every `StatisticsIntervalSeconds` while `KafkaStatisticsEnabled` is on; with it off they keep their initial values. |
-| `liveSize`, index `liveKeysSize` / `liveValuesSize` / `liveCapacitySlots` | Read when the request is served. |
+| `size`, `collectedAt`, index `keysSize` / `valuesSize` / `capacitySlots` / `overwrites` | A snapshot. The Kafka feed takes it on each librdkafka statistics callback, every `StatisticsIntervalSeconds` while `KafkaStatisticsEnabled` is on; with it off they keep their initial values. |
+| `liveSize`, index `liveKeysSize` / `liveValuesSize` / `liveCapacitySlots` / `liveOverwrites` | Read when the request is served. |
 
 Indexes are keyed by the generated index field name; `type` is the numeric `DataCacheIndexType` (`0` Many, `1` Unique, `2` Range). A host with no feed, such as caches filled only by your own code, gets `{ "feeds": [] }`; the per-cache routes below work either way. Broker state, message counts and consumer lag are not in this body: read them from `KafkaCachesStatistics`, the [OpenTelemetry metrics](../advanced/kafka-integration.md#opentelemetry-metrics) or the [health checks](health-and-metrics.md). To read the same feed list in your own code, inject `PragueFeedsStatistics` and call `Collect()`.
 

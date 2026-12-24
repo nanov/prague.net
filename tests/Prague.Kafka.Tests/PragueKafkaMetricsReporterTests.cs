@@ -15,11 +15,13 @@ public sealed class PragueKafkaMetricsReporterTests {
 		private readonly ulong _keys;
 		private readonly ulong _values;
 		private readonly ulong _capacity;
+		private readonly ulong _overwrites;
 
-		public StubCountableCacheIndex(ulong keys, ulong values, ulong capacity = 0) {
+		public StubCountableCacheIndex(ulong keys, ulong values, ulong capacity = 0, ulong overwrites = 0) {
 			_keys = keys;
 			_values = values;
 			_capacity = capacity;
+			_overwrites = overwrites;
 		}
 
 		public ulong GetCounters(out ulong values) {
@@ -28,6 +30,8 @@ public sealed class PragueKafkaMetricsReporterTests {
 		}
 
 		public ulong GetCapacitySlots() => _capacity;
+
+		public ulong GetOverwrites() => _overwrites;
 	}
 
 	private sealed class SizedCollector : DataCacheStatisticsCollector {
@@ -327,6 +331,26 @@ public sealed class PragueKafkaMetricsReporterTests {
 	}
 
 	[Test]
+	public void Cache_index_overwrites_emits_one_measurement_per_index() {
+		var top = new KafkaCachesStatistics();
+		var c = top.GetOrAddConsumer("clusterA");
+		var ds = new DataCacheStatistics(new SizedCollector(0));
+		DataCacheStatisticsMarshall.AddIndex(ds, "idxA", DataCacheIndexType.Unique, new StubCountableCacheIndex(10, 10, overwrites: 7));
+		DataCacheStatisticsMarshall.AddIndex(ds, "idxB", DataCacheIndexType.Many, new StubCountableCacheIndex(20, 25));
+		c.AddCache("cacheX", new KafkaDataCacheStatistics("topic", ds));
+
+		using var reporter = new PragueKafkaMetricsReporter(top, new KafkaCachesHealthOptions(), prefix: "");
+		var (capture, listener) = StartListener(reporter);
+		using (listener)
+			listener.RecordObservableInstruments();
+
+		var rows = capture.ByInstrument["prague.kafka.cache.index.overwrites"];
+		Assert.That(rows, Has.Count.EqualTo(2));
+		Assert.That(rows.Single(r => TagValue(r.Tags, "index") == "idxA").Value, Is.EqualTo(7));
+		Assert.That(rows.Single(r => TagValue(r.Tags, "index") == "idxB").Value, Is.Zero);
+	}
+
+	[Test]
 	public void Cache_index_capacity_emits_one_measurement_per_index() {
 		var top = new KafkaCachesStatistics();
 		var c = top.GetOrAddConsumer("clusterA");
@@ -389,7 +413,7 @@ public sealed class PragueKafkaMetricsReporterTests {
 		listener.Start();
 		listener.RecordObservableInstruments();
 
-		Assert.That(seenNames, Has.Count.EqualTo(8));
+		Assert.That(seenNames, Has.Count.EqualTo(9));
 		foreach (var name in seenNames)
 			Assert.That(name, Does.StartWith("custom.prague.kafka."));
 	}
@@ -471,7 +495,7 @@ public sealed class PragueKafkaMetricsReporterTests {
 		};
 		listener.Start();
 
-		Assert.That(names, Has.Count.EqualTo(8), "all 8 Prague.Kafka instruments should be registered");
+		Assert.That(names, Has.Count.EqualTo(9), "all 9 Prague.Kafka instruments should be registered");
 		Assert.That(names, Is.All.StartWith("prague.kafka."));
 	}
 
@@ -493,7 +517,7 @@ public sealed class PragueKafkaMetricsReporterTests {
 		};
 		listener.Start();
 
-		Assert.That(names, Has.Count.EqualTo(8));
+		Assert.That(names, Has.Count.EqualTo(9));
 		Assert.That(names, Is.All.StartWith("prague.kafka."));
 		Assert.That(names, Has.None.StartWith("custom."));
 	}

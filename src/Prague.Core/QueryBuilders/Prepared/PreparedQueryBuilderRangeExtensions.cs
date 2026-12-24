@@ -15,7 +15,7 @@ public static class PreparedQueryBuilderRangeExtensions {
 			Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : IComparable<TIndexKey>
@@ -35,7 +35,7 @@ public static class PreparedQueryBuilderRangeExtensions {
 			Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : IComparable<TIndexKey>
@@ -54,7 +54,7 @@ public static class PreparedQueryBuilderRangeExtensions {
 			Func<RangeQueryBuilder<TIndexKey>, TArgs, TQueryBuilder> rangeBuilder)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : IComparable<TIndexKey>
@@ -86,7 +86,7 @@ public static class PreparedQueryBuilderOptionalRangeExtensions {
 			bool toInclusive = true)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : struct, IComparable<TIndexKey>
@@ -110,7 +110,7 @@ public static class PreparedQueryBuilderOptionalRangeExtensions {
 			bool toInclusive = true)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : class, IComparable<TIndexKey>
@@ -134,7 +134,7 @@ public static class PreparedQueryBuilderOptionalRangeExtensions {
 			bool toInclusive = true)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : struct, IComparable<TIndexKey>
@@ -156,7 +156,7 @@ public static class PreparedQueryBuilderOptionalRangeExtensions {
 			bool toInclusive = true)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TIndexKey : class, IComparable<TIndexKey>

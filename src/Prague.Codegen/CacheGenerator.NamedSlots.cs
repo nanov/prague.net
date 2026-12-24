@@ -216,7 +216,7 @@ public partial class CacheGenerator {
 		foreach (var pair in rows) {
 			if (Array.TrueForAll(pair.Value, static n => n is null))
 				continue;
-			var slots = SplitTypeArguments(pair.Key);
+			var slots = TopLevelTypeArguments(pair.Key);
 			sb.AppendLine($"\t\textension(in {pair.Key} row) {{");
 			for (var i = 0; i < pair.Value.Length; i++) {
 				if (pair.Value[i] is not { } name)
@@ -265,7 +265,7 @@ public partial class CacheGenerator {
 			if (slotTypes.Count > MaxJoinLevels + 1)
 				return null;
 			row = $"global::Prague.Core.JoinResult<{string.Join(", ", slotTypes)}>";
-			var names = Numbered(slotNames);
+			var names = Numbered(slotNames, IsJoinResultMember);
 			if (!rows.TryGetValue(row, out var known)) {
 				rows[row] = names;
 				continue;
@@ -308,69 +308,5 @@ public partial class CacheGenerator {
 			    && attributeClass.TypeArguments.FirstOrDefault() is INamedTypeSymbol holder && holder.Name == target)
 				return (holder, InvertJoinType(GetForeignKeyJoinType(attribute)) != "OneToOne");
 		return null;
-	}
-
-	/// <summary>
-	///   Later slots of a name already taken get 2, 3, …, the root row first, skipping any number another slot already
-	///   holds. A name <c>JoinResult</c> declares itself (<c>Left</c>, <c>Right2</c>, <c>Size</c>) would be hidden by
-	///   the member, so that slot stays positional (null).
-	/// </summary>
-	private static string?[] Numbered(List<string> names) {
-		var result = new string?[names.Count];
-		var taken = new HashSet<string>(StringComparer.Ordinal);
-		foreach (var name in names)
-			taken.Add(name);
-		var first = new HashSet<string>(StringComparer.Ordinal);
-		for (var i = 0; i < names.Count; i++) {
-			var name = names[i];
-			if (!first.Add(name)) {
-				var n = 2;
-				while (!taken.Add(name + n))
-					n++;
-				name += n;
-			}
-			result[i] = IsJoinResultMember(name) ? null : name;
-		}
-		return result;
-	}
-
-	private static bool IsJoinResultMember(string name)
-		=> name is "Left" or "Right" or "Size" or "Clone" or "Deconstruct" or "Equals" or "GetHashCode" or "GetType" or "ToString"
-		   || (name.StartsWith("Right", StringComparison.Ordinal) && int.TryParse(name.Substring(5), out _));
-
-	/// <summary><paramref name="name" />, <c>@</c>-prefixed when it is a C# keyword (a type declared <c>@class</c>).</summary>
-	private static string Escaped(string name)
-		=> SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
-
-	private static string IdentifierOf(string? assemblyName) {
-		if (string.IsNullOrEmpty(assemblyName))
-			return "Unnamed";
-		var chars = assemblyName!.ToCharArray();
-		for (var i = 0; i < chars.Length; i++)
-			if (!char.IsLetterOrDigit(chars[i]))
-				chars[i] = '_';
-		var identifier = char.IsDigit(chars[0]) ? "_" + new string(chars) : new string(chars);
-		return Escaped(identifier);
-	}
-
-	/// <summary>The top-level type arguments of <c>global::Prague.Core.JoinResult&lt;…&gt;</c>.</summary>
-	private static List<string> SplitTypeArguments(string row) {
-		var start = row.IndexOf('<') + 1;
-		var result = new List<string>();
-		var depth = 0;
-		var from = start;
-		for (var i = start; i < row.Length - 1; i++) {
-			var c = row[i];
-			if (c == '<')
-				depth++;
-			else if (c == '>')
-				depth--;
-			else if (c == ',' && depth == 0) {
-				result.Add(row.Substring(from, i - from).Trim());
-				from = i + 1;
-			}
-		}
-		result.Add(row.Substring(from, row.Length - 1 - from).Trim());
-		return result;
 	}
 }

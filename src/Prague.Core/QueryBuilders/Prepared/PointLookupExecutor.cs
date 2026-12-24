@@ -11,7 +11,7 @@ using Utils;
 /// </summary>
 internal interface IPointLookupSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	FrozenQuery<TArgs, TValue> CreateFrozen(InMemoryDataCache<TKey, TValue> cache, FilterStep<TValue, TArgs>[] filters, IReadOnlyList<NarrowerDescriptor> narrowers);
 }
@@ -48,7 +48,7 @@ internal readonly struct FilterStep<TValue, TArgs>
 /// </summary>
 internal readonly struct PointLookupExecutor<TKey, TValue, TArgs, TIndexKey> : IFrozenExecutor<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
@@ -99,7 +99,7 @@ internal readonly struct PointLookupExecutor<TKey, TValue, TArgs, TIndexKey> : I
 			return QueryResults<TValue>.EmptyWithTotalCount(1);
 		var shouldSlice = skip > 0 || take < int.MaxValue;
 		var results = new QueryResults<TValue>(1, pool);
-		results.UnsafeAdd(clone && !shouldSlice ? value.Clone() : value);
+		results.UnsafeAdd(clone && !shouldSlice ? RowCloner.Clone(value) : value);
 		if (!shouldSlice)
 			return results;
 		results.SliceLeaveTotalCount(skip, Math.Min(take, 1 - skip));

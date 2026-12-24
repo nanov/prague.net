@@ -81,7 +81,7 @@ internal sealed class FrozenQuery<TArgs, TResult, TExecutor> : FrozenQuery<TArgs
 /// <summary>The general executor of a simple (no-join) shape: exactly <see cref="PreparedSimpleQuery{TKey,TValue,TArgs,TChain,TResolver,TPlan}" />'s replay. Bound when no stage-2 optimization applies to the plan, so that plan's body is byte for byte the <c>Build()</c> one.</summary>
 internal readonly struct ReplaySimpleExecutor<TKey, TValue, TArgs, TChain, TResolver, TPlan> : IFrozenExecutor<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolver : struct, IJoinResolver
 	where TPlan : struct, IPreparedSimplePlan
@@ -115,7 +115,7 @@ internal readonly struct ReplaySimpleExecutor<TKey, TValue, TArgs, TChain, TReso
 /// </summary>
 internal readonly struct OptimizedReplaySimpleExecutor<TKey, TValue, TArgs, TChain, TResolver, TPlan> : IFrozenExecutor<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolver : struct, IJoinResolver
 	where TPlan : struct, IPreparedSimplePlan
@@ -147,10 +147,10 @@ internal readonly struct OptimizedReplaySimpleExecutor<TKey, TValue, TArgs, TCha
 /// <summary>The general executor of a joined shape: exactly <see cref="PreparedJoinedQuery{TKey,TValue,TArgs,TChain,TResolverChain,TResult,TPlan}" />'s replay; bound when no stage-2 optimization applies.</summary>
 internal readonly struct ReplayJoinedExecutor<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan> : IFrozenExecutor<TArgs, TResult>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolverChain : struct, IResolvers
-	where TResult : struct, IJoinResult<TValue>
+	where TResult : struct, IJoinResult
 	where TPlan : struct, IPreparedJoinedPlan
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
@@ -181,10 +181,10 @@ internal readonly struct ReplayJoinedExecutor<TKey, TValue, TArgs, TChain, TReso
 /// <summary>The joined-shape replay with the stage-2 fused filter and / or capacity hint; see <see cref="OptimizedReplaySimpleExecutor{TKey,TValue,TArgs,TChain,TResolver,TPlan}" />.</summary>
 internal readonly struct OptimizedReplayJoinedExecutor<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan> : IFrozenExecutor<TArgs, TResult>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolverChain : struct, IResolvers
-	where TResult : struct, IJoinResult<TValue>
+	where TResult : struct, IJoinResult
 	where TPlan : struct, IPreparedJoinedPlan
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
@@ -229,7 +229,7 @@ internal static class FrozenReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void ApplyFused<TKey, TValue, TArgs, TCore>(ref TCore core, FusedFilter<TValue, TArgs> fused, bool sampled, in TArgs args)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TCore : struct, ICandidatesFilterer<TKey, TValue>
 		where TArgs : struct {
 		if (fused.HasArgs)
@@ -241,7 +241,7 @@ internal static class FrozenReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void ApplyFused<TKey, TValue, TArgs>(ref CacheQueryBuilderCoreCombined<TKey, TValue> core, FusedFilter<TValue, TArgs> fused, bool sampled, in TArgs args)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TArgs : struct
 		=> ApplyFused<TKey, TValue, TArgs, CacheQueryBuilderCoreCombined<TKey, TValue>>(ref core, fused, sampled, in args);
 
@@ -252,7 +252,7 @@ internal static class FrozenReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void PreSize<TKey, TValue>(ref CacheQueryBuilderCoreCombined<TKey, TValue> core, FrozenHints hints)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		var capacity = hints.CandidateCapacity;
 		if (capacity > 0)
 			core.Candidates = new ValueSet<TKey, DefaultKeyComparer<TKey>>(capacity);
@@ -262,7 +262,7 @@ internal static class FrozenReplay {
 	private static CacheQueryBuilderCoreCombined<TKey, TValue> Into<TKey, TValue, TArgs, TChain>(
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TArgs args, FusedFilter<TValue, TArgs>? fused, bool sampled, FrozenHints? hints)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TArgs : struct {
 		var core = new CacheQueryBuilderCoreCombined<TKey, TValue>(cache);
@@ -289,7 +289,7 @@ internal static class FrozenReplay {
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in Resolvers<TResolver> resolvers, in TArgs args, bool pool, bool clone, int skip, int take,
 		FusedFilter<TValue, TArgs>? fused, FrozenHints? hints)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolver : struct, IJoinResolver
 		where TPlan : struct, IPreparedSimplePlan
@@ -312,7 +312,7 @@ internal static class FrozenReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static int CountSimple<TKey, TValue, TArgs, TChain>(InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TArgs args, FusedFilter<TValue, TArgs>? fused, FrozenHints? hints)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TArgs : struct {
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
@@ -333,10 +333,10 @@ internal static class FrozenReplay {
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool pool, bool clone, int skip, int take,
 		FusedFilter<TValue, TArgs>? fused, FrozenHints? hints, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
 		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
@@ -362,10 +362,10 @@ internal static class FrozenReplay {
 	internal static int CountJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, FusedFilter<TValue, TArgs>? fused, FrozenHints? hints, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TArgs : struct {
 		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
@@ -425,7 +425,7 @@ internal static class FrozenPlanner {
 	internal static FrozenQuery<TArgs, TValue> Simple<TKey, TValue, TArgs, TChain, TResolver, TPlan>(
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in Resolvers<TResolver> resolvers, bool isSorted, FrozenOptions options)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolver : struct, IJoinResolver
 		where TPlan : struct, IPreparedSimplePlan
@@ -478,10 +478,10 @@ internal static class FrozenPlanner {
 	internal static FrozenQuery<TArgs, TResult> Joined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan>(
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, bool isSorted, FrozenOptions options)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
 		var narrowers = new List<NarrowerDescriptor>();

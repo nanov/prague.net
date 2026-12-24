@@ -49,8 +49,8 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 	: IJoinManyResolver<TLeftKey, TLeftValue, TRightValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>> {
@@ -332,7 +332,7 @@ public struct JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRig
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			ref var valueRef = ref _accessor.GetValueRef<TLeftKey, QueryResults<TRightValue>>(foreignKey);
 			if (!Unsafe.IsNullRef(in valueRef))
-				return valueRef.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+				return valueRef.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 			return 0;
 		}
 	}

@@ -1,6 +1,6 @@
 ---
 name: prague-modeling
-description: "Declaring Prague caches: [DataCache] partial classes, [DataCacheKey], Unique/Many/Range and key-set indexes, [DataCacheForeignKey], Clone before write. Use when adding a cache type, copying a producer's message type, choosing indexes, or on a CACHE0xx error. Not for queries (use prague-queries)."
+description: "Declaring Prague caches: [PragueCacheSource] read-only rows with ToUpdate(), [DataCache] partial classes, [DataCacheKey], Unique/Many/Range and key-set indexes, [DataCacheForeignKey], Clone before write. Use when adding a cache type, copying a producer's message type, choosing indexes, or on a CACHE0xx error. Not for queries (use prague-queries)."
 license: MIT
 metadata:
   applies-to: "Prague >= 0.9.0"
@@ -17,6 +17,12 @@ Prague is an in-process, in-memory cache for .NET (net10.0/net11.0). A `partial`
 - `Prague`: the facade (Core + Attributes + Codegen + Kafka). Add this one.
 - Broker-free: `Prague.Core` + `Prague.Attributes` + `Prague.Codegen` (as analyzer).
 - `using Prague.Core;` for everything, attributes included. The project needs `<LangVersion>latest</LangVersion>`.
+
+## Which attribute
+
+- New cache: `[PragueCacheSource]`. Rows cannot be changed; `row.ToUpdate()` gives an object to edit and write. Read [references/read-update-models.md](references/read-update-models.md) before writing one; the rest of this file is about `[DataCache]`.
+- Existing `[DataCache]` class: works as before and reports the warning CACHE070. Move it only when asked to, together with the caches it joins.
+- Never put attributes of both kinds on one class (CACHE061).
 
 ## Where the cache type comes from
 

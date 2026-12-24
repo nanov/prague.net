@@ -22,7 +22,7 @@ using Collections;
 /// </summary>
 internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
 	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps;
@@ -625,7 +625,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 /// </summary>
 internal readonly struct PipelineExecutor<TKey, TValue, TArgs, TResolver> : IFrozenExecutor<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TResolver : struct, IJoinResolver
 	where TArgs : struct {
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;

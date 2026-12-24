@@ -9,7 +9,7 @@ using Collections;
 /// </summary>
 internal sealed class UniqueEqStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
@@ -53,7 +53,7 @@ internal sealed class UniqueEqStep<TKey, TValue, TIndexKey, TArgs> : PipelineSte
 /// </summary>
 internal sealed class UniqueInStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;

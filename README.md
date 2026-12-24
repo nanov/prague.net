@@ -130,6 +130,7 @@ dotnet add package Prague.Api.UI   # optional: Blazor UI over Prague.Api
 | `Prague` | Top-level facade. References `Prague.Core`, `Prague.Attributes`, `Prague.Codegen` and `Prague.Kafka`, and carries the [agent skills](https://nanov.github.io/prague.net/docs/articles/how-to/use-with-ai-agents.html). Add this one. |
 | `Prague.Core` | Runtime: `InMemoryDataCache`, indices, query engine, prepared/frozen queries, joins. |
 | `Prague.Attributes` | `[DataCache]`, `[DataCacheKey]`, `[DataCacheIndex]`, `[DataCacheForeignKey<T>]`, … |
+| `Prague.Primitives` | `PragueList<T>`, `PragueArray<T>` and the contracts a cached type implements. Comes with `Prague.Core`. |
 | `Prague.Codegen` | Roslyn source generator (`netstandard2.0`, referenced as an analyzer). |
 | `Prague.Kafka` | Consumer/producer on the `Nanov.Kafka` fork, SerDe, filters, health checks, OTel. |
 | `Prague.Api` / `Prague.Api.UI` | `MapPragueEndpoints()` HTTP surface over live caches, and a MudBlazor UI for it. |
@@ -281,6 +282,7 @@ and returns allocating or pooled results. `BuildFrozen()` plans once and binds o
 ```
 src/
   Prague.Attributes/   Public attributes
+  Prague.Primitives/   Read-only collections and the contracts of a cached type
   Prague.Codegen/      Roslyn source generator (netstandard2.0)
   Prague.Core/         Runtime: InMemoryDataCache, indexing, query execution, prepared/frozen
                        queries, joins, T4-generated combinatorial join builders

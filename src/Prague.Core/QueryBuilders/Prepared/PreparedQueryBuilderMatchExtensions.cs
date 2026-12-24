@@ -13,7 +13,7 @@ using TypeSystem;
 public readonly struct MatchArmsBuilder<TBranchDiscriminator, TKey, TValue, TArgs, TTag, TArms>
 	where TBranchDiscriminator : struct, IIndexNarrower
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArms : struct, IMatchArms<TKey, TValue, TArgs, TTag>
 	where TArgs : struct {
@@ -77,7 +77,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 					PreparedNarrowers<TKey, TValue, TArgs, TArm>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> arm)
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TTag : notnull
 		where TArms : struct, IOpenMatchArms<TKey, TValue, TArgs, TTag>
 		where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -104,7 +104,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 					PreparedNarrowers<TKey, TValue, TArgs, TArm>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> arm)
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TArms : struct, IOpenMatchArms<TKey, TValue, TArgs, NoTag>
 		where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TArgs : struct {
@@ -128,7 +128,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 					PreparedNarrowers<TKey, TValue, TArgs, TArm>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> arm)
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TTag : notnull
 		where TArms : struct, IOpenMatchArms<TKey, TValue, TArgs, TTag>
 		where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -149,7 +149,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 			this in MatchArmsBuilder<TBranchDiscriminator, TKey, TValue, TArgs, TTag, TArms> arms)
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TTag : notnull
 		where TArms : struct, IOpenMatchArms<TKey, TValue, TArgs, TTag>
 		where TArgs : struct {
@@ -171,7 +171,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, TTag, EmptyArms<TKey, TValue, TArgs, TTag>>,
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, TTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TTag : notnull
@@ -193,7 +193,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, TTag, EmptyArms<TKey, TValue, TArgs, TTag>>,
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, TTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TTag : notnull
@@ -215,7 +215,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedNarrowOnly<TCache>, TKey, TValue, TArgs, TTag, EmptyArms<TKey, TValue, TArgs, TTag>>,
 				MatchArmsBuilder<PreparedNarrowOnly<TCache>, TKey, TValue, TArgs, TTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TTag : notnull
@@ -241,7 +241,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, NoTag, EmptyArms<TKey, TValue, TArgs, NoTag>>,
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, NoTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, NoTag>
@@ -259,7 +259,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, NoTag, EmptyArms<TKey, TValue, TArgs, NoTag>>,
 				MatchArmsBuilder<PreparedConditionalBranch<TCache>, TKey, TValue, TArgs, NoTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, NoTag>
@@ -277,7 +277,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 				MatchArmsBuilder<PreparedNarrowOnly<TCache>, TKey, TValue, TArgs, NoTag, EmptyArms<TKey, TValue, TArgs, NoTag>>,
 				MatchArmsBuilder<PreparedNarrowOnly<TCache>, TKey, TValue, TArgs, NoTag, TArms>> arms)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, NoTag>
@@ -306,7 +306,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TTag : notnull
@@ -335,7 +335,7 @@ public static class PreparedQueryBuilderMatchExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, NoTag>

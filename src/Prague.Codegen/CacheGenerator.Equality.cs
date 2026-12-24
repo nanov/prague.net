@@ -829,6 +829,15 @@ public partial class CacheGenerator {
 		return $"{GetHelperNamespace(compilation)}.{GetEqualityHelperClass(compilation)}.{equalsMethod}({leftProp}, {rightProp}, forceDeep)";
 	}
 
+	private static bool HashesByValue(ITypeSymbol type) => type.IsValueType || type.SpecialType == SpecialType.System_String;
+
+	/// <summary>
+	///   Hashes a dictionary that is compared key by key: entry order does not matter there, so it must not here.
+	///   Values are left out, they need not hash by content.
+	/// </summary>
+	private static string GenerateDictionaryKeysHash(string propAccess)
+		=> $"if ({propAccess} != null) {{ var keysHash = 0; foreach (var item in {propAccess}) keysHash ^= item.Key.GetHashCode(); hash.Add(keysHash); }}";
+
 	private static string GenerateHashCodeExpression(IPropertySymbol property, string objVar,
 		HashSet<string>? equalityTypes = null, Compilation? compilation = null) {
 		var propertyType = property.Type;
@@ -850,14 +859,25 @@ public partial class CacheGenerator {
 		// equal values share is hashed (a dictionary's keys, a collection's or set's count)
 		if (HasNestedContainer(propertyType)) {
 			if (IsDictionaryType(propertyType, out _, out _))
-				return $"if ({propAccess} != null) {{ foreach (var item in {propAccess}) hash.Add(item.Key); }}";
+				return GenerateDictionaryKeysHash(propAccess);
 			return $"if ({propAccess} != null) hash.Add(System.Linq.Enumerable.Count({propAccess}));";
 		}
 
-		// Check if it's a Dictionary or other collection - order matters for SequenceEqual
-		if (IsDictionaryType(propertyType, out _, out _) || IsCollectionType(propertyType, out _))
-			// For ordered collections, hash each element in order
-			return $"if ({propAccess} != null) {{ foreach (var item in {propAccess}) hash.Add(item); }}";
+		// Hash what GenerateEqualityCheck compares: cache-equal values must hash the same
+		var isDictionary = IsDictionaryType(propertyType, out _, out var dictionaryValueType);
+		if (isDictionary && (!HashesByValue(dictionaryValueType!)
+		                     || equalityTypes?.Contains(dictionaryValueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)) == true))
+			return GenerateDictionaryKeysHash(propAccess);
+
+		ITypeSymbol? elementType = null;
+		if (isDictionary || IsCollectionType(propertyType, out elementType)) {
+			// Compared with SequenceEqual, so in order and with the element's own hash
+			if (isDictionary || HashesByValue(elementType!))
+				return $"if ({propAccess} != null) {{ foreach (var item in {propAccess}) hash.Add(item); }}";
+
+			// Classes are compared by the helper; their own GetHashCode is by reference
+			return $"if ({propAccess} != null) {{ foreach (var item in {propAccess}) hash.Add({GetHelperNamespace(compilation)}.{GetEqualityHelperClass(compilation)}.GetHashCode(item)); }}";
+		}
 
 		// For value types and strings, add directly
 		if (propertyType.IsValueType || propertyType.SpecialType == SpecialType.System_String)

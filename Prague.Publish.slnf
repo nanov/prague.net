@@ -9,6 +9,7 @@
       "src\\Prague.Codegen\\Prague.Codegen.csproj",
       "src\\Prague.Core\\Prague.Core.csproj",
       "src\\Prague.Kafka\\Prague.Kafka.csproj",
+      "src\\Prague.Primitives\\Prague.Primitives.csproj",
       "src\\Prague.DependencyInjection\\Prague.DependencyInjection.csproj"
     ]
   }

@@ -38,8 +38,8 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	: IJoinResolver<TLeftKey, TLeftValue, JoinCount<TRightValue>>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TBuckets : struct, IManyBucketSource<TLeftKey, TRightKey>
 	where TFilter : struct, IJoinFilter<

@@ -314,7 +314,7 @@ internal ref struct PipelineFrame<TKey> {
 /// </summary>
 internal interface IPipelineStep<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	NarrowerKind Kind { get; }
 
@@ -354,7 +354,7 @@ internal interface IPipelineStep<TKey, TValue, TArgs>
 /// </summary>
 internal interface IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	/// <summary>The step, or <c>null</c> when this narrower cannot run in the pipeline under <paramref name="options" /> (a key the binding cannot hold, a range probe with <see cref="FrozenOptions.IndexSideProbes" />): the plan replays.</summary>
 	IPipelineStep<TKey, TValue, TArgs>? CreatePipelineStep(FrozenOptions options);
@@ -363,7 +363,7 @@ internal interface IPipelineStepSource<TKey, TValue, TArgs>
 /// <summary>Defaults shared by the steps: no rental, the unused probe side answers true.</summary>
 internal abstract class PipelineStepBase<TKey, TValue, TArgs> : IPipelineStep<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	public abstract NarrowerKind Kind { get; }
 
@@ -495,7 +495,7 @@ internal static unsafe class SeedAggregators<TKey, TIndexKey>
 /// </summary>
 internal static unsafe class SeedCollectors<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	internal ref struct All(ref SeedKeys<TKey> seed) : IResultContainerInitializer<TKey, TValue> {
 		private readonly void* _seed = Unsafe.AsPointer(ref seed);
 
@@ -537,7 +537,7 @@ internal static unsafe class SeedCollectors<TKey, TValue>
 /// </summary>
 internal sealed class PipelinePlan<TKey, TValue, TArgs> : IPlanExplainable
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps;
 	private readonly int _filters;

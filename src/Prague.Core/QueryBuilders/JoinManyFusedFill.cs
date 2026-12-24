@@ -1,7 +1,7 @@
 namespace Prague.Core;
 
 using System.Runtime.CompilerServices;
-using Collections;
+using Collections; using Utils;
 
 /// <summary>The last <see cref="JoinManyFusedFill.Window" /> right keys appended to the slot being filled: the linear half of the repeat-sighting check.</summary>
 [InlineArray(JoinManyFusedFill.Window)]
@@ -38,7 +38,7 @@ internal static class JoinManyFusedFill {
 internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+	where TRightValue : ICacheEquatable<TRightValue> {
 	/// <summary>
 	///   Fills every row's slot of <paramref name="accessor" /> and returns true when rows were dropped (an
 	///   inner resolver's lefts without a right). <paramref name="sizeHint" /> is the previous execution's
@@ -79,7 +79,7 @@ internal static class JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>
 						Remember(rightKey, ref window, n, ref dedupe);
 						if (count == buffer.Length)
 							buffer = Grow(buffer, count, pooled);
-						buffer[count++] = cloneOnAdd ? right.Clone() : right;
+						ArrayStore.Set(buffer, count++, cloneOnAdd ? RowCloner.Clone(right) : right);
 					}
 				}
 

@@ -29,7 +29,7 @@ public static class PreparedQueryBuilderSortExtensions {
 				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TResult> builder,
 			TComparer comparer)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TComparer : IComparer<TResult>
 		where TArgs : struct {
@@ -49,10 +49,10 @@ public static class PreparedQueryBuilderSortExtensions {
 				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder,
 			TComparer comparer)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TComparer : IComparer<TResult>
 		where TArgs : struct {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer);
@@ -75,7 +75,7 @@ public static class PreparedQueryBuilderSortExtensions {
 				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TResult> builder,
 			TComparer comparer)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TComparer : IComparer<TResult>
 		where TArgs : struct {
@@ -95,10 +95,10 @@ public static class PreparedQueryBuilderSortExtensions {
 				PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder,
 			TComparer comparer)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TComparer : IComparer<TResult>
 		where TArgs : struct {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer, allowBounded: true);
@@ -118,7 +118,7 @@ public static class PreparedQueryBuilderSortExtensions {
 		this in CacheQueryBuilderCombined<SortedQuery<PreparedQueryDiscriminator<TCache>>,
 			PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, Resolvers<TResolver>, TValue> builder)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolver : struct, IJoinResolver
 		where TArgs : struct
@@ -135,10 +135,10 @@ public static class PreparedQueryBuilderSortExtensions {
 		this in CacheQueryBuilderCombined<SortedQuery<PreparedQueryDiscriminator<TCache>>,
 			PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TArgs : struct
 		=> new PreparedJoinedQuery<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TopJoinedPlan>(
 			builder._leftQuery._cache, in builder._leftQuery._chain, in builder._resolverChain, builder._manyCount);
@@ -150,7 +150,7 @@ public static class PreparedQueryBuilderSortExtensions {
 		this in CacheQueryBuilderCombined<SortedQuery<PreparedQueryDiscriminator<TCache>>,
 			PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, Resolvers<TResolver>, TValue> builder, FrozenOptions? options = null)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolver : struct, IJoinResolver
 		where TArgs : struct
@@ -161,10 +161,10 @@ public static class PreparedQueryBuilderSortExtensions {
 		this in CacheQueryBuilderCombined<SortedQuery<PreparedQueryDiscriminator<TCache>>,
 			PreparedNarrowers<TKey, TValue, TArgs, TChain>, TKey, TValue, TResolverChain, TResult> builder, FrozenOptions? options = null)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TArgs : struct
 		=> FrozenPlanner.Joined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TopJoinedPlan>(
 			builder._leftQuery._cache, in builder._leftQuery._chain, in builder._resolverChain, builder._manyCount, true, options ?? FrozenOptions.Default);

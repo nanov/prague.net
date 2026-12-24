@@ -20,7 +20,7 @@ using TypeSystem;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class PreparedJoinFilter<TRightCache, TRightKey, TRightValue, TArgs, TFilterChain> : IPreparedJoinRelease, IPreparedFusable<TRightKey, TRightValue>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilterChain : struct, INarrowerChain<TRightKey, TRightValue, TArgs>
 	where TArgs : struct {
@@ -99,7 +99,7 @@ public static class PreparedJoinFilters {
 				PreparedNarrowers<TRightKey, TRightValue, TArgs, TFilterChain>, TRightKey, TRightValue,
 				Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>> filter)
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 		where TFilterChain : struct, INarrowerChain<TRightKey, TRightValue, TArgs>
 		where TArgs : struct {
@@ -115,7 +115,7 @@ public static class PreparedJoinFilters {
 /// </summary>
 internal interface IPreparedFusable<TRightKey, TRightValue>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+	where TRightValue : ICacheEquatable<TRightValue> {
 	bool NeedsArgs { get; }
 
 	bool TryCompileFused(out FusedRightFilter<TRightKey, TRightValue>? filter);

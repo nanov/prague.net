@@ -76,7 +76,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var narrowOnly = new NarrowOnlyQuery<TCache>(outer._discriminator.Cache);
@@ -113,7 +113,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var br1 = new OrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>>(b1);
@@ -155,7 +155,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var narrowOnly = new NarrowOnlyQuery<TCache>(outer._discriminator.Cache);
@@ -192,7 +192,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var narrowOnly = new NarrowOnlyQuery<TCache>(outer._discriminator.Cache);
@@ -229,7 +229,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var br1 = new OrBranchWithArg<CacheQueryBuilderCombined<NarrowOnlyQuery<TCache>, TExecutor, TKey, TValue, TResolverChain, TResult>, TArg>(b1, arg);
@@ -265,7 +265,7 @@ public static class CacheQueryBuilderCombinedOrExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TExecutor>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		ref var outer = ref Unsafe.AsRef(in source);
 		var narrowOnly = new NarrowOnlyQuery<TCache>(outer._discriminator.Cache);

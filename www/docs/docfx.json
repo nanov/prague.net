@@ -10,6 +10,7 @@
 						"Prague.DependencyInjection/Prague.DependencyInjection.csproj",
 						"Prague.Kafka/Prague.Kafka.csproj",
 						"Prague.Attributes/Prague.Attributes.csproj",
+						"Prague.Primitives/Prague.Primitives.csproj",
 						"Prague.Codegen/Prague.Codegen.csproj"
 					]
 				}

@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prague.Attributes\Prague.Attributes.csproj"/>
+    <ProjectReference Include="..\Prague.Primitives\Prague.Primitives.csproj"/>
   </ItemGroup>
 
   <ItemGroup>

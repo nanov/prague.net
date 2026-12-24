@@ -15,7 +15,7 @@ using Collections;
 /// </summary>
 internal sealed class FusedRightFilter<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly FusedRightCheck<TKey, TValue>? _bound;
 	private readonly FusedRightCheck<TKey, TValue>[] _keyChecks;
 	private readonly FusedRightCheck<TKey, TValue>[] _valueChecks;
@@ -116,7 +116,7 @@ internal sealed class FusedRightFilter<TKey, TValue>
 /// </summary>
 internal abstract class FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	internal FusedRightCheck<TKey, TValue>? Previous { get; init; }
 
 	/// <summary>False for a test that reads only the key: it runs before the right is fetched, and <see cref="Matches" /> gets no value.</summary>
@@ -138,7 +138,7 @@ internal abstract class FusedRightCheck<TKey, TValue>
 /// </summary>
 internal sealed class FusedUniqueEqCheck<TKey, TValue, TIndexKey> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
 	private readonly TIndexKey _value;
@@ -164,7 +164,7 @@ internal sealed class FusedUniqueEqCheck<TKey, TValue, TIndexKey> : FusedRightCh
 /// <summary>Unique-index membership in a non-empty span (an empty one is <see cref="FusedRejectAllCheck{TKey,TValue}" />).</summary>
 internal sealed class FusedUniqueInCheck<TKey, TValue, TIndexKey> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
 	private readonly TIndexKey[] _values;
@@ -191,7 +191,7 @@ internal sealed class FusedUniqueInCheck<TKey, TValue, TIndexKey> : FusedRightCh
 /// </summary>
 internal sealed class FusedListEqCheck<TKey, TValue, TIndexKey> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
 	private readonly TIndexKey _value;
@@ -224,7 +224,7 @@ internal sealed class FusedListEqCheck<TKey, TValue, TIndexKey> : FusedRightChec
 /// <summary>List-index membership in a non-empty span (an empty one narrows nothing and records no check).</summary>
 internal sealed class FusedListInCheck<TKey, TValue, TIndexKey> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
 	private readonly TIndexKey[] _values;
@@ -260,7 +260,7 @@ internal sealed class FusedListInCheck<TKey, TValue, TIndexKey> : FusedRightChec
 /// <summary>A range: the pipeline's own <see cref="RangeStep{TKey,TValue,TIndexKey,TArgs}" /> probe over bounds bound once at build.</summary>
 internal sealed class FusedRangeCheck<TKey, TValue, TIndexKey> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey> {
 	private readonly RangeStep<TKey, TValue, TIndexKey, NoArgs> _step;
 	private StepBinding _binding;
@@ -284,7 +284,7 @@ internal sealed class FusedRangeCheck<TKey, TValue, TIndexKey> : FusedRightCheck
 /// <summary>A key set: membership of the right's key, as the eager narrowing reads the set, before the right is fetched.</summary>
 internal sealed class FusedKeySetCheck<TKey, TValue> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly CacheKeySetIndex<TKey, TValue> _index;
 
 	internal FusedKeySetCheck(CacheKeySetIndex<TKey, TValue> index) => _index = index;
@@ -295,7 +295,7 @@ internal sealed class FusedKeySetCheck<TKey, TValue> : FusedRightCheck<TKey, TVa
 /// <summary>Updated after (and until): the pipeline's <see cref="LastUpdatedStep{TKey,TValue,TArgs}" /> key probe, bounds bound at build.</summary>
 internal sealed class FusedLastUpdatedCheck<TKey, TValue> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly LastUpdatedStep<TKey, TValue, NoArgs> _step;
 	private StepBinding _binding;
 
@@ -310,7 +310,7 @@ internal sealed class FusedLastUpdatedCheck<TKey, TValue> : FusedRightCheck<TKey
 /// <summary>An empty unique <c>In</c>: the eager read clears the pair set, so no right passes.</summary>
 internal sealed class FusedRejectAllCheck<TKey, TValue> : FusedRightCheck<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	internal override bool Matches(TKey key, TValue value) => false;
 }
 

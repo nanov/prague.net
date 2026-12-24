@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- [PragueCacheSource] caches, generated and queried in one project: the generator has to read calls over its own output. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0"/>
+    <PackageReference Include="NUnit" Version="5.0.0"/>
+    <PackageReference Include="NUnit3TestAdapter" Version="6.3.1"/>
+    <PackageReference Include="MessagePack" Version="$(MessagePackVersion)"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Prague.Kafka\Prague.Kafka.csproj"/>
+    <ProjectReference Include="..\..\src\Prague.Codegen\Prague.Codegen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+
+</Project>

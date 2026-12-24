@@ -15,7 +15,7 @@ using Collections;
 /// </summary>
 public readonly struct PreparedNarrowers<TKey, TValue, TArgs, TChain> : ICandidatesExecutor<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TArgs : struct {
 	internal readonly InMemoryDataCache<TKey, TValue> _cache;

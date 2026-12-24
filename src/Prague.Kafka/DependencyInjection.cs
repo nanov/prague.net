@@ -27,8 +27,7 @@ public abstract class KafkaCacheHandlerBuilder : KafkaCacheHandlersBuilder {
 
 public class KafkaCacheHandlerBuilder<TCacheEntity, TKey, TValue> : KafkaCacheHandlerBuilder
 	where TKey : IEquatable<TKey>
-	where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-	ICacheClonable<TValue>
+	where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>
 	where TCacheEntity : class, IDataCache<TKey, TValue>, IKafkaProducerConfigurable<TCacheEntity>,
 	IKafkaConfigurable<TCacheEntity> {
 	private readonly Func<IServiceProvider, string>? _topicNameResolver;
@@ -689,8 +688,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		return AddCacheCore<TCacheEntity, TKey, TValue>(null, isInternal: false);
 	}
 
@@ -699,8 +697,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: false);
 	}
 
@@ -712,8 +709,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		return AddCacheCore<TCacheEntity, TKey, TValue>(null, isInternal: true);
 	}
 
@@ -726,8 +722,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		return AddCacheCore<TCacheEntity, TKey, TValue>(_ => topicName, isInternal: true);
 	}
 
@@ -738,8 +733,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		ArgumentNullException.ThrowIfNull(topicNameResolver);
 		return AddCacheCore<TCacheEntity, TKey, TValue>(topicNameResolver, isInternal: false);
 	}
@@ -757,8 +751,7 @@ public class KafkaCacheHandlersBuilder {
 		IKafkaProducerConfigurable<TCacheEntity>,
 		IKafkaConfigurable<TCacheEntity>
 		where TKey : IEquatable<TKey>
-		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue>,
-		ICacheClonable<TValue> {
+		where TValue : class, IDataCacheItem<TKey, TValue>, IEnrichable<TValue>, ICacheEquatable<TValue> {
 		var cacheType = typeof(TCacheEntity);
 		if (_section.Owner.CacheSections.TryGetValue(cacheType, out var ownerSection) && ownerSection != _section.Name)
 			throw new InvalidOperationException(

@@ -101,6 +101,17 @@ public partial class CacheGenerator : IIncrementalGenerator {
 		// Named join slots: one extension block per join row this project builds (CacheGenerator.NamedSlots.cs).
 		RegisterNamedSlots(context, caches, globalUsings);
 
+		RegisterMigrationWarning(context); // CACHE070
+
+		// [PragueCacheSource] classes: their caches, and the calls over them (CacheGenerator.CacheSources.cs).
+		var sourceCalls = RegisterCacheSources(context);
+
+		// The same names for the joins of [PragueCache] caches (CacheGenerator.LinkedSlots.cs).
+		RegisterLinkedSlots(context, sourceCalls);
+
+		// The indexes the queries over [PragueCache] caches use (CacheGenerator.PragueCacheIndexes.cs).
+		RegisterPragueCacheIndexes(context, sourceCalls);
+
 		// Prepared chains: a clock read is read once, when the query is built (CACHE058, CacheGenerator.PreparedCallbacks.cs).
 		var clockReads = context.SyntaxProvider
 			.CreateSyntaxProvider(

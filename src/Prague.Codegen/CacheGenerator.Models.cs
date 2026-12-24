@@ -27,6 +27,8 @@ public partial class CacheGenerator {
 		public string PropertyName { get; set; } = "";
 		public string PropertyType { get; set; } = "";
 		public string HeaderName { get; set; } = "";
+		/// <summary>False for a non-nullable value type, where comparing with null is CS0472.</summary>
+		public bool CanBeNull { get; set; }
 	}
 
 	private class CacheInfo {

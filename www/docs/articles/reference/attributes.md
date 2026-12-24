@@ -9,6 +9,23 @@ Every attribute lives in the `Prague.Core` namespace and ships in the `Prague.At
 
 Two rules apply to all of them: the annotated type must be `partial` (the generator adds a second declaration to it), and it must be declared at namespace level, not nested in another type.
 
+## `[PragueCacheSource]` and its member attributes
+
+For new caches. [Read and Update Models](../core-concepts/read-and-update-models.md) has the rules and compiled examples.
+
+| Attribute | Purpose |
+| --- | --- |
+| `[PragueCacheSource]` | Marks the row class. `CacheName` (default `{Type}Cache`), `Topic`, `Producible` (default `true`; `false` leaves out the public writes and `ToUpdate()`) |
+| `[PragueCacheKey]` | The key. On a computed tuple property for a key of several members |
+| `[PragueCacheForeignKey<T>]` | Holds the key of a `T` row, or a list of them. Gives joins on both caches |
+| `[PragueCacheUnique]` | No two rows share a value. On a foreign key it makes the join one-to-one |
+| `[PragueCacheIndex]` | An index that exists even if no call needs it; `Range = true` for bounds |
+| `[PragueCacheIgnoreEquality]` | Leaves the member out of `CacheEquals` |
+| `[PragueCacheHeader]` | Filled from a Kafka header of the member's name, or of the name you pass |
+| `[PragueCacheFromTimestamp]` | Filled from the message's timestamp |
+
+## `[DataCache]` attributes at a glance
+
 | Attribute | Purpose | Generated members |
 | --- | --- | --- |
 | `[DataCache]` | Marks the entity, optionally names the cache | `XxxCache` with `Cache`, `AddOrUpdate`, `Remove`, `TryGet`, `Query()`, `Prepare()`; `Clone()` and `CacheEquals` on the entity; `AddXxxCache()` for Kafka |

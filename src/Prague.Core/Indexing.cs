@@ -78,7 +78,7 @@ public sealed class
 		ref ValueSet<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>>> target,
 		bool add)
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+		where TRightValue : ICacheEquatable<TRightValue> {
 		if (add) {
 			foreach (var lk in candidates) {
 				if (!_cacheReverse.TryGetValue(lk, out var lku))
@@ -99,7 +99,7 @@ public sealed class
 		ref ValueSet<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>>> target,
 		bool add)
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+		where TRightValue : ICacheEquatable<TRightValue> {
 		if (add) {
 			foreach (var lk in candidates) {
 				if (!_cacheReverse.TryGetValue(lk, out var lku))
@@ -169,7 +169,7 @@ public sealed class
 		bool add)
 		where TIntermediateKey : notnull, IEquatable<TIntermediateKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TSelector : struct, IKeySelector<TIndexKey, TIntermediateKey> {
 		if (add) {
 			foreach (var lk in candidates) {
@@ -194,7 +194,7 @@ public sealed class
 		bool add)
 		where TIntermediateKey : notnull, IEquatable<TIntermediateKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TSelector : struct, IKeySelector<TIndexKey, TIntermediateKey> {
 		if (add) {
 			foreach (var lk in candidates) {

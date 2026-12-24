@@ -61,7 +61,7 @@ Through `HealthCheckService` the same verdict shows up as entry status plus a `D
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HealthAndMetrics.cs#metrics-register)]
 
-The meter publishes eight observable instruments; the test lists them with a `MeterListener`:
+The meter publishes nine observable instruments; the test lists them with a `MeterListener`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/HowTo/HealthAndMetrics.cs#metrics-instruments)]
 
@@ -71,8 +71,11 @@ The meter publishes eight observable instruments; the test lists them with a `Me
 | `prague.kafka.cache.size`, `cache.messages.received`, `cache.health` | `consumer`, `cache` |
 | `prague.kafka.cache.index.size` | `consumer`, `cache`, `index`, `kind` |
 | `prague.kafka.cache.index.capacity` | `consumer`, `cache`, `index` |
+| `prague.kafka.cache.index.overwrites` | `consumer`, `cache`, `index` |
 
 `consumer.health` and `cache.health` are 1 or 0 and use the same predicates as the checks (consumer-level failures on the first, per-cache ones on the second), so an alert on them and a 503 from `/health/ready` agree.
+
+`index.overwrites` counts the times a `Unique` index gave a value held by one row to another row (0 for other index kinds). An occasional one is normal, when a value moves between two rows and the new row arrives first. Steady growth means the data is not unique: a lookup or join through that index sees only the last row written.
 
 `index.capacity` is the number of hash-table slots in an index's pooled sets, and `index.size{kind="values"} / index.capacity` is how full they are — where `index.capacity > 0`, since a `Unique` or `Range` index has no pooled sets and reports 0. A `Many` index on a collection property keeps every link in both directions and counts it once in `values`, so its ratio reads half of the real fill. Read it as a fill ratio, not as memory: the pool rounds each array up to a power of two, and arrays a set has replaced by growing are not counted, although a read in progress at that moment keeps them rented until a later release of pooled memory somewhere in the process (another set growing or being disposed, a range index dropping an emptied node).
 

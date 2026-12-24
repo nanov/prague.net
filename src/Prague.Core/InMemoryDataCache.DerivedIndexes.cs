@@ -256,5 +256,5 @@ internal readonly struct RangeWindow<TIndexKey> : IEquatable<RangeWindow<TIndexK
 public readonly record struct DerivedRangeIndex<TKey, TValue, TIndexKey>(
 	CacheKeySetIndex<TKey, TValue>? Window, CacheRangeIndex<TKey, TValue, TIndexKey>? Range)
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>;

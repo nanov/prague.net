@@ -248,7 +248,7 @@ public interface IJoinResolver<TLeftKey, TLeftValue> : IJoinResolver
 /// Interface for unified join resolvers that can handle both One and Many joins.
 /// </summary>
 public interface IJoinResolver<TLeftKey, TLeftValue, TRightValue> : IJoinResolver<TLeftKey, TLeftValue>, ICloner<TRightValue>
-	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue> {
 	static abstract void CloneValue(ref TRightValue value);
 }
 
@@ -257,7 +257,7 @@ public interface IJoinResolver<TLeftKey, TLeftValue, TRightValue> : IJoinResolve
 /// </summary>
 internal interface IJoinManyResolver<TLeftKey, TLeftValue, TInnerValue>
 	: IJoinResolver<TLeftKey, TLeftValue, QueryResults<TInnerValue>>
-	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue> {
 	internal void ExecuteReverseMany<TContainer>(ref TContainer container, ReadOnlySpan<TLeftKey> keys)
 		where TContainer : struct, IJoinedKeyedResultContainer<TLeftKey, TInnerValue>, allows ref struct;
 }

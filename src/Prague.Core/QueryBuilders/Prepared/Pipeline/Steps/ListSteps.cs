@@ -13,7 +13,7 @@ using Collections;
 /// </summary>
 internal sealed class ListEqStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -70,7 +70,7 @@ internal sealed class ListEqStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepB
 /// </summary>
 internal sealed class ListInStep<TKey, TValue, TIndexKey, TOtherValue, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;

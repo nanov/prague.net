@@ -190,12 +190,14 @@ public partial class CacheGenerator {
 		public const string IDataCacheGlobalLastUpdateFilterOriginalDefinition = "Prague.Core.IDataCacheGlobalLastUpdateFilter<TValue>";
 		public const string DataCacheItem = "Prague.Core.IDataCacheItem<TKey, TValue>";
 		public const string PragueReadOnly = "Prague.Core.PragueReadOnlyAttribute";
+		public const string PragueGeneratedJoin = "Prague.Core.PragueGeneratedJoinAttribute";
+		public const string PragueCache = "Prague.Core.PragueCacheAttribute";
 	}
 
 	/// <summary>
 	/// Finds an attribute by its full name on a symbol.
 	/// </summary>
-	private static AttributeData? FindAttribute(ISymbol symbol, string fullAttributeName, bool useOriginalDefinition = false) {
+	internal static AttributeData? FindAttribute(ISymbol symbol, string fullAttributeName, bool useOriginalDefinition = false) {
 		return symbol.GetAttributes().FirstOrDefault(a => {
 			if (a.AttributeClass == null) return false;
 			var displayString = useOriginalDefinition

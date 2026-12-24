@@ -19,7 +19,7 @@ internal sealed class CacheFeedApplier<TCache, TKey, TValue>(
 	IEnumerable<ICacheAfterHandler<TKey, TValue>> afterHandlers,
 	ILogger logger)
 	where TKey : IEquatable<TKey>
-	where TValue : class, IDataCacheItem<TKey, TValue>, ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : class, IDataCacheItem<TKey, TValue>, ICacheEquatable<TValue>
 	where TCache : IDataCache<TKey, TValue> {
 	private readonly ICacheAfterHandler<TKey, TValue>[] _afterHandlers = afterHandlers.ToArray();
 	private ValueCompactingBuffer<TKey, TValue>? _loadBuffer;

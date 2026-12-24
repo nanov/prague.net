@@ -15,7 +15,7 @@ public class DataCachesEndpointsMapper: ICacheMapper<IEndpointRouteBuilder> {
 	public static IEndpointRouteBuilder CacheMap<TCache, TKey, TValue>(IEndpointRouteBuilder endpoints)
 		where TCache : class, IDataCache<TKey, TValue>
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		// Map GET by ID endpoint if the key is parsable
 		if (TCache.IsKeyParsable)
 			endpoints.MapGet($"{typeof(TCache).Name}/" + "{id}",

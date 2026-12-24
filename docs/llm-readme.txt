@@ -30,6 +30,10 @@ Prague.Core       runtime: InMemoryDataCache<TKey,TValue>, indices, query engine
                   queries, joins, QueryResults<T>, DataCacheRegistry.
 Prague.Attributes the attributes, namespace Prague.Core (yes: the attributes live in namespace
                   Prague.Core even though the package is Prague.Attributes).
+Prague.Primitives what a cached type is declared with, namespace Prague.Core, comes with Prague.Core: read-only
+                  collections PragueList<T> (List<T> on the wire) and PragueArray<T> (T[] on the wire),
+                  PersistenceInfo, ICacheEquatable<T>, IDataCacheItem<TKey,TValue>. For
+                  [PragueCacheSource] rows; not supported as members of [DataCache] types.
 Prague.Codegen    source generator, netstandard2.0, referenced as analyzer.
 Prague.DependencyInjection  services.AddPragueCaches(c => c.AddCache<OrderCache>(), o => o.CollectStatistics = true):
                   IDataCacheRegistry singleton + one singleton per added cache. Repeated calls add up.
@@ -42,8 +46,37 @@ Prague.Api.UI     AddPragueUI()/MapPragueUI(): MudBlazor UI over Prague.Api.
 Consumer projects: `using Prague.Core;` for everything (attributes, cache types, query extensions).
 
 
-2. DECLARING A CACHE (attributes, exact forms)
-----------------------------------------------
+2a. DECLARING A CACHE: [PragueCacheSource] (use this for new caches; needs C# 14)
+--------------------------------------------------------------------------------
+Rows cannot be changed at any depth. Example:
+  [PragueCacheSource(Topic = "shop.orders")]       // also CacheName = "...", Producible = false (read-only)
+  public partial class Order {
+    [PragueCacheKey] public long Id { get; init; }
+    [PragueCacheForeignKey<User>] public long BuyerId { get; init; }
+    [PragueCacheForeignKey<User>] public long SellerId { get; init; }
+    public PragueList<Line> Lines { get; init; }
+  }
+  public partial class Line { public int Quantity { get; init; } }    // held classes: no attribute
+Rules (compile errors CACHE059-065): partial; init or get-only properties; PragueList<T>/PragueArray<T>, never
+  List<T>, T[], maps, sets, object or interfaces; one non-nullable key (composite: a computed tuple property);
+  not sealed and no `required` unless Producible = false; never mix with [DataCache...] attributes.
+Member attributes: [PragueCacheKey], [PragueCacheUnique], [PragueCacheIndex], [PragueCacheIndex(Range = true)],
+  [PragueCacheForeignKey<T>], [PragueCacheIgnoreEquality], [PragueCacheHeader("name")], [PragueCacheFromTimestamp].
+Edit:   var u = row.ToUpdate(); u.Lines[0].Quantity = 2; cache.AddOrUpdate(u);   // OrderUpdate : Order, one allocation
+        Do not touch u after the write: it IS the stored row. No Clone(), no ExecuteClone().
+        cache.AddOrUpdate(update, static (next, current) => next.Version = (current?.Version ?? 0) + 1);
+Filter: WithX/WithoutX on any scalar or list member, no index attribute needed. An explicit index is only for queries the
+        generator cannot see.
+Join:   a foreign key gives both directions; no relation type is declared. Unique field -> one row, else QueryResults.
+        One link to a table: orders.Query().JoinWithUser() -> row.Order, row.User; users.Query().JoinWithOrder() -> row.Orders.
+        Two links: JoinWithUserByBuyerId() -> row.Buyer; users.Query().JoinWithOrderByBuyerId() -> row.OrdersByBuyer.
+Kafka:  builder.AddOrderCache() / AddOrderCache("topic") / AddInternalOrderCache().
+Read-only cache in tests: ((IDataCache<long, Order>)cache).AddOrUpdate(row).
+Missing here, use [DataCache]: global last-update index, nullable or selector foreign keys, value indexes, sort attribute,
+  string interning, dictionaries/sets, [DataCache<T>], [DataCacheFrom<T>].
+
+2b. DECLARING A CACHE: [DataCache] (older; works, reports warning CACHE070, will be removed later)
+--------------------------------------------------------------------------------------------------
 Rules that are compile errors or silent failures if broken:
   * Every [DataCache] class MUST be `partial`.
   * Exactly one property carries [DataCacheKey]. TKey : notnull, IEquatable<TKey>.
@@ -435,10 +468,14 @@ Facts:
     connections while loading. k8s: a startupProbe sized to the load, or HostOptions.ServicesStartConcurrently = true
     (then readiness reports InitialLoadIncomplete during the load).
   * OTel: meterProviderBuilder.AddPragueKafkaInstrumentation([prefix]) → prague.kafka.consumer.{partitions.assigned,
-    broker.rtt.p99, health}, prague.kafka.cache.{size, messages.received, health, index.size, index.capacity}.
+    broker.rtt.p99, health}, prague.kafka.cache.{size, messages.received, health, index.size, index.capacity,
+    index.overwrites}.
     index.capacity = hash-table slots of the index's pooled sets (logical, not bytes; 0 for Unique / Range);
     fill = index.size{kind="values"} / index.capacity where index.capacity > 0. A Many index on a collection
     property: capacity covers both directions, values counts a link once → double the ratio.
+    index.overwrites = times a Unique index gave a value held by one row to another row (last write wins); an
+    occasional one is a value moving between rows, steady growth means the data is not unique. Same number in
+    cache.Statistics.Indexes[name].LiveOverwrites.
   * Testing: no in-memory broker substitute; use Testcontainers; give each
     consumer under test its own group.id.
 
@@ -489,7 +526,7 @@ are the floor under slot sizing and are expected to be false / 0.
   perf/run.sh core|sort|sim|concurrent|all [--bless]      regression tripwire vs perf/baseline/<machine>.json
   T4: from src/Prague.Core: ~/.dotnet/tools/t4 <Name>.tt -o <Name>   (basename only; the template appends
       .generated.cs). T4 does not run on build. After codegen/T4 changes run Prague.Generated.Tests.
-Layout: src/{Prague,Prague.Core,Prague.Attributes,Prague.Codegen,Prague.Kafka,Prague.Api,Prague.Api.UI};
+Layout: src/{Prague,Prague.Core,Prague.Attributes,Prague.Primitives,Prague.Codegen,Prague.Kafka,Prague.Api,Prague.Api.UI};
   tests/{Prague.Core.Tests (raw POCO, no codegen), Prague.Generated.Tests (through codegen),
   Prague.Kafka.Tests (broker-free), Prague.Kafka.IntegrationTests (Testcontainers), Prague.Tests.Models};
   benchmarks/Prague.Benchmarks (+RESULTS.MD); perf/; context/ (engineering notes); docs/superpowers/

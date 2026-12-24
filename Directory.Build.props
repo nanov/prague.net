@@ -22,7 +22,9 @@
              source generator emits into consuming projects: consumers with doc generation on compile it
              under the same checks. Missing-comment warnings (CS1591) stay off; they would be noise. -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <!-- CACHE070 asks projects to move off [DataCache]. The tests, samples and benchmarks that use it here check that
+             it keeps working. -->
+        <NoWarn>$(NoWarn);CS1591;CACHE070</NoWarn>
     </PropertyGroup>
 
     <!-- Microsoft runtime-aligned package versions, floating per target framework.

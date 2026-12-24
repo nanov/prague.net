@@ -13,9 +13,9 @@ internal interface IPreparedJoinedPlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, TResolverChain, TResult> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>;
+		where TResult : struct, IJoinResult;
 }
 
 /// <summary>Unsorted joined shape: the eager joined terminals' <c>ExecuteCoreJoined</c>.</summary>
@@ -25,9 +25,9 @@ internal readonly struct ClassicJoinedPlan : IPreparedJoinedPlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, TResolverChain, TResult> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> builder.ExecuteCoreJoined<TResult>(pool, clone, skip, take);
 }
 
@@ -42,9 +42,9 @@ internal readonly struct TopJoinedPlan : IPreparedJoinedPlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, TResolverChain, TResult> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> builder.ExecuteCoreJoinedTop<TResult>(pool, clone, skip, take);
 }
 
@@ -60,10 +60,10 @@ internal readonly struct TopJoinedPlan : IPreparedJoinedPlan {
 /// </summary>
 internal sealed class PreparedJoinedQuery<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan> : PreparedQuery<TArgs, TResult>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolverChain : struct, IResolvers
-	where TResult : struct, IJoinResult<TValue>
+	where TResult : struct, IJoinResult
 	where TPlan : struct, IPreparedJoinedPlan
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;

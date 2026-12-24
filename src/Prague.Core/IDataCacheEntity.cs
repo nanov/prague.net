@@ -17,24 +17,10 @@ public interface ICacheClonable<out T> : IInternalClonable<T> {
 	}
 }
 
-public interface ICacheEquatable<in T> {
-	bool CacheEquals(T? other);
-
-	/// <summary>
-	/// Cache-equality comparison that, when <paramref name="forceDeep"/> is true, skips the
-	/// reference-equality fast path and runs the full structural comparison, propagating the skip
-	/// to every nested level. The default implementation ignores the flag and delegates to the
-	/// reference-equality-aware <see cref="CacheEquals(T)"/>; generated cache types override it.
-	/// </summary>
-	bool CacheEquals(T? other, bool forceDeep) => CacheEquals(other);
-
-	int CacheGetHashCode();
-}
-
 public interface ICacheMapper<T> {
 	static abstract T CacheMap<TCache, TKey, TValue>(T endpoints) where TCache : class, IDataCache<TKey, TValue>
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>;
+		where TValue : ICacheEquatable<TValue>;
 }
 
 public interface ICacheMapperInvoker {
@@ -62,7 +48,7 @@ public interface IDataCache {
 }
 
 public interface IDataCache<TKey, TValue> : IDataCache where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	IQueryParser<TValue> QueryParser { get; }
 
 	void AddOrUpdate(TValue document);
@@ -84,7 +70,7 @@ public interface IDataCache<TKey, TValue> : IDataCache where TKey : IEquatable<T
 public interface IDataCache<TCache, TKey, TValue>
 	where TCache : IDataCache<TCache, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	InMemoryDataCache<TKey, TValue> Cache { get; }
 	CacheQueryBuilderCombined<TypeSystem.ExecutableQuery<TCache>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue> Query();
 }
@@ -103,10 +89,6 @@ public interface IDataCacheGlobalLastUpdateIndex<TKey> where TKey : IEquatable<T
 	int GetEntitiesCount(TKey key);
 
 	bool TryGetMax(ReadOnlySpan<TKey> keys, out long timestampMs);
-}
-
-public interface IDataCacheItem<TKey, TValue> : IPragueMetadataSettable where TKey : IEquatable<TKey>
-	where TValue : IDataCacheItem<TKey, TValue> {
 }
 
 public interface IDataCacheRegistry {
@@ -202,7 +184,7 @@ public sealed class DataCacheRegistryBuildContext {
 	public void AddCache<TCache, TKey, TValue>(TCache cache, CacheInfo cacheInfo)
 		where TCache : class, IDataCache<TKey, TValue>
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		if (!_caches.ContainsKey(typeof(TCache))) {
 			_caches[typeof(TCache)] = cache;
 			_cacheInfos.Add(cacheInfo);
@@ -443,7 +425,7 @@ public enum QueryOperations {
 public sealed class CacheMapperInvoker<TCache, TKey, TValue> : ICacheMapperInvoker
 	where TCache : class, IDataCache<TKey, TValue>
 	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	public T Map<TMapper, T>(T value) where TMapper : ICacheMapper<T> {
 		return TMapper.CacheMap<TCache, TKey, TValue>(value);
 	}

@@ -37,8 +37,8 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -185,7 +185,7 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			ref var valueRef = ref _accessor.GetValueRef<TLeftKey, QueryResults<TRightValue>>(foreignKey);
 			if (!Unsafe.IsNullRef(in valueRef))
-				return valueRef.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+				return valueRef.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 			return 0;
 		}
 	}
@@ -366,8 +366,8 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TLookupKey : notnull, IEquatable<TLookupKey>
 	where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -651,7 +651,7 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			ref var valueRef = ref _accessor.GetValueRef<TLeftKey, QueryResults<TRightValue>>(foreignKey);
 			if (!Unsafe.IsNullRef(in valueRef))
-				return valueRef.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+				return valueRef.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 			return 0;
 		}
 	}
@@ -688,13 +688,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	: IJoinManyResolver<TLeftKey, TLeftValue, TInnerResult>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TInnerDisc : struct
 	where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 	where TInnerChain : struct, IResolvers
-	where TInnerResult : struct, IJoinResult<TRightValue> {
+	where TInnerResult : struct, IJoinResult {
 	// The inner builder is eager (an ExecutableQuery seed): it never holds a recorded prepared filter.
 	object? IJoinResolver.FilterTarget => null;
 

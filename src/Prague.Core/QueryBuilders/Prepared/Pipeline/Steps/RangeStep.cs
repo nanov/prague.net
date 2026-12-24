@@ -15,7 +15,7 @@ using Collections;
 /// </summary>
 internal class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -144,7 +144,7 @@ internal class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey
 /// </summary>
 internal sealed class OptionalRangeStep<TKey, TValue, TIndexKey, TArgs> : RangeStep<TKey, TValue, TIndexKey, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly Func<TKey, TValue, bool> _hasKey;

@@ -7,7 +7,7 @@ using QueryBuilders;
 /// <summary>Range index narrowing with the bounds fixed at build time: the range lambda is invoked at replay, as eager.</summary>
 public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 	where TArgs : struct {
@@ -46,7 +46,7 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 /// </summary>
 public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 	where TArgs : struct {
@@ -86,7 +86,7 @@ public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuild
 /// </summary>
 public readonly struct RangeArgNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 	where TArgs : struct {
@@ -157,7 +157,7 @@ public readonly struct OptionalRange<TIndexKey> : IRangeQueryBuilder<TIndexKey> 
 /// <summary>Optional-bounds range narrowing with the bounds fixed at build time; an unbounded range is a recorded no-op.</summary>
 public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -192,7 +192,7 @@ public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : I
 /// </summary>
 public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : struct, IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -236,7 +236,7 @@ public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> 
 /// <summary>The reference-type-key twin of <see cref="RangeOptionalArgNarrower{TKey,TValue,TIndexKey,TArgs}" />: a <c>null</c> reference is the open side.</summary>
 public readonly struct RangeOptionalRefArgNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : class, IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;

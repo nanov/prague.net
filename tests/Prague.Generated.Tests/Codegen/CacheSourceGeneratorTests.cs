@@ -1,0 +1,170 @@
+namespace Prague.Generated.Tests.Codegen;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using NUnit.Framework;
+using Prague.Codegen;
+
+/// <summary>
+///   What <c>[PragueCacheSource]</c> reports and what its generated code refuses to compile. The caches themselves run in
+///   <c>Prague.CacheSources.Tests</c>.
+/// </summary>
+[TestFixture]
+public class CacheSourceGeneratorTests {
+	private const string Usings = "namespace Sample; using System; using System.Collections.Generic; using Prague.Core;\n";
+	private const string Key = "[PragueCacheKey] public int Id { get; init; } ";
+
+	private const string Model = Usings + """
+		[PragueCacheSource] public partial class User { [PragueCacheKey] public int Id { get; init; } public string? Name { get; init; } }
+		[PragueCacheSource] public partial class Order {
+			[PragueCacheKey] public int Id { get; init; }
+			[PragueCacheForeignKey<User>] public int UserId { get; init; }
+			public PragueList<Line> Lines { get; init; }
+			public PragueArray<int> Codes { get; init; }
+			public Line? First { get; init; }
+		}
+		public partial class Line { public int Quantity { get; init; } }
+		[PragueCacheSource(Producible = false)] public partial class Rate { [PragueCacheKey] public int Id { get; init; } }
+
+		""";
+
+	private static string Row(string members, string more = "") => Usings + $"[PragueCacheSource] public partial class Row {{ {members} }} {more}";
+
+	private static IEnumerable<TestCaseData> Mistakes() {
+		static TestCaseData Case(string name, string id, string source, string says) => new TestCaseData(source, id, says).SetName(name);
+		yield return Case("ASetter", "CACHE059", Row(Key + "public int A { get; set; }"), "Row.A has a public setter");
+		yield return Case("APublicField", "CACHE059", Row(Key + "public int A;"), "Row.A is a field");
+		yield return Case("AList", "CACHE059", Row(Key + "public List<int> A { get; init; } = [];"), "Row.A is a List<int>");
+		yield return Case("AnArray", "CACHE059", Row(Key + "public int[] A { get; init; } = [];"), "Row.A is an int[]");
+		yield return Case("AnInterface", "CACHE059", Row(Key + "public IDisposable? A { get; init; }"), "could hold anything");
+		yield return Case("ASetterBelow", "CACHE059", Row(Key + "public PragueList<Part> A { get; init; }", "public partial class Part { public int B { get; set; } }"), "Row.A[] -> Part.B");
+		yield return Case("ASetterInASubclass", "CACHE059",
+			Row(Key + "public Part? A { get; init; }", "public abstract partial class Part; public partial class Bolt : Part { public int B { get; set; } }"), "Bolt.B has a public setter");
+		yield return Case("NotPartial", "CACHE060", Usings + $"[PragueCacheSource] public class Row {{ {Key} }}", "has to be partial");
+		yield return Case("Sealed", "CACHE060", Usings + $"[PragueCacheSource] public sealed partial class Row {{ {Key} }}", "is sealed");
+		yield return Case("ARequiredMember", "CACHE060", Row(Key + "public required int A { get; init; }"), "required member, A");
+		yield return Case("Generic", "CACHE060", Usings + $"[PragueCacheSource] public partial class Row<T> {{ {Key} }}", "is generic");
+		yield return Case("BothFamilies", "CACHE061", Usings + $"[PragueCacheSource, DataCache] public partial class Row {{ {Key} }}", "[DataCache]");
+		yield return Case("AMemberOfTheOtherFamily", "CACHE061", Row(Key + "[DataCacheIgnoreEquality] public int A { get; init; }"), "Row.A");
+		yield return Case("AForeignKeyToNoCache", "CACHE062", Row(Key + "[PragueCacheForeignKey<Part>] public int A { get; init; }", "public partial class Part;"), "not a PragueCacheSource");
+		yield return Case("AForeignKeyOfAnotherType", "CACHE062",
+			Row(Key + "[PragueCacheForeignKey<Part>] public string A { get; init; } = \"\";", $"[PragueCacheSource] public partial class Part {{ {Key} }}"), "Row.A");
+		yield return Case("NoKey", "CACHE063", Row("public int A { get; init; }"), "has no member with [PragueCacheKey]");
+		yield return Case("TwoKeys", "CACHE063", Row(Key + "[PragueCacheKey] public int A { get; init; }"), "more than one");
+		yield return Case("ANullableKey", "CACHE063", Row("[PragueCacheKey] public int? Id { get; init; }"), "cannot be nullable");
+		yield return Case("ARangeOverAList", "CACHE065", Row(Key + "[PragueCacheIndex(Range = true)] public PragueList<int> A { get; init; }"), "a list has no order");
+		yield return Case("ATimestampThatIsNone", "CACHE065", Row(Key + "[PragueCacheFromTimestamp] public string? A { get; init; }"), "Row.A");
+	}
+
+	[TestCaseSource(nameof(Mistakes))]
+	public void AMistake_IsReported_WhereItIs(string source, string id, string says) {
+		Run(source, out var reported);
+
+		Assert.That(reported.Select(static d => d.Id).Where(static i => i != "CACHE070"), Is.EqualTo(new[] { id }), string.Join('\n', reported.Select(static d => d.GetMessage())));
+		Assert.That(reported.First(d => d.Id == id).GetMessage(), Does.Contain(says));
+		Assert.That(reported.All(static d => d.Location.IsInSource), Is.True);
+	}
+
+	[Test]
+	public void AnOlderLanguageVersion_IsReported() {
+		Run(Row(Key), out var reported, LanguageVersion.CSharp13);
+		Assert.That(reported.Select(static d => d.Id), Is.EqualTo(new[] { "CACHE064" }));
+	}
+
+	[TestCase("order.UserId = 1;", "CS8852")]
+	[TestCase("order.Lines[0] = null!;", "CS8331")]
+	[TestCase("order.Codes[0] = 1;", "CS8331")]
+	[TestCase("order.Lines[0].Quantity = 1;", "CS8852")]
+	[TestCase("order.First!.Quantity = 1;", "CS8852")]
+	[TestCase("order.Lines.Add(new Line());", "CS1061")]
+	[TestCase("rate.ToUpdate();", "CS1061")]
+	[TestCase("rates.AddOrUpdate(rate);", "CS1061")]
+	public void AWriteToARow_DoesNotCompile(string statement, string error)
+		=> Assert.That(Errors(statement), Is.EqualTo(new[] { error }));
+
+	[TestCase("var u = order.ToUpdate(); u.UserId = 1; u.Lines[0].Quantity = 1; u.Codes[0] = 1; u.First!.Quantity = 2; orders.AddOrUpdate(u);")]
+	[TestCase("foreach (var row in orders.Query().WithUserId(1).JoinWithUser().Execute()) _ = row.User!.Name + row.Order.Id;")]
+	[TestCase("foreach (var row in users.Query().JoinWithOrder().Execute()) _ = row.Orders.Count;")]
+	public void AnUpdateAndAQuery_Compile(string statement) => Assert.That(Errors(statement), Is.Empty);
+
+	private static string[] Errors(string statement) {
+		var output = Run(Model + $"static class Use {{ static void Run(Order order, Rate rate, OrderCache orders, UserCache users, RateCache rates) {{ {statement} }} }}", out var reported);
+		Assert.That(reported, Is.Empty);
+		return output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Id).ToArray();
+	}
+
+	[Test]
+	public void ACallOverACacheOfThisProject_RegistersItsIndex() {
+		var output = Run(Model + "static class Use { static object Run(OrderCache orders) => orders.Query().WithUserId(1).WithCodes(3); }", out _);
+		var uses = output.SyntaxTrees.Single(static t => Path.GetFileName(t.FilePath) == "PragueCacheIndexUses.g.cs").ToString();
+
+		Assert.That(uses, Does.Contain("\"UserId\"").And.Contain("\"Codes\""));
+	}
+
+	[Test]
+	public void AForeignKey_ToACacheOfAReferencedProject_JoinsIt() {
+		var library = Run(Model, out _);
+		Assert.That(library.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+		const string app = """
+			using Prague.Core; using Sample;
+			namespace App;
+			[PragueCacheSource] public partial class Visit {
+				[PragueCacheKey] public int Id { get; init; }
+				[PragueCacheForeignKey<User>] public int VisitorId { get; init; }
+				public Line? Line { get; init; }
+			}
+			static class Use {
+				static object Run(VisitCache visits, OrderCache orders) {
+					foreach (var row in visits.Query().JoinWithUser().Execute()) _ = row.Visit.Id + row.User!.Name;
+					foreach (var row in orders.Query().WithCodes(1).JoinWithUser().Execute()) _ = row.User!.Name;
+					var update = visits.Query().Execute()[0].ToUpdate();
+					update.Line!.Quantity = 2;
+					return update;
+				}
+			}
+			""";
+		var output = Run(app, out var reported, more: library.ToMetadataReference());
+
+		Assert.That(reported, Is.Empty);
+		Assert.That(output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+	}
+
+	[TestCase("", "Use [PragueCacheSource]")]
+	[TestCase("// Code generated by praguec. DO NOT EDIT.\n", "praguec --lang cs-prague1")]
+	public void ADataCache_IsAskedToMigrate(string head, string says) {
+		Run(head + Usings + "[DataCache] public partial class Old { [DataCacheKey] public int Id { get; set; } }", out var reported);
+
+		Assert.That(reported.Select(static d => (d.Id, d.Severity)), Is.EqualTo(new[] { ("CACHE070", DiagnosticSeverity.Warning) }));
+		Assert.That(reported[0].GetMessage(), Does.Contain(says));
+	}
+
+	[Test]
+	public void AnEditElsewhere_GeneratesNothingAgain() {
+		var parse = new CSharpParseOptions(LanguageVersion.Preview);
+		var compilation = Compile(Model, parse);
+		var driver = CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: parse,
+				driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+			.RunGenerators(compilation);
+		var edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other; class C { int _a; }", parse, "/repo/Other.cs"));
+		var steps = driver.RunGenerators(edited).GetRunResult().Results[0].TrackedSteps["CacheSourceFiles"];
+
+		Assert.That(steps.SelectMany(static s => s.Outputs).Select(static o => o.Reason), Is.All.AnyOf(IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged));
+	}
+
+	private static CSharpCompilation Compile(string source, CSharpParseOptions parse) {
+		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+			.Where(static p => !Path.GetFileName(p).StartsWith("Prague.Generated.Tests", StringComparison.Ordinal))
+			.Select(static p => (MetadataReference)MetadataReference.CreateFromFile(p));
+		return CSharpCompilation.Create("Sample.Sources",
+			[CSharpSyntaxTree.ParseText("global using System; global using System.Linq;", parse, "/repo/Usings.cs"), CSharpSyntaxTree.ParseText(source, parse, "/repo/Sample.cs")],
+			references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+	}
+
+	private static Compilation Run(string source, out Diagnostic[] reported, LanguageVersion version = LanguageVersion.Preview, params MetadataReference[] more) {
+		var parse = new CSharpParseOptions(version);
+		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: parse)
+			.RunGeneratorsAndUpdateCompilation(Compile(source, parse).WithAssemblyName("Sample" + source.Length).AddReferences(more), out var output, out var diagnostics);
+		reported = diagnostics.ToArray();
+		return output;
+	}
+}

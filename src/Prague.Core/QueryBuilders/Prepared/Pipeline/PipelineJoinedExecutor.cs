@@ -59,9 +59,9 @@ using Collections;
 /// </summary>
 internal readonly struct PipelineJoinedExecutor<TKey, TValue, TArgs, TResolverChain, TResult> : IFrozenExecutor<TArgs, TResult>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TResolverChain : struct, IResolvers
-	where TResult : struct, IJoinResult<TValue>
+	where TResult : struct, IJoinResult
 	where TArgs : struct {
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;
 	private readonly TResolverChain _resolvers;

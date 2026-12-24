@@ -104,7 +104,7 @@ internal sealed class FusedArgFramePool<TArgs> : IPreparedJoinRelease
 /// </summary>
 internal abstract class FusedArgChecks<TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	/// <summary>True when a test needs the fetched right: a value-side step, an <c>Or</c> or a <c>Where</c>.</summary>
 	internal abstract bool TestsValue { get; }
 
@@ -150,7 +150,7 @@ internal abstract class FusedArgChecks<TKey, TValue>
 /// </summary>
 internal sealed class FusedArgChecks<TKey, TValue, TArgs> : FusedArgChecks<TKey, TValue>, IPreparedJoinRelease, IFusedFrameOwner<TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	// The Where-only form.
 	private readonly ArgFilter<TValue, TArgs>? _filter;

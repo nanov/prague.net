@@ -16,6 +16,14 @@ public interface ICountableCacheIndex {
 	///   Defaults to 0 for index kinds that do not track slot capacity.
 	/// </summary>
 	public ulong GetCapacitySlots() => 0;
+
+	/// <summary>
+	///   How many times a unique index gave a value held by one row to another row, since the index was created.
+	///   An occasional one is normal: a value that moves between two rows counts when its new row arrives first.
+	///   A count that keeps growing means the data is not unique, and lookups by that value see only the last row
+	///   written. Always 0 for other index kinds.
+	/// </summary>
+	public ulong GetOverwrites() => 0;
 }
 
 public interface ICacheIndex<in TKey, in TValue> {
@@ -390,6 +398,7 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 	where TKey : notnull {
 	private readonly ConcurrentCacheStore<TIndexKey, TKey> _cache = new();
 	private readonly Func<TKey, TValue, TIndexKey> _keySelector;
+	private ulong _overwrites;
 
 	protected readonly CacheUniqueIndex<TIndexKey, TKey, TKey> _cacheReverse = null!;
 
@@ -424,6 +433,8 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		var sizeDelta = 0UL;
 		if (r.Operation is AddOrUpdateOperation.Add)
 			sizeDelta = 1;
+		else
+			CountOverwrite(indexKey, r.OldValue!, key);
 
 		// Then remove from the old index — but only if the slot still belongs to THIS
 		// entity. A blind remove drops a live mapping when another entity has meanwhile
@@ -442,6 +453,8 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		var sizeDelta = 0UL;
 		if (r.Operation is AddOrUpdateOperation.Add)
 			sizeDelta = 1;
+		else
+			CountOverwrite(indexKey, r.OldValue!, key);
 
 		ApproximateCount += sizeDelta;
 	}
@@ -458,6 +471,17 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 	public ulong GetCounters(out ulong vlaues) {
 		vlaues = ApproximateCount;
 		return ApproximateCount;
+	}
+
+	/// <inheritdoc />
+	public ulong GetOverwrites() => Volatile.Read(ref _overwrites);
+
+	// Reached only when the value was already in the index, so a write of a new value pays one branch.
+	// Rows without a value share null, and that is not a duplicate.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void CountOverwrite(TIndexKey indexKey, TKey previous, TKey key) {
+		if (indexKey is not null && !EqualityComparer<TKey>.Default.Equals(previous, key))
+			Interlocked.Increment(ref _overwrites);
 	}
 
 	public override bool TryGetValue(TIndexKey key, [MaybeNullWhen(false)] out TKey value) {
@@ -495,7 +519,7 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 
 public sealed class CachePrimaryKeyIndex<TKey, TValue> : CacheKeyValueIndex<TKey, TValue, TKey>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
 
 	internal CachePrimaryKeyIndex(InMemoryDataCache<TKey, TValue> cache) {
@@ -1300,7 +1324,7 @@ internal static class InMemoryDataCache {
 public sealed partial class InMemoryDataCache<TKey, TValue>
 	: IDataCache<InMemoryDataCache<TKey, TValue>, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly ConcurrentCacheStore<TKey, TValue> _cache = new();
 	private ICacheIndex<TKey, TValue>[] _indeces = Array.Empty<ICacheIndex<TKey, TValue>>();
 	private CachePrimaryKeyIndex<TKey, TValue>? _keyIndex;

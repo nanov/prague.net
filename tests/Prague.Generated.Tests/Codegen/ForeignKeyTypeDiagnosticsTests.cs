@@ -42,6 +42,7 @@ public class ForeignKeyTypeDiagnosticsTests {
 
 	// Warnings count too: an enum FK with an explicit Many index must not also get CACHE042's
 	// "will upgrade the index", which contradicts CACHE052's "remove it".
+	// CACHE070 is on every [DataCache] class and has its own tests.
 	private static void AssertOnly(string joinType, string quoteProperty, string? expected) {
 		var source = $$"""
 			namespace Sample;
@@ -58,7 +59,7 @@ public class ForeignKeyTypeDiagnosticsTests {
 
 		var (generatorDiagnostics, compileErrors) = Run(Target, source);
 
-		var ids = generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.Id).ToArray();
+		var ids = generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).Where(static d => d.Id != "CACHE070").Select(d => d.Id).ToArray();
 		Assert.That(ids, expected is null ? Is.Empty : Is.EqualTo(new[] { expected }), "generator diagnostics");
 		Assert.That(compileErrors, Is.Empty, "compile errors in generated code");
 	}

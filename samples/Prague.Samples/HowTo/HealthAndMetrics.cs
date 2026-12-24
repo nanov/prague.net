@@ -118,7 +118,7 @@ public class HealthAndMetrics {
 	}
 
 	[Test]
-	public void TheMeterPublishesEightInstruments() {
+	public void TheMeterPublishesNineInstruments() {
 		var services = new ServiceCollection();
 		services.AddSingleton<KafkaCachesStatistics>();
 		services.AddPragueMetrics();
@@ -139,6 +139,7 @@ public class HealthAndMetrics {
 		Assert.That(names, Is.EqualTo(new[] {
 			"prague.kafka.cache.health",
 			"prague.kafka.cache.index.capacity",
+			"prague.kafka.cache.index.overwrites",
 			"prague.kafka.cache.index.size",
 			"prague.kafka.cache.messages.received",
 			"prague.kafka.cache.size",

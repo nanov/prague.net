@@ -19,7 +19,7 @@ internal static class JoinManyPairedExecute {
 		TRightCache rightCache, ref TFilter filter, ref JoinManyFanOut<TLeftKey, TRightKey> fanOut, ref TContainer container)
 		where TLeftKey : notnull, IEquatable<TLeftKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 		where TFilter : struct, IJoinFilter<
 			CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>

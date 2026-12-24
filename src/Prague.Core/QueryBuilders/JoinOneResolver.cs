@@ -164,8 +164,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	: IJoinResolver<TLeftKey, TLeftValue, TRightValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -285,7 +285,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -319,7 +319,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -350,7 +350,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -378,7 +378,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 			// the outer base execute via rc.Add); inner path creates the slot here (outer base execute
 			// runs AFTER the inner resolver and fills in the Left side for the survivor set).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}
@@ -729,8 +729,8 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TLookupKey : notnull, IEquatable<TLookupKey>
 	where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<LeftKeySetView<TLeftKey>, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -890,7 +890,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -924,7 +924,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -955,7 +955,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1019,7 +1019,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 				if (!_candidates.Contains(lk))
 					continue;
 				ref var slot = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(lk, out _);
-				slot = _cloneOnAdd ? result.Clone() : result;
+				slot = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			}
 			return 0;
 		}
@@ -1229,7 +1229,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 			for (var i = 0; i < leftKeys.Length; i++) {
 				var slot = rowSlots[i];
 				if ((uint)slot < (uint)pairs.Count && delivered[slot])
-					accessor.GetSlotAt<TRightValue>(i) = cloneOnAdd ? slotValues[slot].Clone() : slotValues[slot];
+					accessor.GetSlotAt<TRightValue>(i) = cloneOnAdd ? RowCloner.Clone(slotValues[slot]) : slotValues[slot];
 			}
 		}
 		finally {
@@ -1349,8 +1349,8 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -1481,7 +1481,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -1515,7 +1515,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -1546,7 +1546,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1573,7 +1573,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 			// Outer path finds an existing slot (created by the outer base execute);
 			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}
@@ -1803,8 +1803,8 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -1958,7 +1958,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -1992,7 +1992,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -2023,7 +2023,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2050,7 +2050,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			// Outer path finds an existing slot (created by the outer base execute);
 			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}

@@ -374,7 +374,8 @@ public partial class CacheGenerator {
 					return new HeaderPropertyInfo {
 						PropertyName = x.Property.Name,
 						PropertyType = x.Property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-						HeaderName = headerName
+						HeaderName = headerName,
+						CanBeNull = !x.Property.Type.IsValueType || x.Property.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
 					};
 				})
 				.ToList();
@@ -702,6 +703,9 @@ public partial class CacheGenerator {
 					w.If($"entity.{prop.PropertyName}.HasValue", (ref CodeWriter w) => {
 						w.Line($"headers.Add(\"{prop.HeaderName}\", Prague.Kafka.SerDe.HeadersSerDe.SerializeGuid(entity.{prop.PropertyName}.Value));");
 					});
+				}
+				else if (!prop.CanBeNull) {
+					w.Line($"headers.Add(\"{prop.HeaderName}\", Prague.Kafka.SerDe.HeadersSerDe.SerializeMessagePack(entity.{prop.PropertyName}));");
 				}
 				else {
 					// For other types, use MessagePack serializer

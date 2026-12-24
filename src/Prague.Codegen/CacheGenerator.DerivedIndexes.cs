@@ -20,60 +20,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 ///   Use kinds: 0 = equality (and membership), 1 = range, matching <c>Prague.Core.DerivedIndexUse</c>.
 /// </summary>
 public partial class CacheGenerator {
-	private const int UseEquality = 0;
-	private const int UseRange = 1;
-	private const int UseHasValue = 2;
-	private const int UseNoValue = 3;
-	private const int UseForeignKey = 4;
-	private const int UseWindow = 5;
-	private const int UseNotEqual = 6;
-	private const int UseJoin = 7; // a JoinWith{T} call before it is resolved to a foreign key; never recorded
-	private static readonly string[] UseNames = { "Equality", "Range", "HasValue", "NoValue", "ForeignKey", "Window", "NotEqual" };
-
-	/// <summary>Separates a member from its window in a site (<c>Stock\u0001…</c>), and a window's four parts.</summary>
-	private const char WindowMark = '\u0001';
-	private const char WindowPart = '\u0002';
-
-	/// <summary>Separates a member from the constant of its <c>WithoutX(constant)</c>: <c>Severity\u0003"info"</c>.</summary>
-	private const char NotEqualMark = '\u0003';
 	private static readonly string[] JoinPrefixes = { "InnerCountJoinWith", "CountJoinWith", "InnerJoinWith", "JoinWith" };
 	private const string DataCacheUniqueName = "Prague.Core.DataCacheUniqueAttribute";
 	private const string PragueIndexUseName = "Prague.Core.PragueIndexUseAttribute";
 	private const string DataCacheItemPrefix = "Prague.Core.IDataCache<";
-
-	/// <summary>A member a derived cache can be queried by: equality always, range when orderable.</summary>
-	private sealed class DerivedMember {
-		public IPropertySymbol Property { get; set; } = null!;
-		public bool IsUnique { get; set; }
-		public bool IsOrderable { get; set; }
-
-		/// <summary>Declared nullable: null rows are left out of its indexes, which are keyed by <see cref="KeyType" />.</summary>
-		public bool IsOptional { get; set; }
-
-		/// <summary>A list or array: its index maps each element to the rows holding it, and <c>WithX</c> takes one element.</summary>
-		public bool IsCollection { get; set; }
-
-		/// <summary>
-		///   Its type has C# constants the generator can write into an attribute and back (not decimal, DateTime, Guid,
-		///   DateTimeOffset): only then can a <c>WithoutX(value)</c> be recorded, so only then is it emitted.
-		/// </summary>
-		public bool HasConstants { get; set; }
-
-		/// <summary><c>[DataCacheHasValueIndex]</c> already emits its <c>WithX()</c>; a derived one would be ambiguous.</summary>
-		public bool HasExplicitHasValue { get; set; }
-
-		/// <summary><c>[DataCacheHasNotValueIndex]</c> already emits its <c>WithoutX()</c>.</summary>
-		public bool HasExplicitNoValue { get; set; }
-
-		/// <summary>The index key: the underlying type of a nullable member, the element type of a collection.</summary>
-		public ITypeSymbol KeyType { get; set; } = null!;
-		public string KeyTypeName => KeyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-		public string EqualityIndexName => Property.Name + "DerivedIndex";
-		public string RangeIndexName => Property.Name + "DerivedRangeIndex";
-		public string HasValueIndexName => Property.Name + "DerivedHasValueIndex";
-		public string NoValueIndexName => Property.Name + "DerivedNoValueIndex";
-		public string NotEqualIndexName => Property.Name + "DerivedNotEqualIndexFor";
-	}
 
 	private static bool IsDeriveIndexes(INamedTypeSymbol documentType) {
 		var attribute = FindAttribute(documentType, AttributeNames.DataCache);
@@ -100,50 +50,26 @@ public partial class CacheGenerator {
 				continue;
 			if (property.Name == keyPropertyName || alreadyIndexed.Contains(property.Name))
 				continue;
-			var keyType = UnwrapNullable(property.Type);
-			if (IsDerivableCollection(keyType, out var elementType)) {
-				members.Add(new DerivedMember {
-					Property = property,
-					IsCollection = true,
-					IsOptional = IsNullableMember(property.Type),
-					KeyType = elementType
-				});
-				continue;
-			}
-			if (!IsDerivableEqualityType(keyType))
-				continue;
-			members.Add(new DerivedMember {
-				Property = property,
-				IsUnique = FindAttribute(property, DataCacheUniqueName) is not null,
-				IsOrderable = keyType.TypeKind != TypeKind.Enum && IsBuiltInComparable(keyType),
-				IsOptional = IsNullableMember(property.Type),
-				HasConstants = keyType.TypeKind == TypeKind.Enum
-					|| keyType.SpecialType is not (SpecialType.System_Decimal or SpecialType.System_DateTime or SpecialType.None),
-				HasExplicitHasValue = FindAttribute(property, AttributeNames.DataCacheHasValueIndex) is not null,
-				HasExplicitNoValue = FindAttribute(property, AttributeNames.DataCacheHasNotValueIndex) is not null,
-				KeyType = keyType
-			});
+			if ((DerivedCollectionMember(property) ?? DerivedScalarMember(property)) is { } member)
+				members.Add(member);
 		}
 		return members;
 	}
 
-	private static bool IsNullableMember(ITypeSymbol type)
-		=> type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || type.NullableAnnotation == NullableAnnotation.Annotated;
-
-	/// <summary><c>long?</c> → <c>long</c>, <c>string?</c> → <c>string</c>; anything else unchanged.</summary>
-	private static ITypeSymbol UnwrapNullable(ITypeSymbol type)
-		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-			? nullable.TypeArguments[0]
-			: type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-
-	private static bool IsDerivableEqualityType(ITypeSymbol type) {
-		if (type.TypeKind == TypeKind.Enum)
-			return true;
-		return type.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Int64
-				or SpecialType.System_Int16 or SpecialType.System_Byte or SpecialType.System_UInt32
-				or SpecialType.System_UInt64 or SpecialType.System_Char or SpecialType.System_Decimal
-				or SpecialType.System_Boolean or SpecialType.System_DateTime
-			|| type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset";
+	private static DerivedMember? DerivedCollectionMember(IPropertySymbol property) {
+		if (!IsDerivableCollection(UnwrapNullable(property.Type), out var elementType))
+			return null;
+		var member = new DerivedMember {
+			Property = property,
+			IsCollection = true,
+			IsOptional = IsNullableMember(property.Type),
+			KeyType = elementType
+		};
+		// A null list holds no element: the row is in no bucket.
+		member.Elements = member.IsOptional
+			? $"(global::System.Collections.Generic.IReadOnlyList<{member.KeyTypeName}>)doc.{property.Name} ?? global::System.Array.Empty<{member.KeyTypeName}>()"
+			: $"doc.{property.Name}";
+		return member;
 	}
 
 	/// <summary>
@@ -318,8 +244,6 @@ public partial class CacheGenerator {
 		sb.Append(emitted);
 		return factories;
 	}
-
-	private static string DerivedForeignKeyFactoryName(string member) => "CreateDerivedForeignKeyIndex" + member;
 
 	private static void EmitDerivedForeignKeyFactories(StringBuilder sb, List<(string Member, string Create)> factories,
 		string keyTypeName, string documentTypeName) {
@@ -880,7 +804,7 @@ public partial class CacheGenerator {
 				continue;
 			if (arguments[0].Value is not INamedTypeSymbol cache
 			    || arguments[1].Value is not string member
-			    || arguments[2].Value is not int use)
+			    || arguments[2].Value is not int use || IsPragueCache(cache))
 				continue;
 			var document = DocumentTypeOf(cache);
 			if (document is null || !(use == UseForeignKey ? HasDerivedForeignKeyFactory(cache, member) : IsDerivedMember(document, member)))
@@ -906,7 +830,7 @@ public partial class CacheGenerator {
 		if (own.TryGetValue(cacheType, out var local))
 			return local; // generated in this run (a hand-written partial shell of it binds by full name)
 		var symbol = compilation.GetTypeByMetadataName(cacheType);
-		var document = symbol is null ? null : DocumentTypeOf(symbol);
+		var document = symbol is null || IsPragueCache(symbol) ? null : DocumentTypeOf(symbol);
 		return document is not null ? (cacheType, document) : null;
 	}
 
@@ -1066,126 +990,27 @@ public partial class CacheGenerator {
 
 	private static string EmitIndexUseAttributes(
 		Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)> uses) {
-		var sb = new StringBuilder();
-		sb.AppendLine("// <auto-generated/>");
-		sb.AppendLine(OutputMarker + " DO NOT EDIT!");
+		var lines = new List<string>();
 		foreach (var cache in uses.Keys.OrderBy(k => k, StringComparer.Ordinal))
 		foreach (var member in uses[cache].Members)
-		foreach (var use in member.Value) {
-			var window = member.Key.Split(WindowMark);
-			var notEqual = member.Key.Split(NotEqualMark);
-			sb.AppendLine(notEqual.Length == 2
-				? $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{notEqual[0]}\", global::Prague.Core.DerivedIndexUse.NotEqual, {notEqual[1]})]"
-				: window.Length == 2
-				? $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{window[0]}\", global::Prague.Core.DerivedIndexUse.Window, {string.Join(", ", window[1].Split(WindowPart))})]"
-				: $"[assembly: global::Prague.Core.PragueIndexUse(typeof(global::{cache}), \"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]})]");
-		}
-		return sb.ToString();
-	}
-
-	/// <summary>
-	///   The comparison a window's key set admits a row by, as <c>[DataCacheValueIndex]</c> writes it: operators for a
-	///   number, char or enum (lifted over a nullable one, so a null row is outside), the default comparer otherwise.
-	/// </summary>
-	private static string WindowPredicate(DerivedMember info, string[] parts) {
-		var name = info.Property.Name;
-		var type = info.Property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-			? nullable.TypeArguments[0]
-			: info.Property.Type;
-		var operators = type.TypeKind == TypeKind.Enum || type.SpecialType is >= SpecialType.System_Char and <= SpecialType.System_Double;
-		// Only a nullable member needs the pattern: a null row is outside every window.
-		var pattern = !operators && (info.Property.Type.IsReferenceType || !SymbolEqualityComparer.Default.Equals(type, info.Property.Type));
-		var value = pattern ? "v" : $"doc.{name}";
-		var comparer = $"global::System.Collections.Generic.Comparer<{info.KeyTypeName}>.Default.Compare";
-		var conditions = new List<string>(2);
-		void Add(string rangeType, string than, string literal) {
-			if (rangeType == "0")
-				return;
-			var op = rangeType == "1" ? than : than + "=";
-			var bound = $"({info.KeyTypeName})({literal})";
-			conditions.Add(operators ? $"{value} {op} {bound}" : $"{comparer}({value}, {bound}) {op} 0");
-		}
-		Add(parts[0], ">", parts[1]);
-		Add(parts[2], "<", parts[3]);
-		var predicate = string.Join(" && ", conditions);
-		return pattern ? $"doc.{name} is {{ }} v && {predicate}" : predicate;
+		foreach (var use in member.Value)
+			lines.Add(IndexUseLine(cache, member.Key, use));
+		return IndexUseFile(lines);
 	}
 
 	private static string EmitRegistrations(
 		Dictionary<string, (INamedTypeSymbol Document, SortedDictionary<string, SortedSet<int>> Members)> uses) {
-		var sb = new StringBuilder();
-		sb.AppendLine("// <auto-generated/>");
-		sb.AppendLine(OutputMarker + " DO NOT EDIT!");
-		sb.AppendLine("#pragma warning disable CA2255 // the module initializer is the point: it runs before any cache is constructed");
-		sb.AppendLine("namespace Prague.Generated {");
-		sb.AppendLine("    internal static class PragueDerivedIndexRegistrations {");
-		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
-		sb.AppendLine("        internal static void Register() {");
+		var registrations = new List<(string Cache, string Line)>();
 		foreach (var cache in uses.Keys.OrderBy(k => k, StringComparer.Ordinal)) {
 			var (document, members) = uses[cache];
 			var derived = GetDerivedMembers(document, GetKeyPropertyName(document), ExplicitlyIndexed(document))
 				.ToDictionary(m => m.Property.Name, StringComparer.Ordinal);
-			sb.AppendLine($"            global::Prague.Core.DerivedIndexes<global::{cache}>.Register(static cache => {{");
-			foreach (var member in members) {
-				if (member.Value.Contains(UseForeignKey)) {
-					// The cache's project emitted the factory: the foreign key's shape decides the index, not the use.
-					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.ForeignKey, static c => global::{cache}.{DerivedForeignKeyFactoryName(member.Key)}(c));");
-					continue;
-				}
-				if (member.Key.Split(NotEqualMark) is { Length: 2 } differs) {
-					// WithoutX(constant): [DataCacheNoValueIndex(CompareOp.Equal, constant)]'s key set and comparison. A
-					// nullable member's lifted != keeps the null rows.
-					var notInfo = derived[differs[0]];
-					sb.AppendLine($"                cache.Cache.TryAddDerivedNotEqual<{notInfo.KeyTypeName}>(\"{differs[0]}\", ({notInfo.KeyTypeName})({differs[1]}), static (key, doc) => doc.{differs[0]} != ({notInfo.KeyTypeName})({differs[1]}));");
-					continue;
-				}
-				if (member.Key.Split(WindowMark) is { Length: 2 } windowed) {
-					// A constant window: [DataCacheValueIndex]'s key set, its comparison written out.
-					var windowInfo = derived[windowed[0]];
-					var parts = windowed[1].Split(WindowPart);
-					var keyType = windowInfo.KeyTypeName;
-					string Bound(string literal) => literal == "null" ? $"default({keyType})" : $"({keyType})({literal})";
-					sb.AppendLine($"                cache.Cache.TryAddDerivedWindow<{keyType}>(\"{windowed[0]}\", (global::Prague.Core.RangeValueType){parts[0]}, {Bound(parts[1])}, (global::Prague.Core.RangeValueType){parts[2]}, {Bound(parts[3])}, static (key, doc) => {WindowPredicate(windowInfo, parts)});");
-					continue;
-				}
-				var info = derived[member.Key];
-				if (info.IsCollection) {
-					// A null list holds no element: the row is in no bucket.
-					var list = $"global::System.Collections.Generic.IReadOnlyList<{info.KeyTypeName}>";
-					var elements = info.IsOptional ? $"({list})doc.{member.Key} ?? global::System.Array.Empty<{info.KeyTypeName}>()" : $"doc.{member.Key}";
-					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.Equality, static c => c.CacheCollectionSymmetricKeyValueListIndex<{info.KeyTypeName}>(static (key, doc) => {elements}));");
-					continue;
-				}
-				// A nullable member's index skips null rows: its selector reads only present values.
-				var selector = !info.IsOptional ? $"doc.{member.Key}"
-					: info.Property.Type.IsValueType ? $"doc.{member.Key}.GetValueOrDefault()" : $"doc.{member.Key}!";
-				var hasValue = info.Property.Type.IsValueType ? $"doc.{member.Key}.HasValue" : $"doc.{member.Key} is not null";
-				foreach (var use in member.Value) {
-					if (use is UseHasValue or UseNoValue) {
-						var predicate = use == UseHasValue ? hasValue : $"!({hasValue})";
-						sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.{UseNames[use]}, static c => c.AddKeySetIndex(static (key, doc) => {predicate}));");
-						continue;
-					}
-					var create = (use == UseRange, info.IsUnique, info.IsOptional) switch {
-						(true, _, false) => "CacheRangeIndex",
-						(true, _, true) => "OptionalRangeIndex",
-						(false, true, false) => "AddKeyValueIndex",
-						(false, true, true) => "OptionalKeyValueIndex",
-						(false, false, false) => "CacheKeyValueListIndex",
-						(false, false, true) => "OptionalKeyValueListIndex"
-					};
-					var arguments = info.IsOptional
-						? $"static (key, doc) => {selector}, static (key, doc) => {hasValue}"
-						: $"static (key, doc) => {selector}";
-					var useName = UseNames[use];
-					sb.AppendLine($"                cache.Cache.TryAddDerivedIndex(\"{member.Key}\", global::Prague.Core.DerivedIndexUse.{useName}, static c => c.{create}({arguments}));");
-				}
+			foreach (var member in members)
+			foreach (var use in member.Value.Contains(UseForeignKey) ? new SortedSet<int> { UseForeignKey } : member.Value) {
+				derived.TryGetValue(member.Key.Split(WindowMark, NotEqualMark)[0], out var info);
+				registrations.Add((cache, RegistrationLine(cache, member.Key, use, info)));
 			}
-			sb.AppendLine("            });");
 		}
-		sb.AppendLine("        }");
-		sb.AppendLine("    }");
-		sb.AppendLine("}");
-		return sb.ToString();
+		return RegistrationFile("PragueDerivedIndexRegistrations", registrations);
 	}
 }

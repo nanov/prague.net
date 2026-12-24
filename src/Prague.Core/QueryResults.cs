@@ -282,7 +282,7 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 	internal int UnsafeAdd(T item) {
 		if (_count == _capacity)
 			return DropOverflowRow();
-		_array![_offset + _count] = item;
+		ArrayStore.Set(_array!, _offset + _count, item);
 		var count = _count;
 		Unsafe.AsRef(in _count) += 1;
 		Unsafe.AsRef(in _totalCount) += 1;

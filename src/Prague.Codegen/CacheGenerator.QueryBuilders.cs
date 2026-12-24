@@ -1128,7 +1128,7 @@ public partial class CacheGenerator {
 			keyTypeName, documentTypeName, nonExec, ReturnType($"JoinFilter<{nonExec}>"), delegateName, baseDelegateArgs);
 	}
 
-	/// <summary>The comma-separated type arguments of a generic type name, split at bracket depth zero.</summary>
+	/// <summary>The type arguments of a generic type name. A comma inside a nested generic, a tuple or an array rank does not split.</summary>
 	private static List<string> TopLevelTypeArguments(string type) {
 		var result = new List<string>();
 		var open = type.IndexOf('<');
@@ -1138,10 +1138,10 @@ public partial class CacheGenerator {
 		var from = open + 1;
 		for (var i = from; i < type.Length - 1; i++) {
 			switch (type[i]) {
-				case '<':
+				case '<' or '(' or '[':
 					depth++;
 					break;
-				case '>':
+				case '>' or ')' or ']':
 					depth--;
 					break;
 				case ',' when depth == 0:

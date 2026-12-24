@@ -2,6 +2,15 @@ namespace Prague.Core.Utils;
 
 using System.Runtime.CompilerServices;
 
+/// <summary>
+///   Copies one row for the <c>Cloned</c> terminals. The engine does not require rows to be clonable: a row type without
+///   <see cref="ICacheClonable{T}" /> cannot be changed, so the copy shares it.
+/// </summary>
+internal static class RowCloner {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static T Clone<T>(T value) => value is ICacheClonable<T> ? ((ICacheClonable<T>)value).Clone() : value;
+}
+
 internal static class Cloner<T> {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static void Clone(ref T s) {

@@ -30,6 +30,28 @@ Driven by `[DataCache]` POCOs. For each it emits a `partial XxxCache` with: inde
 | `[DataCacheFrom]` / `[DataCacheFromTimestamp]` | Copy properties from a source type. |
 | `[DataCacheHeader]` | Maps a property to a Kafka header (header SerDe in [`kafka-serde.md`](kafka-serde.md)). |
 
+## `[PragueCacheSource]` caches
+
+Rows that cannot be changed plus `XUpdate : X`. Design: `docs/superpowers/specs/2026-12-23-praguec-read-update-models-design.md`. All of it is in `CacheSource/` and `CacheGenerator.CacheSources.cs`, uses no `[DataCache]` emitter, and writes what praguec's `cs-prague1` writes for a table, so everything in the next section applies to its output too.
+
+- **Pipeline:** type names → `CacheSourceReader` (model, CACHE059–065) → `RowEmitter`, `UpdateEmitter`, `CacheEmitter` (+ `CacheFilter`, `JoinEmitter`; fixed text in `CacheSourceText`) → files compared by text. The model is read again after every edit because it needs the whole compilation; the step `CacheSourceFiles` is what stays cached.
+- **Calls in the same project do not bind**, since a generator does not see its own output. `ReadCalls` adds the output to a copy of the compilation and runs the two `[PragueCache]` readers (`GetLinkedRow`, `GetPragueIndexUse`) there.
+- **`__TakeEdits`:** a write moves open lists and nested updates into the row. The row's own method walks its nested rows, because a plain row built in an initializer can hold updates. `__AsRow` turns an update into a plain row where the member's class has derived classes: MessagePack picks a union tag by `GetType() ==`.
+- **`PragueListUpdate.TakeArray` ends the list:** the array is the row's from then on, so every later use throws.
+- **Setters** are `UnsafeAccessor` calls to `set_X`, so a custom `init` body runs.
+- **Array stores:** a cache of `Order` holds `OrderUpdate` objects, which makes `T[]` stores pay the covariance check. Result buffers store through `ArrayStore.Set`.
+- CACHE070 (`CacheGenerator.Migration.cs`) warns on `[DataCache]`; `Directory.Build.props` silences it for this repo.
+- Tests: `Prague.CacheSources.Tests` (runs them), `CacheSourceGeneratorTests` (diagnostics, writes that must not compile).
+
+## praguec caches (`[PragueCache]`)
+
+praguec writes these caches as ordinary C# source, so nothing is generated *from* the type. `Prague.Codegen` reads the calls a project makes on them. Every call binds, so there is no tracing through locals or callbacks as `[DataCache]` needs.
+
+- **Indexes** (`CacheGenerator.PragueCacheIndexes.cs`): a `WithX` call names its cache through its extension class (`{Cache}DerivedQueryExtensions`, `{Cache}QueryExtensions` and the `Prepared` twins); a join names its foreign key in `[PragueGeneratedJoin]`. Every project records its uses (`PragueCacheIndexUses.g.cs`), an executable registers them for itself and its references (`PragueCacheIndexRegistrations.g.cs`). A foreign key counts only if the cache has `CreateDerivedForeignKeyIndex{Member}`.
+- **Slot names** (`CacheGenerator.LinkedSlots.cs`): one extension block per closed row type, read from the call's return type (`PragueLinkedSlots.g.cs`, C# 14). A table joined twice is numbered in join order, unless its row type names the link: `Joined<TPrevious, TSlot, TLink>`, whose marker (`XCache.Links.Buyer`, `XCache.ReverseLinks.Buyer`) gives `row.Buyer` and `row.OrdersByBuyer`.
+- Shared with `[DataCache]`: `CacheGenerator.IndexRegistrations.cs` and `CacheGenerator.SlotNames.cs`. The new files call nothing that exists only for `[DataCache]`; keep it that way, so that family can be deleted.
+- Tests: `PragueCacheIndexesGeneratorTests`, `LinkedSlotsGeneratorTests`; praguec's `TestAgainstTheRuntime` (`PRAGUE_NET=<this checkout>`) runs real output against this code.
+
 ## FK join-convenience methods
 
 `[DataCacheForeignKey<T>]` emits `.JoinWith{T}()` / `.InnerJoinWith{T}()`, outer + inner, at every chain level. Where the slot is a `QueryResults` (the rows resolved by `JoinManyRightListIndexResolver` / `JoinManyCollectionResolver` below) it also emits `.CountJoinWith{T}()` / `.InnerCountJoinWith{T}()` — same overloads and same sorted twin, an `int` slot, resolver `JoinCountResolver` over that family's bucket read ([`joins.md`](joins.md) § Count join). Three overloads each: no-filter, filter lambda, filter + user-state `TArg` — forwarding to the lower-level join extensions and their `NoFilter`/`JoinFilter`/`JoinFilterWithArg` strategy structs ([`joins.md`](joins.md)).

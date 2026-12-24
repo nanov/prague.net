@@ -33,7 +33,7 @@ internal sealed class PragueKafkaMetricsReporter : IDisposable {
 				new("index", k.Item3), new("kind", k.Item4 ? "keys" : "values")
 			};
 
-	// Capacity is one number per index (no keys/values split), so no "kind" tag.
+	// Capacity and overwrites are one number per index (no keys/values split), so no "kind" tag.
 	private static readonly Func<(string, string, string), byte, KeyValuePair<string, object?>[]>
 		s_indexCapacityTagBuilder =
 			static (k, _) => new KeyValuePair<string, object?>[] {
@@ -59,6 +59,7 @@ internal sealed class PragueKafkaMetricsReporter : IDisposable {
 	private readonly ReusableMeasurementSource<int> _cacheHealth = new();
 	private readonly ReusableMeasurementSource<long> _indexSize = new();
 	private readonly ReusableMeasurementSource<long> _indexCapacity = new();
+	private readonly ReusableMeasurementSource<long> _indexOverwrites = new();
 
 	internal Meter Meter => _meter;
 
@@ -105,6 +106,10 @@ internal sealed class PragueKafkaMetricsReporter : IDisposable {
 		_meter.CreateObservableUpDownCounter($"{prefix}prague.kafka.cache.index.capacity",
 			ObserveIndexCapacity, "{slot}",
 			"Table slots of the index's live backing sets: a logical capacity, not bytes rented; 0 for an index without such sets");
+
+		_meter.CreateObservableCounter($"{prefix}prague.kafka.cache.index.overwrites",
+			ObserveIndexOverwrites, "{overwrite}",
+			"Times a unique index gave a value held by one row to another row; steady growth means the data is not unique");
 	}
 
 	private IEnumerable<Measurement<long>> ObserveConsumerPartitionsAssigned() {
@@ -231,6 +236,27 @@ internal sealed class PragueKafkaMetricsReporter : IDisposable {
 			}
 		}
 		return _indexCapacity;
+	}
+
+	private IEnumerable<Measurement<long>> ObserveIndexOverwrites() {
+		var consumers = _statistics.Consumers;
+		var count = 0;
+		foreach (var (_, c) in consumers) {
+			foreach (var (_, k) in c.Caches)
+				count += k.Statistics.Indexes.Count;
+		}
+		var buffer = _indexOverwrites.Prepare(count);
+		var i = 0;
+		foreach (var (cName, cStats) in consumers) {
+			foreach (var (kName, kStats) in cStats.Caches) {
+				foreach (var (iName, iStats) in kStats.Statistics.Indexes) {
+					var tags = _indexCapacityTags.GetOrAdd(
+						(cName, kName, iName), s_indexCapacityTagBuilder, default);
+					buffer[i++] = CreateMeasurement((long)iStats.LiveOverwrites, tags);
+				}
+			}
+		}
+		return _indexOverwrites;
 	}
 
 	public void Dispose() => _meter.Dispose();

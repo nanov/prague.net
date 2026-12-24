@@ -225,4 +225,29 @@ public class ForwardOneToOneFkJoinTests {
 		Assert.That(rows.Count, Is.EqualTo(1));
 		Assert.That(rows[0].Id, Is.EqualTo(3));
 	}
+
+	// Two rows break the promise of a unique foreign key. Each still finds its target; from the target's
+	// side the last row written wins, and the index counts it.
+	[Test]
+	public void ADuplicateForeignKey_KeepsTheForwardJoin_AndIsCounted() {
+		_profiles.AddOrUpdate(new AuthorProfile { Id = 100, AuthorId = 3, Bio = "second", Website = "" });
+
+		using (var forward = _profiles.Query().JoinWithAuthor().Execute()) {
+			var found = 0;
+			foreach (ref readonly var row in forward)
+				if (row.Left.AuthorId == 3) {
+					Assert.That(row.Right?.Id, Is.EqualTo(3), $"profile {row.Left.Id}");
+					found++;
+				}
+
+			Assert.That(found, Is.EqualTo(2));
+		}
+
+		using (var reverse = _authors.Query().JoinWithAuthorProfile().Execute())
+			foreach (ref readonly var row in reverse)
+				if (row.Left.Id == 3)
+					Assert.That(row.Right?.Id, Is.EqualTo(100));
+
+		Assert.That(_profiles.Statistics.Indexes["AuthorIdIndex"].LiveOverwrites, Is.EqualTo(1));
+	}
 }

@@ -35,7 +35,7 @@ internal static class FusedJoinFilterProbe {
 		TRightCache cache, TFilter filter, out FusedRightFilter<TRightKey, TRightValue>? predicate)
 		where TLeft : notnull
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 		where TFilter : struct, IJoinFilter<
 			CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeft, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>> {

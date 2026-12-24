@@ -13,7 +13,7 @@ using Utils;
 public struct CacheQueryBuilderCoreCombined<TKey, TValue>
 	: IDisposable, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>,
 	  IOrCapable<TKey, TValue, CacheQueryBuilderCoreCombined<TKey, TValue>>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TKey : IEquatable<TKey> {
 
 	internal readonly InMemoryDataCache<TKey, TValue> _dataCache;
@@ -939,7 +939,7 @@ public struct PairedCacheQueryBuilderCoreCombined<TLeft, TKey, TValue>
 	: IDisposable, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>,
 	  IOrCapable<TKey, TValue, PairedCacheQueryBuilderCoreCombined<TLeft, TKey, TValue>>
 	where TLeft : notnull
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TKey : notnull, IEquatable<TKey> {
 
 	internal readonly InMemoryDataCache<TKey, TValue> _dataCache;
@@ -1864,7 +1864,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	where TDiscriminator : struct
 	where TLeftQuery : struct, ICandidatesExecutor<TLeftKey, TLeftValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
 	where TResolverChain : struct, IResolvers
 {
 	internal TDiscriminator _discriminator;
@@ -1908,7 +1908,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	}
 
 	internal int CountCoreJoined<TJoinResult>()
-		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		where TJoinResult : struct, IJoinResult {
 
 		var container = new JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, TJoinResult>(
 			ref _resolverChain, true, false, 0, int.MaxValue, _manyCount);
@@ -1925,7 +1925,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	}
 
 	internal QueryResults<TJoinResult> ExecuteCoreJoined<TJoinResult>(bool pool, bool clone, int skip, int take)
-		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		where TJoinResult : struct, IJoinResult {
 
 		var container = new JoinedResultContaier<TLeftKey, TLeftValue, TResolverChain, TJoinResult>(
 			ref _resolverChain, pool, clone, skip, take, _manyCount);
@@ -1951,7 +1951,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	/// to the classic core — same results, just not bounded.
 	/// </summary>
 	internal QueryResults<TJoinResult> ExecuteCoreJoinedTop<TJoinResult>(bool pool, bool clone, int skip, int take)
-		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		where TJoinResult : struct, IJoinResult {
 		// Cheap gates first: negative or unbounded paging keeps the classic core's historical
 		// behavior exactly (bounding is a pure optimization, never a gate), and bailing here skips
 		// the chain walk — which would otherwise box the sorter's comparer for nothing.
@@ -2021,7 +2021,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 		bool clone,
 		out ValueDictionary<TLeftKey, TJoinResult, DefaultKeyComparer<TLeftKey>> results,
 		out QueryResultsDisposer disposer)
-		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		where TJoinResult : struct, IJoinResult {
 
 		// clone=true uses the inner plan's add-time cloning (null-safe: only matched values are
 		// cloned), so the extracted rows are independent of the source caches.
@@ -2150,7 +2150,7 @@ public struct CacheQueryBuilderCombined<TDiscriminator, TLeftQuery, TLeftKey, TL
 	///   travels as a laundered pointer (the codebase's ref-struct-in-a-ref-struct pattern).
 	/// </summary>
 	private unsafe ref struct JoinedTopKFeeder<TJoinResult> : ISorterVisitor, ILeftComparerVisitor
-		where TJoinResult : struct, IJoinResult<TLeftValue> {
+		where TJoinResult : struct, IJoinResult {
 		private readonly ref TLeftQuery _leftQuery;
 		private readonly void* _container;
 		private readonly int _skip;
@@ -2218,7 +2218,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, value);
 		return builder;
@@ -2234,7 +2234,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values);
 		return builder;
@@ -2249,7 +2249,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values);
 		return builder;
@@ -2273,7 +2273,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		var keys = CollectionKeys.Rent(values, out var rented);
 		try {
@@ -2296,7 +2296,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, value);
 		return builder;
@@ -2312,7 +2312,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values);
 		return builder;
@@ -2328,7 +2328,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values, keySelector);
 		return builder;
@@ -2343,7 +2343,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, values);
 		return builder;
@@ -2367,7 +2367,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TIndexKey : notnull {
 		var keys = CollectionKeys.Rent(values, out var rented);
 		try {
@@ -2391,7 +2391,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2406,7 +2406,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2421,7 +2421,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2437,7 +2437,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, out max);
 		return builder;
 	}
@@ -2454,7 +2454,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2469,7 +2469,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2484,7 +2484,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter);
 		return builder;
 	}
@@ -2499,7 +2499,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, out max);
 		return builder;
 	}
@@ -2514,7 +2514,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, out max);
 		return builder;
 	}
@@ -2529,7 +2529,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, out max);
 		return builder;
 	}
@@ -2546,7 +2546,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2561,7 +2561,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2576,7 +2576,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2593,7 +2593,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2608,7 +2608,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2623,7 +2623,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(lastUpdatedIndex, updatedAfter, updatedUntilInclusive);
 		return builder;
 	}
@@ -2639,7 +2639,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 		where TIndexKey : IComparable<TIndexKey> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, rangeBuilder);
@@ -2656,7 +2656,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 		where TIndexKey : IComparable<TIndexKey> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index, rangeBuilder, args);
@@ -2673,7 +2673,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder._leftQuery).UseIndexInternal(index);
 		return builder;
 	}
@@ -2689,7 +2689,7 @@ public static class CacheQueryBuilderCombinedFilterExtensions {
 		where TDiscriminator : struct, IBaseFilterable
 		where TResolverChain : struct, IResolvers
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		Unsafe.AsRef(in builder)._leftQuery.WhereInternal(predicate);
 		return builder;
 	}
@@ -2709,7 +2709,7 @@ internal static class CacheQueryBuilderCombinedDiscriminatorExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> =>
+		where TValue : ICacheEquatable<TValue> =>
 		new(
 			new NonExecutableQuery<TCache>(builder._discriminator.Cache),
 			builder._leftQuery,
@@ -2736,7 +2736,7 @@ public static class CacheQueryBuilderCombinedSortExtensions {
 			TComparer comparer)
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
 		where TDiscriminator : struct, IBaseFilterable
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TComparer : IComparer<TResult>
 		where TKey : IEquatable<TKey> {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer);
@@ -2753,8 +2753,8 @@ public static class CacheQueryBuilderCombinedSortExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
 		where TDiscriminator : struct, IBaseFilterable
 		where TResolverChain : struct, IResolvers
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		where TComparer : IComparer<TResult>
 		where TKey : IEquatable<TKey> {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer);
@@ -2809,7 +2809,7 @@ public static class CacheQueryBuilderCombinedSortExtensions {
 			TComparer comparer)
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
 		where TDiscriminator : struct, IBaseFilterable
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TComparer : IComparer<TResult>
 		where TKey : IEquatable<TKey> {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer, allowBounded: true);
@@ -2827,8 +2827,8 @@ public static class CacheQueryBuilderCombinedSortExtensions {
 		where TExecutor : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>
 		where TDiscriminator : struct, IBaseFilterable
 		where TResolverChain : struct, IResolvers
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		where TComparer : IComparer<TResult>
 		where TKey : IEquatable<TKey> {
 		var resolver = new SortResolver<TKey, TValue, TResult, TComparer>(comparer, allowBounded: true);
@@ -2846,8 +2846,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).CountCoreJoined<TResult>();
 
 	public static QueryResults<TResult> Execute<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>(
@@ -2857,8 +2857,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoined<TResult>(false, false, skip, take);
 
 	public static QueryResults<TResult> ExecuteCloned<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>(
@@ -2869,7 +2869,7 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoined<TResult>(false, true, skip, take);
 
 	public static QueryResults<TResult> ExecutePooled<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>(
@@ -2879,8 +2879,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoined<TResult>(true, false, skip, take);
 
 	public static QueryResults<TResult> ExecutePooledCloned<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>(
@@ -2891,7 +2891,7 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoined<TResult>(true, true, skip, take);
 
 	public static int Count<TDiscriminator, TExecutor, TKey, TValue, TResolverChain, TResult>(
@@ -2900,8 +2900,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).CountCoreJoined<TResult>();
 
 	// ── Sorted joined terminals: transparently bounded ───────────────────────────
@@ -2936,8 +2936,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoinedTop<TResult>(false, false, skip, take);
 
 	/// <summary>
@@ -2959,7 +2959,7 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoinedTop<TResult>(false, true, skip, take);
 
 	/// <summary>
@@ -2980,8 +2980,8 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TValue : ICacheEquatable<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoinedTop<TResult>(true, false, skip, take);
 
 	/// <summary>
@@ -3003,7 +3003,7 @@ public static class CacheQueryBuilderCombinedExecuteJoinedExtensions {
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
 		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		=> Unsafe.AsRef(in builder).ExecuteCoreJoinedTop<TResult>(true, true, skip, take);
 }
 public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
@@ -3015,7 +3015,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).CountCoreSimple();
 
 	public static int Count<TDiscriminator, TExecutor, TKey, TValue, TResolver>(
@@ -3024,7 +3024,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).CountCoreSimple();
 
 	// ── Sorted simple terminals: transparently bounded ───────────────────────────
@@ -3051,7 +3051,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).ExecuteCoreSimpleTop(ref builder._resolverChain.Resolver, false, false, skip, take);
 
 	/// <summary>
@@ -3093,7 +3093,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).ExecuteCoreSimpleTop(ref builder._resolverChain.Resolver,true, false, skip, take);
 
 	/// <summary>
@@ -3124,7 +3124,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).ExecuteCoreSimple(ref builder._resolverChain.Resolver, false, false, skip, take);
 
 	public static QueryResults<TValue> ExecuteCloned<TDiscriminator, TExecutor, TKey, TValue, TResolver>(
@@ -3144,7 +3144,7 @@ public static class CacheQueryBuilderCombinedExecuteSimpleExtensions {
 		where TDiscriminator : struct, IExecutableQuery
 		where TResolver : struct, IJoinResolver
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		=> Unsafe.AsRef(in builder).ExecuteCoreSimple(ref builder._resolverChain.Resolver,true, false, skip, take);
 
 	public static QueryResults<TValue> ExecutePooledCloned<TDiscriminator, TExecutor, TKey, TValue, TResolver>(
@@ -3187,7 +3187,7 @@ public static class CacheQueryBuilderCombinedUseIndexAsPairsExtensions {
 		where TResolverChain : struct, IResolvers
 		where TLeft : notnull, IEquatable<TLeft>
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 
 		// Seed the paired candidate set from the symmetric index.
 		var pairs = new ValueSet<JoinedKeyPair<TLeft, TKey>, DefaultKeyComparer<JoinedKeyPair<TLeft, TKey>>>();

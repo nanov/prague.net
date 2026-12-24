@@ -35,6 +35,8 @@ dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inP
 src/
   Prague.Attributes/   Public attributes ([DataCache], [DataCacheKey], [DataCacheIndex],
                        [DataCacheForeignKey], …)            → context/generated.md
+  Prague.Primitives/   PragueList/PragueArray + contracts of a cached type (namespace Prague.Core;
+                       between Attributes and Core, no engine code)
   Prague.Codegen/      Roslyn source generator              → context/generated.md
   Prague.Core/         Runtime: InMemoryDataCache, indexing, query execution,
                        prepared/frozen queries, joins, T4 templates → context/core.md, query.md, joins.md
@@ -45,6 +47,7 @@ src/
                        filters, health, OTel, background worker → context/kafka.md
   Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI (Core + DI only; statistics via PragueFeedsStatistics)
 tests/        NUnit projects per layer (Core, Generated, Kafka, Kafka.IntegrationTests); Tests.Models = fixtures lib
+              Prague.CacheSources.Tests = [PragueCacheSource] caches generated and queried in one project.
               Prague.DI.Tests covers AddPragueCaches; AddKafka is covered by Kafka.IntegrationTests.
 benchmarks/   Prague.Benchmarks (BenchmarkDotNet) + RESULTS.MD
 samples/      Prague.Samples — NUnit project that is the single source of every code block on the docs
