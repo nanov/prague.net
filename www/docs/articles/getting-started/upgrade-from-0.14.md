@@ -73,7 +73,7 @@ Both default to `true`.
 
 ## MessagePack 4
 
-Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls MessagePack directly follows MessagePack's v4 migration; on Prague's side these things change.
+Prague now builds on MessagePack `4.1.2`. Your own code that calls MessagePack directly follows MessagePack's v4 migration; on Prague's side these things change.
 
 **Custom formatters.** `WithMessagePackResolver` and the resolver composite are replaced by formatter factories. The serialization delegate is the last argument of `AddKafka`, and its builder is `PragueSerializationBuilder` (was `KafkaCachesGlobalOptionsBuilder`). The lambda receives Prague's default chain; combine yours in front of it:
 
@@ -85,7 +85,9 @@ Prague now builds on MessagePack `4.0.0-preview.1`. Your own code that calls Mes
 
 An `object` member cannot carry `[UnionTag]`, and it is written without its type. A number, a string or a `bool` comes back as itself; an instance of a class comes back as an `object[]` or a dictionary, and a `Guid` or `decimal` as a string, with no error on either side. Declare such a member as an interface or an abstract class.
 
-**Topics with such members have to be written again.** 0.14 put the .NET type name in the payload, and this release cannot read that form, with or without `[UnionTag]`. The consumer logs each such record and skips it, so the load completes without those rows. Before you upgrade the consumers, run the upgraded producer against a new topic until it has published every row, then point the consumers at that topic. This affects a cache only if one of its types, at any depth, has an interface, abstract or `object` member that held an instance of a class.
+**Topics with such members have to be written again.** 0.14 put the .NET type name in the payload, and this release cannot read that form, with or without `[UnionTag]`. The consumer logs each such record and skips it, so the load completes without those rows. Before you upgrade the consumers, run the upgraded producer against a new topic until it has published every row, then point the consumers at that topic. This affects a cache only if one of its types, at any depth, has an `object` member that held anything but a number, a string, a `bool` or a `byte[]`, or an abstract or interface member of your own model. A collection interface such as `IReadOnlyList<T>` is not affected.
+
+**Missing values.** A `required` member the record lacks, or a nil in a member declared non-nullable, is read as before: the member gets its default or `null`, and the record is kept. MessagePack 4 would reject both; Prague turns those checks off (`ValidateRequiredMembers`, `ValidateNullableAnnotations`). One thing is new: a constructor parameter the record lacks now takes the default its declaration gives, `int Count = 42`, where 0.14 passed `0`.
 
 **Integer keys keep their bytes.** Integer keys and integer `[DataCacheHeader]` values are still written at full width (`int` 7 is `d2 00 00 00 07`), as 0.14 wrote them; MessagePack 4 alone would write the one-byte form. Kafka compacts and partitions by key bytes, so a topic written by 0.14 and by this release keeps one record per key, and tombstones still hit the old records. No action is needed for a plain integer key.
 

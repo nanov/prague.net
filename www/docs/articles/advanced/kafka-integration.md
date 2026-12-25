@@ -246,7 +246,7 @@ On a multi-partition topic each of these methods writes a resident key to the pa
 
 ## MessagePack isolation
 
-Prague routes every SerDe call through `PragueMessagePack.Options`, an internally-owned `MessagePackSerializerOptions`. Host mutations of `MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Prague builds on MessagePack 4 (`4.0.0-preview.1`), where formatters come from a chain of `MessagePackFormatterFactory` instances rather than resolvers. To add formatters for your entity types, pass the `serialization` argument, the last parameter of every `AddKafka` overload:
+Prague routes every SerDe call through `PragueMessagePack.Options`, an internally-owned `MessagePackSerializerOptions`. Host mutations of `MessagePackSerializer.DefaultOptions` do not affect Prague's wire format. Prague builds on MessagePack 4, where formatters come from a chain of `MessagePackFormatterFactory` instances rather than resolvers. To add formatters for your entity types, pass the `serialization` argument, the last parameter of every `AddKafka` overload:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/KafkaIntegration.cs#messagepack-resolver)]
 

@@ -30,10 +30,11 @@ public static class PragueMessagePack {
 
 	/// <summary>
 	///   A <c>required</c> member the payload lacks reads as its default, as v3 did. v4 throws by default, and the consumer
-	///   skips a record it cannot read: a property added to a cached type would drop every older record on the topic.
+	///   skips a record it cannot read: a property added to a cached type would drop every older record on the topic. The same
+	///   goes for a nil in a member declared non-nullable, which v4 refuses by default when it writes as well.
 	/// </summary>
 	internal static MessagePackSerializerOptions CreateOptions(MessagePackFormatterFactory factory) =>
-		new(new MessagePackFormatterResolver(factory) { ValidateRequiredMembers = false });
+		new(new MessagePackFormatterResolver(factory) { ValidateRequiredMembers = false, ValidateNullableAnnotations = false });
 
 	private static readonly MessagePackSerializerOptions _defaultSentinel = CreateOptions(CreateDefaultFactory());
 
