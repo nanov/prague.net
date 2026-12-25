@@ -1,6 +1,7 @@
 namespace Prague.Kafka.Tests;
 
 using Core;
+using Prague.Kafka.Generated;
 
 public sealed class PartitionRoutingTests {
 	private const int Unknown = PersistenceInfo.UnknownPartition;

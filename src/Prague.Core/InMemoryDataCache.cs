@@ -16,6 +16,14 @@ public interface ICountableCacheIndex {
 	///   Defaults to 0 for index kinds that do not track slot capacity.
 	/// </summary>
 	public ulong GetCapacitySlots() => 0;
+
+	/// <summary>
+	///   How many times a unique index gave a value held by one row to another row, since the index was created.
+	///   An occasional one is normal: a value that moves between two rows counts when its new row arrives first.
+	///   A count that keeps growing means the data is not unique, and lookups by that value see only the last row
+	///   written. Always 0 for other index kinds.
+	/// </summary>
+	public ulong GetOverwrites() => 0;
 }
 
 public interface ICacheIndex<in TKey, in TValue> {
@@ -23,6 +31,9 @@ public interface ICacheIndex<in TKey, in TValue> {
 	internal void Remove(TKey key, int keyHash, TValue value, long timestampMs);
 	internal void Update(TKey key, int keyHash, TValue originalValue, TValue newValue, long timestampMs);
 }
+
+/// <summary>Marks a unique index, so cold code (statistics) can tell one from a many index without its type arguments.</summary>
+internal interface IUniqueCacheIndex { }
 
 public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 	where TIndexKey : notnull
@@ -73,7 +84,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 
 		target.IntersectWith(JoinedKeyPair.Create<TJoinedKey, TKey>(value));
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValue(TIndexKey key, ref ValueSet<TKey, DefaultKeyComparer<TKey>> target, bool add) {
@@ -181,7 +191,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal virtual void IntersectValues<TOtherKey>(ReadOnlySpan<TOtherKey> values, Func<TOtherKey, TIndexKey> keySelector,
 		ref ValueSet<JoinedKeyPair<TOtherKey, TIndexKey>, DefaultKeyComparer<JoinedKeyPair<TOtherKey, TIndexKey>>> target,
@@ -273,7 +282,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValues(ReadOnlySpan<TIndexKey> keys, ref ValueSet<JoinedKeyPair<TIndexKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TIndexKey, TKey>>> target,
 		bool add) {
@@ -341,7 +349,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValue(TIndexKey key, ref ValueSet<TKey, DefaultKeyComparer<TKey>>.IncrementalIntersecter intersecter) {
 		if (!TryGetValue(key, out var value)) {
@@ -363,7 +370,6 @@ public abstract class CacheKeyValueIndex<TKey, TValue, TIndexKey>
 
 		intersecter.RetainOnly(value);
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValues<TJoinKey>(ReadOnlySpan<TIndexKey> keys,
@@ -387,11 +393,12 @@ public sealed class CacheSymmetricUniqueIndex<TKey, TValue, TIndexKey> : CacheUn
 }
 
 public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey, TValue, TIndexKey>,
-	ICacheIndex<TKey, TValue>, ICountableCacheIndex
+	ICacheIndex<TKey, TValue>, ICountableCacheIndex, IUniqueCacheIndex
 	where TIndexKey : notnull
 	where TKey : notnull {
 	private readonly ConcurrentCacheStore<TIndexKey, TKey> _cache = new();
 	private readonly Func<TKey, TValue, TIndexKey> _keySelector;
+	private ulong _overwrites;
 
 	protected readonly CacheUniqueIndex<TIndexKey, TKey, TKey> _cacheReverse = null!;
 
@@ -426,6 +433,8 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		var sizeDelta = 0UL;
 		if (r.Operation is AddOrUpdateOperation.Add)
 			sizeDelta = 1;
+		else
+			CountOverwrite(indexKey, r.OldValue!, key);
 
 		// Then remove from the old index — but only if the slot still belongs to THIS
 		// entity. A blind remove drops a live mapping when another entity has meanwhile
@@ -444,6 +453,8 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		var sizeDelta = 0UL;
 		if (r.Operation is AddOrUpdateOperation.Add)
 			sizeDelta = 1;
+		else
+			CountOverwrite(indexKey, r.OldValue!, key);
 
 		ApproximateCount += sizeDelta;
 	}
@@ -460,6 +471,17 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 	public ulong GetCounters(out ulong vlaues) {
 		vlaues = ApproximateCount;
 		return ApproximateCount;
+	}
+
+	/// <inheritdoc />
+	public ulong GetOverwrites() => Volatile.Read(ref _overwrites);
+
+	// Reached only when the value was already in the index, so a write of a new value pays one branch.
+	// Rows without a value share null, and that is not a duplicate.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void CountOverwrite(TIndexKey indexKey, TKey previous, TKey key) {
+		if (indexKey is not null && !EqualityComparer<TKey>.Default.Equals(previous, key))
+			Interlocked.Increment(ref _overwrites);
 	}
 
 	public override bool TryGetValue(TIndexKey key, [MaybeNullWhen(false)] out TKey value) {
@@ -488,7 +510,6 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 		}
 	}
 
-
 	/// <summary>
 	///   Checks if the index contains a value for the given key.
 	/// </summary>
@@ -498,13 +519,12 @@ public class CacheUniqueIndex<TKey, TValue, TIndexKey> : CacheKeyValueIndex<TKey
 
 public sealed class CachePrimaryKeyIndex<TKey, TValue> : CacheKeyValueIndex<TKey, TValue, TKey>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
 
 	internal CachePrimaryKeyIndex(InMemoryDataCache<TKey, TValue> cache) {
 		_cache = cache;
 	}
-
 
 	public override bool TryGetValue(TKey key, [MaybeNullWhen(false)] out TKey value) {
 		// For primary key index, if the key exists in cache, return the key itself
@@ -517,8 +537,6 @@ public sealed class CachePrimaryKeyIndex<TKey, TValue> : CacheKeyValueIndex<TKey
 		return false;
 	}
 }
-
-
 
 public sealed class CacheRangeIndex<TKey, TValue, TIndexKey> : ICacheIndex<TKey, TValue>, ICountableCacheIndex
 	where TIndexKey : IComparable<TIndexKey>
@@ -555,6 +573,12 @@ public sealed class CacheRangeIndex<TKey, TValue, TIndexKey> : ICacheIndex<TKey,
 		// instead of two. Size doesn't change on update (removing one, adding one).
 		_index.Update(oldIndexKey, newIndexKey, key, keyHash);
 	}
+
+	/// <summary>
+	///   Set for an index over a nullable member (<see cref="InMemoryDataCache{TKey,TValue}.OptionalRangeIndex{TIndexKey}" />):
+	///   whether a value has a key at all. A frozen plan over such an index probes through it first.
+	/// </summary>
+	internal Func<TKey, TValue, bool>? HasKey { get; init; }
 
 	/// <summary>The index key of a fetched value — the value-side twin of a tree walk: the frozen pipeline compares it to the range bounds instead of walking the window.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -847,7 +871,6 @@ public sealed class LastUpdatedIndex<TKey> where TKey : IEquatable<TKey> {
 				return;
 		}
 	}
-
 
 	public void Update(TKey key, long timestampMs) {
 		Update(key, timestampMs, timestampMs);
@@ -1298,10 +1321,10 @@ internal static class InMemoryDataCache {
 	internal static readonly DataCacheIndexType InternalIndex = (DataCacheIndexType)1982;
 }
 
-public sealed class InMemoryDataCache<TKey, TValue>
+public sealed partial class InMemoryDataCache<TKey, TValue>
 	: IDataCache<InMemoryDataCache<TKey, TValue>, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	private readonly ConcurrentCacheStore<TKey, TValue> _cache = new();
 	private ICacheIndex<TKey, TValue>[] _indeces = Array.Empty<ICacheIndex<TKey, TValue>>();
 	private CachePrimaryKeyIndex<TKey, TValue>? _keyIndex;
@@ -1377,8 +1400,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 			: _cache.TryGetValues(ref container, ref keys, predicate);
 	}
 
-
-
 	internal int TryGetJoined<TForeignKey, TContainer>(ref TContainer container,
 		ref ValueSet<JoinedKeyPair<TForeignKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TForeignKey, TKey>>> keys, Predicate<TValue>? predicate = null)
 		where TForeignKey : notnull
@@ -1410,19 +1431,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 			_cache.GetValuesInit(ref container);
 		else
 			_cache.GetValuesInit(ref container, predicate);
-	}
-
-	internal int TryGetMapWhere<TMapped, TMapper, TContainer>(ref TContainer container,
-		ref ValueSet<TKey, DefaultKeyComparer<TKey>> keys, TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IJoinedResultContainer<TKey, TMapped>, allows ref struct {
-		return _cache.TryGetValuesMapWhere<TMapped, TMapper, TContainer>(ref container, ref keys, mapper);
-	}
-
-	internal void EnumerateAllValuesInitMapWhere<TMapped, TMapper, TContainer>(ref TContainer container, TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IResultContainerInitializer<TKey, TMapped>, allows ref struct {
-		_cache.GetValuesInitMapWhere<TMapped, TMapper, TContainer>(ref container, mapper);
 	}
 
 	internal void EnumerateAllValues<TContainer>(ref TContainer container, Predicate<TValue>? predicate)
@@ -1693,7 +1701,6 @@ public sealed class InMemoryDataCache<TKey, TValue>
 		_indeces[len] = index;
 		return index;
 	}
-
 
 	public LastUpdatedIndexAdapter<TKey, TValue, TGroupKey> CacheLastUpdatedIndex<TGroupKey>(
 		LastUpdatedIndex<TGroupKey> index,

@@ -35,11 +35,11 @@ using TypeSystem;
 /// <typeparam name="TBuckets">The family's bucket read.</typeparam>
 /// <typeparam name="TFilter">Filter strategy struct over the paired non-executable builder.</typeparam>
 public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TBuckets, TFilter>
-	: IJoinResolver<TLeftKey, TLeftValue, int>
+	: IJoinResolver<TLeftKey, TLeftValue, JoinCount<TRightValue>>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TBuckets : struct, IManyBucketSource<TLeftKey, TRightKey>
 	where TFilter : struct, IJoinFilter<
@@ -48,6 +48,10 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	private readonly TRightCache _rightCache;
 	private TBuckets _buckets;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private readonly bool _isInner;
 
 	internal JoinCountResolver(TRightCache rightCache, TBuckets buckets, TFilter filter, bool isInner = false) {
@@ -66,28 +70,41 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	// UnsafePruneEmptyManySlots. Decided at build, folded per instantiation.
 	static bool IJoinResolver.IsMany => true;
 
-	bool IJoinResolver.CanFuse => TFilter.IsNoOp;
+	// Fused without a filter callback, or with one the build probe compiled to a per-right check (FusedJoinFilterProbe).
+	bool IJoinResolver.CanFuse => TFilter.IsNoOp || _fusedFilterOk;
 
-	// ── Clone / CloneValue: an int has nothing to clone ─────────────────────
+	// Set once by CompileFusedFilter (frozen build only, never an execution); null when the callback configured nothing.
+	private FusedRightFilter<TRightKey, TRightValue>? _fusedFilter;
+	private bool _fusedFilterOk;
+
+	void IJoinResolver.CompileFusedFilter() {
+		if (TFilter.IsNoOp || _fusedFilterOk)
+			return;
+		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
+	}
+
+	// ── Clone / CloneValue: a count has nothing to clone ────────────────────
+	// The slot is a JoinCount<TRightValue>, an int's layout: the fills below write an int into it.
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static void Clone<TFullResult>(int index, ref TFullResult value) where TFullResult : struct, IJoinResult { }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void CloneValue(ref int value) { }
+	public static void CloneValue(ref JoinCount<TRightValue> value) { }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref int value) { }
+	public void Clone(ref JoinCount<TRightValue> value) { }
 
 	// ── Frozen pipeline ──────────────────────────────────────────────────────
 
-	// One bucket read per row, the count straight into the slot. The size hint, the disposer and the store are
-	// never touched: there is no buffer.
+	// One bucket read per row, the count straight into the slot — with a compiled filter, the rights of the bucket
+	// the store has and the filter admits. The size hint and the disposer are never touched: there is no buffer.
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint) {
 		var keys = accessor.GetKeys<TLeftKey>();
+		var binding = BindFusedFilter();
 		var empties = 0;
 		for (var i = 0; i < keys.Length; i++) {
-			var count = _buckets.TryGetBucket(keys[i], out var bucket) ? Count(bucket) : 0;
+			var count = _buckets.TryGetBucket(keys[i], out var bucket) ? FusedCount(bucket, in binding) : 0;
 			accessor.GetSlotAt<int>(i) = count;
 			if (count == 0)
 				empties++;
@@ -102,9 +119,12 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	// The inner narrowing without a fill (a count, the bounded flow's pre-heap pass): keeps, in order, the
 	// keys whose bucket is non-empty.
 	int IJoinResolver.UnsafeNarrowFused<TKey, TValue>(Span<TKey> keys, Span<TValue> values) {
+		var binding = BindFusedFilter();
 		var n = 0;
 		for (var i = 0; i < keys.Length; i++) {
-			if (!_buckets.TryGetBucket(Unsafe.As<TKey, TLeftKey>(ref keys[i]), out var bucket) || (TBuckets.KeysAreReferences && CountResident(bucket) == 0))
+			if (!_buckets.TryGetBucket(Unsafe.As<TKey, TLeftKey>(ref keys[i]), out var bucket))
+				continue;
+			if (!TFilter.IsNoOp && _fusedFilter is not null ? CountMatching(bucket, _fusedFilter, true, in binding) == 0 : TBuckets.KeysAreReferences && CountResident(bucket) == 0)
 				continue;
 			keys[n] = keys[i];
 			if (values.Length != 0)
@@ -199,6 +219,39 @@ public struct JoinCountResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TR
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private readonly int Count(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket)
 		=> TBuckets.KeysAreReferences ? CountResident(bucket) : bucket.Count;
+
+	private readonly int FusedCount(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket, in FusedBinding binding)
+		=> TFilter.IsNoOp || _fusedFilter is null ? Count(bucket) : CountMatching(bucket, _fusedFilter, false, in binding);
+
+	/// <summary>One execution's filter lookups, on this thread's stack (<see cref="FusedRightFilter{TKey,TValue}.Bind" />); empty unfiltered.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private readonly FusedBinding BindFusedFilter() {
+		var binding = default(FusedBinding);
+		if (!TFilter.IsNoOp)
+			_fusedFilter?.Bind(ref binding);
+		return binding;
+	}
+
+	// The rights of one bucket the compiled filter admits; firstOnly stops at the first (a narrowing). The key
+	// tests decide without a read; a right is fetched only for the value tests, or for residency where the bucket
+	// holds references (as the unfiltered count reads it), so a key-only filter over primary keys reads nothing.
+	private readonly int CountMatching(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket, FusedRightFilter<TRightKey, TRightValue> filter, bool firstOnly,
+		in FusedBinding binding) {
+		var cache = _rightCache.Cache;
+		var read = TBuckets.KeysAreReferences || filter.TestsValue;
+		var n = 0;
+		foreach (var rightKey in bucket) {
+			if (!filter.MatchesKey(rightKey, in binding))
+				continue;
+			if (read && (!cache.TryGet(rightKey, out var right) || !filter.MatchesValue(rightKey, right, in binding)))
+				continue;
+			n++;
+			if (firstOnly)
+				break;
+		}
+
+		return n;
+	}
 
 	private readonly int CountResident(PooledSet<TRightKey, DefaultKeyComparer<TRightKey>> bucket) {
 		var cache = _rightCache.Cache;

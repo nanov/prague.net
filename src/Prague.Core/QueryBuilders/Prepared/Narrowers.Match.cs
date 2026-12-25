@@ -14,7 +14,7 @@ using QueryBuilders;
 /// </summary>
 public interface IMatchArms<TKey, TValue, TArgs, TTag>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct {
 	bool TryReplay<TCore>(ref TCore core, in TArgs args, in TTag tag)
@@ -30,7 +30,7 @@ public interface IMatchArms<TKey, TValue, TArgs, TTag>
 /// </summary>
 public interface IOpenMatchArms<TKey, TValue, TArgs, TTag> : IMatchArms<TKey, TValue, TArgs, TTag>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct;
 
@@ -42,14 +42,14 @@ public interface IOpenMatchArms<TKey, TValue, TArgs, TTag> : IMatchArms<TKey, TV
 /// </summary>
 public interface IClosedMatchArms<TKey, TValue, TArgs, TTag> : IMatchArms<TKey, TValue, TArgs, TTag>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct;
 
 /// <summary>Arm-chain head: no arm recorded yet. Never matches.</summary>
 public readonly struct EmptyArms<TKey, TValue, TArgs, TTag> : IOpenMatchArms<TKey, TValue, TArgs, TTag>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -70,7 +70,7 @@ public readonly struct MatchArms<TPrev, TArm, TKey, TValue, TArgs, TTag> : IOpen
 	where TPrev : struct, IOpenMatchArms<TKey, TValue, TArgs, TTag>
 	where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct {
 	private readonly TPrev _prev;
@@ -112,7 +112,7 @@ public readonly struct DefaultArm<TPrev, TArm, TKey, TValue, TArgs, TTag> : IClo
 	where TPrev : struct, IOpenMatchArms<TKey, TValue, TArgs, TTag>
 	where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArgs : struct {
 	private readonly TPrev _prev;
@@ -152,7 +152,7 @@ public readonly struct DefaultArm<TPrev, TArm, TKey, TValue, TArgs, TTag> : IClo
 /// </summary>
 public readonly struct MatchNarrower<TKey, TValue, TArgs, TTag, TArms> : INarrower<TKey, TValue, TArgs>, IBranchSelectorSource<TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TTag : notnull
 	where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, TTag>
 	where TArgs : struct {

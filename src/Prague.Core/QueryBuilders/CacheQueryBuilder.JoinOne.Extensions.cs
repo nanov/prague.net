@@ -41,8 +41,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -83,8 +83,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -129,8 +129,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -172,8 +172,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -216,8 +216,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -265,8 +265,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -311,8 +311,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -350,8 +350,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -394,8 +394,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightKey, TRightValue,
@@ -434,8 +434,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -475,8 +475,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -521,8 +521,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -567,8 +567,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache, default, default);
@@ -601,8 +601,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache, default, default, isInner: true);
@@ -634,8 +634,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache,
@@ -672,8 +672,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>, TArg>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache,
@@ -708,8 +708,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache,
@@ -746,8 +746,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TValue : ICacheEquatable<TValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TKey, TRightValue, JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TKey, TRightValue>, TKey, TRightValue, Resolvers<BaseResolver<TKey, TRightValue>>, TRightValue>, TArg>, IdentitySelector<TKey>>(
 			(TRightCache)rightCache,
@@ -788,9 +788,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -825,9 +825,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -864,9 +864,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -906,9 +906,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -949,9 +949,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>, TFilterArg>,
@@ -993,9 +993,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>, TFilterArg>,
@@ -1044,9 +1044,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -1086,9 +1086,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			NoFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -1129,9 +1129,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -1177,9 +1177,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilter<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>,
@@ -1226,9 +1226,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>, TFilterArg>,
@@ -1276,9 +1276,9 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneResolver<TKey, TValue, TRightCache, TRightKey, TRightValue,
 			JoinFilterWithArg<CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>, TFilterArg>,
@@ -1335,8 +1335,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1377,8 +1377,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1423,8 +1423,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1467,8 +1467,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1504,8 +1504,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1546,8 +1546,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TLeftKey, TRightValue,
@@ -1599,8 +1599,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1641,8 +1641,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1687,8 +1687,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1731,8 +1731,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1768,8 +1768,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1810,8 +1810,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightKey, TRightValue,
@@ -1855,8 +1855,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -1892,8 +1892,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -1931,8 +1931,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -1973,8 +1973,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2016,8 +2016,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2060,8 +2060,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2109,8 +2109,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2146,8 +2146,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2185,8 +2185,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2227,8 +2227,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2270,8 +2270,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2314,8 +2314,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2360,8 +2360,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2399,8 +2399,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2441,8 +2441,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2485,8 +2485,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2530,8 +2530,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2576,8 +2576,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2626,8 +2626,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2667,8 +2667,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2712,8 +2712,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2759,8 +2759,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2807,8 +2807,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2856,8 +2856,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TLookupKey : notnull, IEquatable<TLookupKey>
 		where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
@@ -2903,8 +2903,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2940,8 +2940,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -2980,8 +2980,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3022,8 +3022,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3065,8 +3065,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3109,8 +3109,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3155,8 +3155,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3192,8 +3192,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3233,8 +3233,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3276,8 +3276,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3320,8 +3320,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3365,8 +3365,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3411,8 +3411,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3448,8 +3448,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3488,8 +3488,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3530,8 +3530,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3573,8 +3573,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3617,8 +3617,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3665,8 +3665,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3703,8 +3703,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3745,8 +3745,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3789,8 +3789,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3834,8 +3834,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
@@ -3880,8 +3880,8 @@ public static class CacheQueryBuilder_JoinOne_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TIndexKey : notnull, IEquatable<TIndexKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {

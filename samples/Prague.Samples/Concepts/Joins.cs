@@ -56,16 +56,16 @@ public class Joins {
 			.ExecutePooled();
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.OrderId} by {row.Right?.Name ?? "unknown"}");
+			Console.WriteLine($"{row.Order.OrderId} by {row.Customer?.Name ?? "unknown"}");
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(2));
-		Assert.That(rows[0].Right!.Name, Is.EqualTo("Alice"));
+		Assert.That(rows[0].Customer!.Name, Is.EqualTo("Alice"));
 
 		using var orphan = _orders.Query().WithOrderId("ORD-404").JoinWithCustomer().ExecutePooled();
 
 		Assert.That(orphan.Count, Is.EqualTo(1));
-		Assert.That(orphan[0].Right, Is.Null);
+		Assert.That(orphan[0].Customer, Is.Null);
 	}
 
 	[Test]
@@ -77,7 +77,7 @@ public class Joins {
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(3));
-		Assert.That(rows.Map(r => r.Right!.Id).ToArray(), Is.EquivalentTo(new[] { 42, 42, 7 }));
+		Assert.That(rows.Map(r => r.Customer!.Id).ToArray(), Is.EquivalentTo(new[] { 42, 42, 7 }));
 	}
 
 	[Test]
@@ -89,29 +89,29 @@ public class Joins {
 			.ExecutePooled();
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.Name} has {row.Right.Count} orders");
+			Console.WriteLine($"{row.Customer.Name} has {row.Orders.Count} orders");
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(1));
-		Assert.That(rows[0].Right.Map(o => o.OrderId).ToArray(), Is.EquivalentTo(new[] { "ORD-001", "ORD-002" }));
+		Assert.That(rows[0].Orders.Map(o => o.OrderId).ToArray(), Is.EquivalentTo(new[] { "ORD-001", "ORD-002" }));
 	}
 
 	[Test]
 	public void CountJoinYieldsTheNumberOfRights() {
 		#region count-join
 		using var rows = _customers.Query()
-			.CountJoinWithOrder()                        // int per customer: no Order is materialised
+			.CountJoinWithOrder()                        // JoinCount<Order> per customer: no Order is materialised
 			.ExecutePooled();
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.Name} has {row.Right} orders");
+			Console.WriteLine($"{row.Customer.Name} has {row.OrderCount} orders");
 
 		using var buyers = _customers.Query()
 			.InnerCountJoinWithOrder()                   // drops customers with no orders
 			.ExecutePooled();
 		#endregion
 
-		Assert.That(rows.Map(r => (r.Left.Id, r.Right)).ToArray(), Is.EquivalentTo(new[] { (42, 2), (7, 1) }));
+		Assert.That(rows.Map(r => (r.Customer.Id, r.OrderCount)).ToArray(), Is.EquivalentTo(new[] { (42, 2), (7, 1) }));
 		Assert.That(buyers.Count, Is.EqualTo(2));
 	}
 
@@ -122,8 +122,8 @@ public class Joins {
 		using var withOrder = _shipments.Query().WithCarrier("DHL").JoinWithOrder().ExecutePooled();           // Order?
 		#endregion
 
-		Assert.That(withShipment[0].Right!.ShipmentId, Is.EqualTo("SHP-1"));
-		Assert.That(withOrder[0].Right!.OrderId, Is.EqualTo("ORD-001"));
+		Assert.That(withShipment[0].Shipment!.ShipmentId, Is.EqualTo("SHP-1"));
+		Assert.That(withOrder[0].Order!.OrderId, Is.EqualTo("ORD-001"));
 	}
 
 	[Test]
@@ -136,7 +136,7 @@ public class Joins {
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(2));
-		Assert.That(rows.Map(r => r.Right.Count).ToArray(), Is.EquivalentTo(new[] { 2, 1 }));
+		Assert.That(rows.Map(r => r.OrderLines.Count).ToArray(), Is.EquivalentTo(new[] { 2, 1 }));
 	}
 
 	[Test]
@@ -149,11 +149,11 @@ public class Joins {
 			.ExecutePooled();                            // JoinResult<Order, Customer?, Shipment?>
 
 		foreach (var row in rows)
-			Console.WriteLine($"{row.Left.OrderId}: {row.Right?.Name}, shipped by {row.Right2?.Carrier ?? "nobody yet"}");
+			Console.WriteLine($"{row.Order.OrderId}: {row.Customer?.Name}, shipped by {row.Shipment?.Carrier ?? "nobody yet"}");
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(2));
-		Assert.That(rows.Map(r => r.Right2?.Carrier).ToArray(), Is.EquivalentTo(new[] { "DHL", null }));
+		Assert.That(rows.Map(r => r.Shipment?.Carrier).ToArray(), Is.EquivalentTo(new[] { "DHL", null }));
 	}
 
 	[Test]
@@ -171,7 +171,7 @@ public class Joins {
 
 		using var rows = orders.Query().JoinWithCustomer().ExecutePooled();
 
-		Assert.That(rows[0].Right!.Name, Is.EqualTo("Alice"));
+		Assert.That(rows[0].Customer!.Name, Is.EqualTo("Alice"));
 	}
 
 	[Test]
@@ -187,8 +187,8 @@ public class Joins {
 		#endregion
 
 		Assert.That(goldOnly.Count, Is.EqualTo(4), "outer: every order stays");
-		Assert.That(goldOnly.Map(r => r.Right?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", null, null }));
-		Assert.That(goldOnlyNoCapture.Map(r => r.Right?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", null, null }));
+		Assert.That(goldOnly.Map(r => r.Customer?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", null, null }));
+		Assert.That(goldOnlyNoCapture.Map(r => r.Customer?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", null, null }));
 	}
 
 	[Test]
@@ -199,7 +199,7 @@ public class Joins {
 			.ExecutePooled();
 		#endregion
 
-		Assert.That(rows.Map(r => r.Right?.Name).ToArray(), Is.EquivalentTo(new[] { null, null, "Bob", null }));
+		Assert.That(rows.Map(r => r.Customer?.Name).ToArray(), Is.EquivalentTo(new[] { null, null, "Bob", null }));
 	}
 
 	[Test]
@@ -212,7 +212,7 @@ public class Joins {
 			.ExecutePooled();
 		#endregion
 
-		Assert.That(rows.Map(r => r.Right?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", "Bob", null }));
+		Assert.That(rows.Map(r => r.Customer?.Name).ToArray(), Is.EquivalentTo(new[] { "Alice", "Alice", "Bob", null }));
 	}
 
 	[Test]
@@ -243,7 +243,7 @@ public class Joins {
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(2));
-		Assert.That(rows.Map(r => r.Right!.Carrier).ToArray(), Is.EquivalentTo(new[] { "DHL", "UPS" }));
+		Assert.That(rows.Map(r => r.Shipment!.Carrier).ToArray(), Is.EquivalentTo(new[] { "DHL", "UPS" }));
 	}
 
 	private static Order NewOrder(string orderId, int customerId, decimal total) => new() {

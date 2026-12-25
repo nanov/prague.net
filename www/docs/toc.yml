@@ -8,12 +8,18 @@
       href: articles/getting-started/installation.md
     - name: Quick Start
       href: articles/getting-started/quick-start.md
+    - name: Move from DataCache
+      href: articles/getting-started/move-from-datacache.md
+    - name: Upgrade from 0.14
+      href: articles/getting-started/upgrade-from-0.14.md
 - name: Tutorial
   items:
     - name: Build an Order Service
       href: articles/tutorial/build-an-order-service.md
 - name: Core Concepts
   items:
+    - name: Read and Update Models
+      href: articles/core-concepts/read-and-update-models.md
     - name: Index Types
       href: articles/core-concepts/index-types.md
     - name: Query Engine

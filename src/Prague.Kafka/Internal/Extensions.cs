@@ -1,15 +1,6 @@
 namespace Prague.Kafka.Internal;
 
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-using Nanov.Kafka;
-#if NET9_0_OR_GREATER
-using Ascii = System.Text.Ascii;
-
-#else
-using Ascii = System.MemoryExtensions;
-#endif
 
 internal static class ConfigTools {
 	private static readonly Regex _envRegex = new(@"\[e:(\w+)\]", RegexOptions.Compiled | RegexOptions.NonBacktracking);
@@ -34,19 +25,5 @@ internal static class ConfigTools {
 			return v ?? m.Value;
 		});
 		return value;
-	}
-}
-
-internal static class Extensions {
-	public static bool TryGetFirstBytes(this Headers headers, string headerName, out ReadOnlySpan<byte> bytes) {
-		var headersSpan = CollectionsMarshal.AsSpan(Unsafe.As<List<IHeader>>(headers.BackingList));
-		foreach (ref readonly var header in headersSpan)
-			if (Ascii.Equals(headerName, header.Key)) {
-				bytes = header.GetValueBytes();
-				return true;
-			}
-
-		bytes = ReadOnlySpan<byte>.Empty;
-		return false;
 	}
 }

@@ -38,8 +38,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,
@@ -76,8 +76,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,
@@ -117,8 +117,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,
@@ -158,8 +158,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,
@@ -193,8 +193,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,
@@ -232,8 +232,8 @@ public static class CacheQueryBuilder_JoinManyCollectionForward_Extensions {
 		where TDiscriminator : struct, IBaseJoinable
 		where TResolverChain : struct, IResolvers
 		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TLeftValue : ICacheEquatable<TLeftValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TRightKey : notnull, IEquatable<TRightKey>
 		where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue> {
 		var resolver = new JoinManyCollectionResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRightValue, TLeftValue,

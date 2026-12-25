@@ -7,7 +7,7 @@ using NUnit.Framework;
 using Prague.Codegen;
 
 /// <summary>
-///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE053/CACHE054 diagnostics, and the
+///   Runs <see cref="StringInternGenerator"/> on in-memory sources: the CACHE053/CACHE054/CACHE055 diagnostics, and the
 ///   formatter attribute appearing only when Prague.Kafka is referenced.
 /// </summary>
 [TestFixture]
@@ -43,7 +43,7 @@ public class StringInternGeneratorTests {
 
 		Assert.That(Ids(diagnostics), Is.Empty);
 		var generated = compilation.SyntaxTrees.Last().ToString();
-		Assert.That(generated, Does.Contain("[global::MessagePack.MessagePackFormatter(typeof(global::Prague.Kafka.SerDe.PragueStringFormatter))]"));
+		Assert.That(generated, Does.Contain("[global::MessagePack.MessagePackFormatter(typeof(global::Prague.Kafka.SerDe.PragueStringFormatter<,>))]"));
 		Assert.That(generated, Does.Contain("private set => __prague_Name = value;"));
 	}
 
@@ -55,6 +55,29 @@ public class StringInternGeneratorTests {
 
 		Assert.That(Ids(diagnostics), Is.Empty);
 		Assert.That(compilation.SyntaxTrees.Last().ToString(), Does.Not.Contain("MessagePack"));
+	}
+
+	[TestCase("[MessagePack.MessagePackObject]")]
+	[TestCase("[MessagePack.MessagePackObject(AllowPrivate = true)]")]
+	[TestCase("[MessagePack.MessagePackObject(SuppressSourceGeneration = false)]")]
+	public void OptOut_OnSourceGeneratedKeyedType_ReportsCache055(string keyed) {
+		var (diagnostics, _) = Run(
+			Usings + keyed + " public partial class M { [MessagePack.Key(0)] [DataCacheStringIntern(false)] public partial string Name { get; set; } }");
+
+		Assert.That(Ids(diagnostics), Is.EqualTo(new[] { "CACHE055" }));
+		Assert.That(diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+	}
+
+	[TestCase("[MessagePack.MessagePackObject(SuppressSourceGeneration = true)]", "[DataCacheStringIntern(false)]", "")]
+	[TestCase("[MessagePack.MessagePackObject]", "[DataCacheStringIntern(true)]", "")]
+	[TestCase("[MessagePack.MessagePackObject]", "[DataCacheStringIntern(false)]", "static ")]
+	[TestCase("", "[DataCacheStringIntern(false)]", "")]
+	public void OptOut_WhereItApplies_ReportsNothing(string keyed, string attribute, string modifiers) {
+		var key = keyed.Length > 0 && modifiers.Length == 0 ? "[MessagePack.Key(0)] " : "";
+		var (diagnostics, _) = Run(
+			Usings + keyed + " public partial class M { " + key + attribute + " public " + modifiers + "partial string Name { get; set; } }");
+
+		Assert.That(Ids(diagnostics), Is.Empty);
 	}
 
 	/// <summary>Runs the generator, then returns generator diagnostics plus every compile error of the result.</summary>

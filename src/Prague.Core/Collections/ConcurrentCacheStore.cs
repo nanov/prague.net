@@ -379,46 +379,6 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	internal int TryGetValuesMapWhere<TMapped, TMapper, TContainer>(
-		ref TContainer container,
-		ref ValueSet<TKey, DefaultKeyComparer<TKey>> keys,
-		TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IJoinedResultContainer<TKey, TMapped>, allows ref struct {
-		if (keys.Count == 0)
-			return 0;
-		var tables = _tables;
-		var count = 0;
-		foreach (var key in keys) {
-			var hashCode = GetHashCode(key);
-			var bucket = GetBucket(tables, hashCode);
-			if (bucket is not null) {
-				if (hashCode == bucket.Hashcode && KeyEquals(bucket.Key, key)) {
-					var result = mapper.MapOrFilter(bucket.Value);
-					if (result.Include) {
-						container.Add(key, result.Value);
-						++count;
-					}
-				} else {
-					for (var next = bucket.Next; next is not null; next = next.Next) {
-						if (hashCode == next.Hashcode && KeyEquals(next.Key, key)) {
-							var result = mapper.MapOrFilter(next.Value);
-							if (result.Include) {
-								container.Add(key, result.Value);
-								++count;
-							}
-
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		return count;
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 	internal int TryGetValues<TForeignKey, TContainer>(
 		ref TContainer container,
 		ref ValueSet<JoinedKeyPair<TForeignKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TForeignKey, TKey>>> keys)
@@ -635,44 +595,6 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 				container.Add(source, next.Value);
 				++values;
 				break;
-			}
-		}
-
-		return values;
-	}
-
-	/// <summary>
-	/// Gets values for keys extracted from source items using a key selector.
-	/// Calls container.Add(key, source, value) for each found value.
-	/// Used for QueryResults continuation joins.
-	/// </summary>
-	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	internal int TryGetValuesWithSource<TSource, TContainer>(
-		ref TContainer container,
-		ReadOnlySpan<TSource> sources,
-		Func<TSource, TKey> keySelector)
-		where TContainer : struct, IJoinedSourceResultContainer<TKey, TSource, TValue>, allows ref struct {
-		if (sources.Length == 0)
-			return 0;
-		var tables = _tables;
-		var values = 0;
-		foreach (var source in sources) {
-			var key = keySelector(source);
-			var hashCode = GetHashCode(key);
-			var bucket = GetBucket(tables, hashCode);
-			if (bucket is not null) {
-				if (hashCode == bucket.Hashcode && KeyEquals(bucket.Key, key)) {
-					container.Add(key, source, bucket.Value);
-					++values;
-				} else {
-					for (var next = bucket.Next; next is not null; next = next.Next) {
-						if (hashCode == next.Hashcode && KeyEquals(next.Key, key)) {
-							container.Add(key, source, next.Value);
-							++values;
-							break;
-						}
-					}
-				}
 			}
 		}
 
@@ -1157,7 +1079,7 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 			foreach (var bucket in tables.Buckets) {
 				for (var node = bucket.Node; node is not null; node = node.Next) {
 					if (predicate(node.Value))
-						array[actualCount++] = node.Value;
+						ArrayStore.Set(array, actualCount++, node.Value);
 				}
 			}
 
@@ -1215,33 +1137,6 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 		}
 	}
 
-	internal void GetValuesInitMapWhere<TMapped, TMapper, TContainer>(ref TContainer container, TMapper mapper)
-		where TMapper : struct, ICacheWhereMapper<TValue, TMapped>
-		where TContainer : IResultContainerInitializer<TKey, TMapped>, allows ref struct {
-		var locksAcquired = 0;
-		try {
-			var tables = AcquireAllLocks(ref locksAcquired);
-			var count = GetCountNoLocks(tables);
-			if (count == 0)
-				return;
-			container.Init(count);
-			var actualCount = 0;
-			foreach (var bucket in tables.Buckets) {
-				for (var node = bucket.Node; node is not null; node = node.Next) {
-					var result = mapper.MapOrFilter(node.Value);
-					if (result.Include) {
-						container.Add(node.Key, result.Value);
-						++actualCount;
-					}
-				}
-			}
-
-			container.Seal(actualCount);
-		} finally {
-			ReleaseLocks(locksAcquired);
-		}
-	}
-
 	internal void GetValues<TContainer>(ref TContainer container)
 		where TContainer : IJoinedResultContainer<TKey, TValue>, allows ref struct {
 		var locksAcquired = 0;
@@ -1288,7 +1183,7 @@ internal class ConcurrentCacheStore<TKey, TValue> where TKey : notnull {
 			var index = 0;
 			foreach (var bucket in tables.Buckets) {
 				for (var node = bucket.Node; node is not null; node = node.Next)
-					values[index++] = node.Value;
+					ArrayStore.Set(values, index++, node.Value);
 			}
 		} finally {
 			ReleaseLocks(locksAcquired);

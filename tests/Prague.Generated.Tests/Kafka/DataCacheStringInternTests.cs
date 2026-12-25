@@ -1,14 +1,13 @@
 namespace Prague.Generated.Tests.Kafka;
 
 using MessagePack;
-using MessagePack.Resolvers;
 using NUnit.Framework;
 using Prague.Core;
 using Prague.Kafka;
 
 /// <summary>
 ///   <c>[DataCacheStringIntern(false)]</c> on a partial property: the generator emits the implementing part with
-///   <c>[MessagePackFormatter(typeof(PragueStringFormatter))]</c>, so under <see cref="PragueMessagePack.Options"/>
+///   <c>[MessagePackFormatter(typeof(PragueStringFormatter&lt;,&gt;))]</c>, so under <see cref="PragueMessagePack.Options"/>
 ///   that property decodes fresh strings while every other string member stays interned.
 /// </summary>
 [TestFixture]
@@ -55,47 +54,15 @@ public class DataCacheStringInternTests {
 	}
 
 	[Test]
-	public void CustomChain_HostResolverFirst_OptOutStillApplies() {
-		// The documented WithMessagePackResolver shape: host formatters first, Prague's composite after.
-		var options = MessagePackSerializerOptions.Standard.WithResolver(
-			CompositeResolver.Create(NativeDateTimeResolver.Instance, PragueMessagePack.CreateDefaultComposite()));
+	public void CustomChain_HostFactoryFirst_OptOutStillApplies() {
+		// The documented WithMessagePackFormatterFactory shape: host factories first, Prague's chain after.
+		var options = PragueMessagePack.CreateOptions(
+			MessagePackFormatterFactory.Combine(NativeDateTimeFormatterFactory.Instance, PragueMessagePack.CreateDefaultFactory()));
 		var bytes = MessagePackSerializer.Serialize(
 			new KeyedInternModel { Code = "host-code", Note = "host-note" }, options);
 
 		var a = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
 		var b = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
-
-		Assert.That(b.Note, Is.Not.SameAs(a.Note));
-		Assert.That(b.Code, Is.SameAs(a.Code));
-	}
-
-	[Test]
-	public void CustomChain_SourceGeneratedFormattersFirst_OptOutIsIgnored() {
-		// Known limitation, pinned: MessagePack's source generator cannot see Prague's generated
-		// [MessagePackFormatter], so its formatter reads Note through the resolver's interning string
-		// formatter. If this starts failing, MessagePack honors the attribute and the docs can drop the caveat.
-		var options = MessagePackSerializerOptions.Standard.WithResolver(
-			CompositeResolver.Create(GeneratedMessagePackResolver.Instance, PragueMessagePack.CreateDefaultComposite()));
-		var bytes = MessagePackSerializer.Serialize(
-			new KeyedInternModel { Code = "sourcegen-code", Note = "sourcegen-note" }, options);
-
-		var a = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
-		var b = MessagePackSerializer.Deserialize<KeyedInternModel>(bytes, options);
-
-		Assert.That(options.Resolver.GetFormatter<KeyedInternModel>()!.GetType().Name, Is.EqualTo("KeyedInternModelFormatter"));
-		Assert.That(b.Note, Is.SameAs(a.Note));
-	}
-
-	[Test]
-	public void CustomChain_SourceGeneratedFormattersFirst_SuppressSourceGenerationRestoresOptOut() {
-		// The documented workaround: no source-generated formatter, so the type falls through to Prague's composite.
-		var options = MessagePackSerializerOptions.Standard.WithResolver(
-			CompositeResolver.Create(GeneratedMessagePackResolver.Instance, PragueMessagePack.CreateDefaultComposite()));
-		var bytes = MessagePackSerializer.Serialize(
-			new SuppressedInternModel { Code = "suppressed-code", Note = "suppressed-note" }, options);
-
-		var a = MessagePackSerializer.Deserialize<SuppressedInternModel>(bytes, options);
-		var b = MessagePackSerializer.Deserialize<SuppressedInternModel>(bytes, options);
 
 		Assert.That(b.Note, Is.Not.SameAs(a.Note));
 		Assert.That(b.Code, Is.SameAs(a.Code));
@@ -132,7 +99,6 @@ public partial class ContractlessInternModel {
 	public partial string Explicit { get; set; }
 
 	[DataCacheStringIntern(false)]
-	[IgnoreMember]
 	public static partial string? Shared { get; set; }
 }
 
@@ -142,7 +108,8 @@ public class PlainInternModel {
 	public string Explicit { get; set; } = "";
 }
 
-[MessagePackObject]
+// Source generation suppressed: CACHE055 otherwise, as MessagePack's generated formatter would ignore the opt-out.
+[MessagePackObject(SuppressSourceGeneration = true)]
 public partial class KeyedInternModel {
 	[Key(0)]
 	public string Code { get; set; } = "";
@@ -152,18 +119,8 @@ public partial class KeyedInternModel {
 	public partial string Note { get; set; }
 }
 
-[MessagePackObject(AllowPrivate = true)]
+[MessagePackObject(AllowPrivate = true, SuppressSourceGeneration = true)]
 public partial class PrivateKeyedInternModel {
-	[Key(0)]
-	public string Code { get; set; } = "";
-
-	[Key(1)]
-	[DataCacheStringIntern(false)]
-	public partial string Note { get; set; }
-}
-
-[MessagePackObject(SuppressSourceGeneration = true)]
-public partial class SuppressedInternModel {
 	[Key(0)]
 	public string Code { get; set; } = "";
 

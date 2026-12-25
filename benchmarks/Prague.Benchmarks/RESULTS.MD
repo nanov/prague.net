@@ -2546,3 +2546,47 @@ three its own, as OLD has.
   0.98–1.01. `perf/run.sh all`: core ingest throughput within 0.5 % of OLD and every query p50 within 4.2 %, the size of the
   gap OLD shows against itself (3.9 %). These and the `PooledSetBenchmarks` table were taken on SHARED and not repeated;
   SHARED and NEW differ only in the callbacks those three index methods pass.
+
+# Frozen join filters — `JoinMany` / count join fuse an index filter, `JoinOne` keeps its paired read (2026-12-19)
+
+`FrozenQueryBenchmarks`, frozen `ExecutePooled` only, `--inProcess`, one category per process. **Busy machine** (other
+work running throughout): BASE (the branch before this change, where any index-filtered join replays the whole query)
+and NEW alternate per category, three rounds. Read the rows as relative; the absolute values move more than some deltas.
+Every "rejected" row has a filter that no right passes: customer 7's order details are all `US` against an `EU` filter,
+and no line has qty 999.
+
+| Category (frozen) | BASE r1 / r2 / r3 | NEW r1 / r2 / r3 | NEW plan |
+|---|---|---|---|
+| `JoinOneIndexFiltered`, outer, all rejected | 19.81 / 19.61 / 19.52 µs | 18.72 / 18.79 / 18.65 µs | paired read after the pass |
+| … repeated with the final build | 20.02 / 19.30 / 19.36 µs | 18.79 / 19.04 / 19.63 µs | |
+| `JoinOneIndexPass`, outer, all pass | 28.06 / 27.30 / 28.96 µs | 27.79 / 27.88 / 27.02 µs | paired read after the pass |
+| `InnerJoinOneIndexFiltered`, all rejected | 13.68 / 13.15 / 12.66 µs | 14.23 / 13.51 / 12.63 µs | replay, as BASE |
+| `JoinManyIndexFiltered` | 82.57 / 78.88 / 75.50 µs | 69.43 / 70.12 / 70.76 µs | fused, key tests before the read |
+| `InnerJoinManyReject`, all rejected | 67.62 / 67.04 / 65.69 µs | 51.24 / 50.16 / 49.62 µs | fused |
+| `InnerCountReject`, all rejected | 45.21 / 44.84 / 45.27 µs | 43.52 / 40.62 / 40.31 µs | fused |
+
+Alternatives measured on the way and rejected (same conditions, interleaved with BASE):
+
+| Category (frozen) | BASE | Rejected alternative |
+|---|---|---|
+| `JoinOneIndexFiltered`, fused, right fetched before the test | 19.4 µs | 20.4–21.4 µs |
+| `JoinOneIndexFiltered`, fused, key test before the read | 19.81 / 19.61 / 19.52 µs | 19.91 / 19.72 / 19.87 µs |
+| `JoinOneIndexPass`, fused, key test before the read | 28.06 / 27.30 / 28.96 µs | 29.14 / 29.44 / 29.53 µs |
+| `InnerJoinOneIndexFiltered`, fused | 13.96 / 13.76 / 13.55 µs | 24.39 / 24.12 / 23.76 µs |
+| `InnerJoinOneIndexPass`, fused | 33.80 / 33.56 / 32.68 µs | 31.09 / 30.23 / 28.95 µs |
+
+## Reading it
+
+- **A fused join filter tests the right key before the store read.** A list equality's bucket and a unique equality's
+  entity key are looked up once per execution; a right the key tests reject is never fetched. Fetching first cost the
+  outer `JoinOne` 5–10 % against BASE, which never fetched a rejected right.
+- **For a `JoinOne` the per-right test still lost to the pair-set intersection**, by 0.5–1 % with every right rejected
+  and 4–6 % with every right passing; inlining the bucket test changed neither. So an outer index-filtered `JoinOne`
+  keeps its paired read and runs it after the pass, and the planner now admits that instead of replaying the whole query:
+  it is ahead of BASE in both extremes, and every other join in the query keeps the pipeline.
+- **An inner index-filtered `JoinOne` replays, as on BASE.** Fused, it was 10 % faster with every right passing and 75 %
+  slower with every right rejected. The replay narrows the left keys before it reads a left value; the pipeline reads
+  every left in its walk and drops them in the fill. Narrowing the seed before the walk would take the passing case
+  too; that is not built.
+- **`JoinMany` and the count join fuse the filter** and are ahead even with every right rejected (−25 %, −8 %), where an
+  inner `JoinOne` was not. Why the replay's early narrowing does not pay off for them is **not measured**.

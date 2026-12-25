@@ -75,6 +75,23 @@ What a branch may contain: `Or` branches take `WithXxx` / `UseIndex` (bound or p
 `Or`, and narrow-only `If` / `Match`. `If` branches and `Match` arms take all of that plus `Where` and
 nested `Or` / `If` / `Match`. Joins, `Sort` / `SortBounded` and the terminal are top-level only.
 
+## Arguments inside a join
+
+A join's filter callback on a prepared builder is a prepared query over the right-hand cache, with the same
+`TArgs`. It takes what the main chain takes, including selectors, the arg `Where`, `Or`, `If` and `Match`, so a
+value the joined side is narrowed by can change from one execution to the next:
+
+[!code-csharp[](../../../../samples/Prague.Samples/Concepts/PreparedQueries.cs#join-callback-args)]
+
+The callback runs once, when the query is built, like a branch: anything it reads directly (a captured local, the
+clock) is fixed at that point, and anything that varies goes in `TArgs`. That is also why a prepared join has no
+`(q, state) => …, state` form: a captured value is already a bound one.
+
+A frozen query fuses the callback into its narrowing pass whether its values are bound or come from the arguments,
+`If`, `Match` and `Or` included: each execution binds the arguments and picks the arms once, then tests every right
+in the pass. One limit stays: a `JoinOne` fuses a `Where`-only callback, and keeps its own lookup for one that
+narrows by an index, which measures faster.
+
 ## What `BuildFrozen()` does
 
 At build time the planner classifies the chain and binds one of three executors:

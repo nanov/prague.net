@@ -6,7 +6,6 @@ namespace Prague.Samples.Advanced;
 
 using System.Collections.Frozen;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
@@ -65,7 +64,7 @@ public class KafkaIntegration {
 		var services = NewServices();
 
 		#region wiring-up
-		services.AddKafkaCaches(
+		services.AddPragueCaches(caches => caches.AddKafka(
 			o => {
 				o.BootstrapServers = "kafka:9092";
 				o.ClientSettings["group.id"] = "orders-view";       // forwarded to librdkafka
@@ -74,7 +73,7 @@ public class KafkaIntegration {
 			builder => {
 				builder.AddCache<OrderCache, string, Order>();                          // topic from [DataCacheTopic]: orders.[v:env]
 				builder.AddCache<CustomerCache, int, Customer>("customers.[v:env]");   // explicit template
-			});
+			}));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -102,7 +101,7 @@ public class KafkaIntegration {
 
 		#region global-options
 		services.Configure<KafkaCachesGlobalOptions>(o => {
-			o.StatisticsEnabled = true;           // default; the broker-state readiness predicate needs it
+			o.KafkaStatisticsEnabled = true;         // default; the broker-state readiness predicate needs it
 			o.StatisticsIntervalSeconds = 60;
 		});
 		#endregion
@@ -117,7 +116,7 @@ public class KafkaIntegration {
 		var services = NewServices();
 
 		#region oauthbearer
-		services.AddKafkaCaches(
+		services.AddPragueCaches(caches => caches.AddKafka(
 			o => {
 				o.BootstrapServers = "kafka:9092";
 				o.ClientSettings["security.protocol"] = "SASL_SSL";
@@ -132,7 +131,7 @@ public class KafkaIntegration {
 					}
 				};
 			},
-			builder => builder.AddCache<OrderCache, string, Order>());
+			builder => builder.AddCache<OrderCache, string, Order>()));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -147,13 +146,13 @@ public class KafkaIntegration {
 		services.AddSingleton(new TopicNames { Shipments = "shipments.blue" });
 
 		#region cache-registration
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => {
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => {
 			builder.AddCache<OrderCache, string, Order>();                                     // template from [DataCacheTopic]
 			builder.AddCache<CustomerCache, int, Customer>("customers-v2");                    // explicit topic name
 			builder.AddCache<ShipmentCache, string, Shipment>(sp =>                            // resolved from the container
 				sp.GetRequiredService<TopicNames>().Shipments);
 			builder.AddInternalCache<ProductCache, int, Product>();                           // in the registry, not consumed
-		});
+		}));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -168,7 +167,7 @@ public class KafkaIntegration {
 		var cutoffUnixMs = 1_760_000_000_000L;
 
 		#region filters
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder
 			.AddCache<OrderCache, string, Order>()
 			.WithHeaderEqualsFilter("region", "EU")
 			.WithHeaderEqualsFilter("region", "EU", "UK")                 // several values: OR
@@ -179,7 +178,7 @@ public class KafkaIntegration {
 				ts => ts > cutoffUnixMs,
 				passOnNull: false)                                        // what a missing header does
 			.WithKeyFilter(static k => !k.StartsWith("tmp-"))
-			.WithValueFilter(static o => o.Status != OrderStatus.Cancelled));
+			.WithValueFilter(static o => o.Status != OrderStatus.Cancelled)));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -195,7 +194,7 @@ public class KafkaIntegration {
 		services.AddSingleton<IRegionPolicy>(new EuOnly());
 
 		#region filters-di-state
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder
 			.AddCache<OrderCache, string, Order>()
 			// Snapshot — the factory runs once, at build; the predicate reads the frozen set per message.
 			.WithKeyFilter(
@@ -210,7 +209,7 @@ public class KafkaIntegration {
 			// Header state filter: both type arguments are explicit.
 			.WithHeaderFilter<IClock, long>("dispatched-at",
 				static sp => sp.GetRequiredService<IClock>(),
-				static (clock, ts) => ts >= clock.CutoffUnixMs));
+				static (clock, ts) => ts >= clock.CutoffUnixMs)));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -223,10 +222,10 @@ public class KafkaIntegration {
 		var services = NewServices();
 
 		#region treat-as-delete
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder
 			.AddCache<OrderCache, string, Order>()
 			// A cancelled order is removed from the cache instead of being skipped.
-			.WithValueFilter(static o => o.Status != OrderStatus.Cancelled, treatAsDelete: true));
+			.WithValueFilter(static o => o.Status != OrderStatus.Cancelled, treatAsDelete: true)));
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -239,9 +238,9 @@ public class KafkaIntegration {
 		var services = NewServices();
 
 		#region after-handler-registration
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder
 			.AddCache<OrderCache, string, Order>()
-			.WithAfterHandler<OrderProjector>());                         // ICacheAfterHandler<string, Order>, live phase only
+			.WithAfterHandler<OrderProjector>()));                         // ICacheAfterHandler<string, Order>, live phase only
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -252,7 +251,7 @@ public class KafkaIntegration {
 	[Test]
 	public void HealthChecks() {
 		var services = NewServices();
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder.AddCache<OrderCache, string, Order>());
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder.AddCache<OrderCache, string, Order>()));
 
 		#region health-checks
 		services.AddHealthChecks()
@@ -277,7 +276,7 @@ public class KafkaIntegration {
 	[Test]
 	public void OpenTelemetryMetrics() {
 		var services = NewServices();
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", builder => builder.AddCache<OrderCache, string, Order>());
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", builder => builder.AddCache<OrderCache, string, Order>()));
 
 		#region otel-metrics
 		services.AddOpenTelemetry().WithMetrics(m => m
@@ -290,15 +289,15 @@ public class KafkaIntegration {
 	}
 
 	[Test]
-	public void MessagePackResolver() {
+	public void MessagePackFormatters() {
 		var services = NewServices();
 
 		#region messagepack-resolver
-		services.AddKafkaCaches(
+		services.AddPragueCaches(caches => caches.AddKafka(
 			o => o.BootstrapServers = "kafka:9092",
 			builder => builder.AddCache<OrderCache, string, Order>(),
-			options => options.WithMessagePackResolver(defaultResolver =>
-				CompositeResolver.Create(NativeDateTimeResolver.Instance, defaultResolver)));   // your formatters first, Prague's defaults after
+			serialization => serialization.WithMessagePackFormatterFactory(defaultFactory =>
+				MessagePackFormatterFactory.Combine(NativeDateTimeFormatterFactory.Instance, defaultFactory))));   // your formatters first, Prague's defaults after
 		#endregion
 
 		using var provider = services.BuildServiceProvider();
@@ -323,8 +322,8 @@ public class KafkaIntegration {
 	#region await-initial-load
 	public static async Task RunHostAsync(string[] args) {
 		var builder = Host.CreateApplicationBuilder(args);
-		builder.Services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092",
-			b => b.AddCache<OrderCache, string, Order>());
+		builder.Services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092",
+			b => b.AddCache<OrderCache, string, Order>()));
 
 		var host = builder.Build();
 		await host.DataCachesLoadCompletion();      // returns once every cache reaches its initial-load EOF

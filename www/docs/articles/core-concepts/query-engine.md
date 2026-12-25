@@ -155,7 +155,7 @@ Each generated cache also exposes `IQueryParser<TValue> QueryParser { get; }` fo
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/QueryEngine.cs#string-query)]
 
-The query language is simple equality + range (`>`, `>=`, `<`, `<=`) over the queryable fields enumerated by `QueryParser.QueryableFields`; field names are case-insensitive and a non-indexed field falls back to a `Where`. `Prague.Api`'s `app.MapPragueEndpoints()` exposes the same parser over HTTP: `GET /prague` (statistics), `GET /prague/{CacheName}?customerId=42`, `GET /prague/{CacheName}/{id}`; `Prague.Api.UI` adds a MudBlazor front end (`AddPragueUI()` / `MapPragueUI()`).
+The query language is simple equality + range (`>`, `>=`, `<`, `<=`) over the queryable fields enumerated by `QueryParser.QueryableFields`; field names are case-insensitive and a non-indexed field falls back to a `Where`. `Prague.Api`'s `app.MapPragueEndpoints()` exposes the same parser over HTTP: `GET /prague` (feed and cache statistics), `GET /prague/{CacheName}?customerId=42`, `GET /prague/{CacheName}/{id}`; `Prague.Api.UI` adds a MudBlazor front end (`AddPragueUI()` / `MapPragueUI()`).
 
 ## Next
 

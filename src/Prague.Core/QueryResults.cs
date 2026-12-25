@@ -2,6 +2,7 @@ namespace Prague.Core;
 
 using System.Buffers;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -42,7 +43,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		_isPooled = false;
 		_totalCount = totalCount;
 	}
-
 
 	internal QueryResults(int capacity, bool shouldPool) {
 		_array = shouldPool ? PragueArrayPool<T>.Pool.Rent(capacity) : new T[capacity];
@@ -120,9 +120,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 	/// </summary>
 	public bool Truncated => _truncated;
 
-	internal ref T UnsafeGetRef(int index)
-		=> ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_array!), _offset + index);
-
 	public T this[int index] {
 		get => (uint)index >= (uint)_count
 			? throw new ArgumentOutOfRangeException(nameof(index))
@@ -165,7 +162,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		_pool = pool;
 		_disposer = disposer;
 	}
-
 
 	public Enumerator GetEnumerator() {
 		return new Enumerator(this);
@@ -223,7 +219,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		Dispose();
 		return results;
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public QueryResults<T> Slice(int index) {
@@ -287,7 +282,7 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 	internal int UnsafeAdd(T item) {
 		if (_count == _capacity)
 			return DropOverflowRow();
-		_array![_offset + _count] = item;
+		ArrayStore.Set(_array!, _offset + _count, item);
 		var count = _count;
 		Unsafe.AsRef(in _count) += 1;
 		Unsafe.AsRef(in _totalCount) += 1;
@@ -448,7 +443,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 		return dictionary;
 	}
 
-
 	public static bool operator ==(QueryResults<T> a, QueryResults<T> b) {
 		return a.Equals(b);
 	}
@@ -499,7 +493,6 @@ public readonly struct QueryResults<T> : IList<T>, IReadOnlyList<T>, IDisposable
 			return _array![_offset + index];
 		}
 	}
-
 
 	bool ICollection<T>.IsReadOnly => true;
 
@@ -613,7 +606,8 @@ internal static class PragueArrayReturn<T> {
 /// no-op) — that replaces the old null sentinel.
 /// </summary>
 public struct QueryResultsDisposer {
-	// Single knob: kept ≤ MaxJoins-1 (=4) so the overflow rent is reachable only by the deepest legal chains.
+	// Single knob: two pooled buffers inline (two JoinMany slots); a chain holding more leases its overflow entries
+	// from a pool and returns them on Dispose, so a deep pooled chain allocates nothing per execution either.
 	internal const int InlineCapacity = 2;
 
 	private struct PooledBufferEntry {
@@ -626,20 +620,61 @@ public struct QueryResultsDisposer {
 		private PooledBufferEntry _e0;
 	}
 
+	/// <summary>
+	///   The overflow entries of one execution. A disposer is a struct inside a struct, so stale copies of a result
+	///   hold the same lease: the generation, bumped on release, tells the copy that still owns it from one taken
+	///   before a Dispose. A stale copy's Dispose is then a no-op instead of returning another execution's buffers.
+	/// </summary>
+	private sealed class OverflowLease {
+		private const int PoolCap = 64;
+		private static readonly ConcurrentQueue<OverflowLease> Pool = new();
+
+		internal PooledBufferEntry[] Entries;
+		// ushort, so the disposer's copy fits in padding beside _active: QueryResults (and with it every joined row
+		// slot) keeps its size. A stale copy is misread only if disposed exactly 65,536 reuses of this lease later.
+		internal ushort Generation;
+
+		private OverflowLease(int size) => Entries = new PooledBufferEntry[size];
+
+		internal static OverflowLease Rent(int size) {
+			if (Pool.TryDequeue(out var lease)) {
+				if (lease.Entries.Length < size)
+					lease.Entries = new PooledBufferEntry[size];
+				return lease;
+			}
+			return new(size);
+		}
+
+		// The used entries are cleared first, so a pooled lease roots no buffer; the bump retires every copy's claim.
+		internal void Release(int used) {
+			Array.Clear(Entries, 0, used);
+			Generation++;
+			if (Pool.Count < PoolCap)
+				Pool.Enqueue(this);
+		}
+	}
+
 	private InlineEntries _inline;
-	private PooledBufferEntry[]? _overflow; // rented only when capacity > InlineCapacity
+	private OverflowLease? _overflow; // leased only when the chain holds more than InlineCapacity buffers
 	private int _count;
+	private ushort _generation;
 	private readonly bool _active;
 
 	// capacity is the chain's Many-join count — the exact upper bound on registered buffers
 	// (a Many join with no matched lefts rents nothing, so registrations never exceed it).
 	public QueryResultsDisposer(int capacity) {
 		_active = true;
-		_overflow = capacity > InlineCapacity ? new PooledBufferEntry[capacity - InlineCapacity] : null;
+		if (capacity > InlineCapacity) {
+			_overflow = OverflowLease.Rent(capacity - InlineCapacity);
+			_generation = _overflow.Generation;
+		}
 	}
 
 	/// <summary>True only for a disposer built for pooling — gates whether buffers are registered (replaces the old null check).</summary>
 	public readonly bool IsActive => _active;
+
+	// False for a copy taken before the lease was released: that copy owns nothing any more.
+	private readonly bool OwnsOverflow => _overflow is not null && _overflow.Generation == _generation;
 
 	/// <summary>Register a pooled buffer to be returned to <see cref="ArrayPool{T}.Shared"/> on dispose.</summary>
 	public void AddPooledBuffer<T>(T[] buffer)
@@ -647,55 +682,72 @@ public struct QueryResultsDisposer {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void AddEntry(PooledBufferEntry entry) {
+		Debug.Assert(_overflow is null || OwnsOverflow, "a buffer registered on a disposed, absorbed or stale disposer");
 		if (_count < InlineCapacity) {
 			_inline[_count] = entry;
 		} else {
 			var oi = _count - InlineCapacity;
 			// Nested joins register more buffers than the outer chain's Many count (one shared
 			// partition per nesting level + each level's absorbed inner buffers), so grow on demand.
-			// Non-nested queries size _overflow exactly at construction and never reach this.
-			if (_overflow is null || oi >= _overflow.Length)
+			// Non-nested queries size the lease exactly at construction and never reach this.
+			if (_overflow is null || oi >= _overflow.Entries.Length)
 				GrowOverflow(oi + 1);
-			_overflow![oi] = entry;
+			_overflow!.Entries[oi] = entry;
 		}
 		_count++;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void GrowOverflow(int min) {
-		var size = _overflow is null ? Math.Max(min, InlineCapacity) : Math.Max(min, _overflow.Length * 2);
-		var grown = new PooledBufferEntry[size];
-		if (_overflow is not null)
-			Array.Copy(_overflow, grown, _count - InlineCapacity);
-		_overflow = grown;
+		if (_overflow is null) {
+			_overflow = OverflowLease.Rent(Math.Max(min, InlineCapacity));
+			_generation = _overflow.Generation;
+			return;
+		}
+		// The lease stays this disposer's; only its entries array grows.
+		var grown = new PooledBufferEntry[Math.Max(min, _overflow.Entries.Length * 2)];
+		Array.Copy(_overflow.Entries, grown, _count - InlineCapacity);
+		_overflow.Entries = grown;
 	}
 
 	/// <summary>
 	/// Moves another disposer's registered buffers into this one (transferring ownership), so a
 	/// nested join's inner pooled buffers are returned exactly once when the OUTER result is
-	/// disposed. The source disposer must NOT be disposed afterwards (its entries now live here).
+	/// disposed. The source's lease goes back to the pool here, which retires the source: a later
+	/// Dispose of it is a no-op for a deep chain, and must not happen in any case.
 	/// </summary>
 	internal void Absorb(in QueryResultsDisposer other) {
 		if (!other._active)
 			return;
+		var lease = other.OwnsOverflow ? other._overflow : null;
+		if (other._overflow is not null && lease is null)
+			return; // a stale copy: its entries belong to someone else now
 		for (var i = 0; i < other._count; i++) {
-			ref readonly var e = ref i < InlineCapacity ? ref other._inline[i] : ref other._overflow![i - InlineCapacity];
+			ref readonly var e = ref i < InlineCapacity ? ref other._inline[i] : ref lease!.Entries[i - InlineCapacity];
 			AddEntry(e);
 		}
+		lease?.Release(Math.Max(0, other._count - InlineCapacity));
 	}
 
 	public void Dispose() {
 		// Fire-once: zero the count up front and drop each entry's buffer root after
-		// returning it, so a re-Dispose (or a Dispose of a copy taken afterwards) can
-		// never hand the same buffer to the pool twice.
-		var count = _count;
-		if (count == 0)
+		// returning it, so a re-Dispose of this copy never hands a buffer back twice.
+		// A copy whose lease was released elsewhere owns nothing and returns nothing. A
+		// shallow chain has no lease, so its stale copies cannot be told apart: dispose once.
+		var lease = _overflow;
+		_overflow = null;
+		if (lease is not null && lease.Generation != _generation) {
+			_count = 0;
 			return;
+		}
+		var count = _count;
 		_count = 0;
 		for (var i = 0; i < count; i++) {
-			ref var entry = ref i < InlineCapacity ? ref _inline[i] : ref _overflow![i - InlineCapacity];
+			ref var entry = ref i < InlineCapacity ? ref _inline[i] : ref lease!.Entries[i - InlineCapacity];
 			entry.Returner(entry.Buffer);
-			entry = default;
+			if (i < InlineCapacity)
+				entry = default;
 		}
+		lease?.Release(Math.Max(0, count - InlineCapacity));
 	}
 }

@@ -6,11 +6,13 @@ using System.Runtime.CompilerServices;
 using Prague.Core.Collections;
 using Utils;
 
-
 public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinResolver<TLeftKey, TLeftValue>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TComparer : IComparer<TResult> {
 	public static bool IsSorter { get; } = true;
+
+	// No join filter.
+	object? IJoinResolver.FilterTarget => null;
 	public bool Inner { get; } = false;
 
 	private readonly TComparer _comparer;
@@ -24,7 +26,6 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 	}
 
 	public bool AllowsBounded => _allowBounded;
-
 
 	public void UnsafeExecuteIndexedInner<TAccessor, TExecutor>(ref TAccessor accessor, ref TExecutor executor, bool cloneOnAdd, bool isFirst,
 		ref QueryResultsDisposer disposer) where TAccessor : struct, IUnsafeValueAccessor, allows ref struct where TExecutor : struct, IUnsafeCandidatesExecutor =>
@@ -41,7 +42,6 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 	public static void Clone<TFullResult>(int index, ref TFullResult value) where TFullResult : struct, IJoinResult
 		=> throw new NotImplementedException();
 
-
 	void IJoinResolver.UnsafeSortResults<TFullResult>(ref QueryResults<TFullResult> results, int skip, int take) {
 		ref var res = ref Unsafe.As<QueryResults<TFullResult>, QueryResults<TResult>>(ref results);
 		res.Sort(_comparer);
@@ -54,7 +54,16 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 		if (_isLeftValue)
 			results.SortAndCrop(new LeftSortComparerWrapper<TFullResult>(_comparer), skip, take);
 		else
+			SortJoined(ref results, skip, take);
+	}
+
+	private void SortJoined<TKey, TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
+		where TKey : IEquatable<TKey>
+		where TFullResult : struct, IJoinResult {
+		if (typeof(TFullResult) == typeof(TResult))
 			results.SortAndCrop(new JoinSortComparerWrapper<TFullResult>(_comparer), skip, take);
+		else // more is joined after the sort, whose comparer takes the row without it
+			JoinRowSort<TResult>.Row.SortByPrefix<TKey, TFullResult, TResult, TComparer>(ref results, _comparer, skip, take);
 	}
 
 	bool IJoinResolver.OrdersByLeftValues<TLeft>() => _isLeftValue && typeof(TLeft) == typeof(TResult);
@@ -74,41 +83,36 @@ public struct SortResolver<TLeftKey, TLeftValue, TResult, TComparer> : IJoinReso
 		visitor.Visit<TResult, TComparer>(ref Unsafe.AsRef(in _comparer));
 	}
 
-	private struct LeftSortComparerWrapper<TFullResult> : IComparer<TFullResult>
+	// Both read the rows in place (the sort hands them by reference); only what the user's comparer takes is copied.
+	private struct LeftSortComparerWrapper<TFullResult> : IInComparer<TFullResult>
 		where TFullResult : struct, IJoinResult {
 		private TComparer _comparer;
 
 		public LeftSortComparerWrapper(TComparer comparer) => _comparer = comparer;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public int Compare(TFullResult x, TFullResult y) {
-			var a = x.UnsafeGetLeft<TResult>(); // Unsafe.As<TFullResult, TResult>(ref x);
-			var b = y.UnsafeGetLeft<TResult>(); // Unsafe.As<TFullResult, TResult>(ref x);
-			return _comparer.Compare(a, b);
-		}
+		public int Compare(in TFullResult x, in TFullResult y)
+			=> _comparer.Compare(Unsafe.AsRef(in x).UnsafeGetLeft<TResult>(), Unsafe.AsRef(in y).UnsafeGetLeft<TResult>());
 	}
-	private struct JoinSortComparerWrapper<TFullResult> : IComparer<TFullResult>
+
+	private struct JoinSortComparerWrapper<TFullResult> : IInComparer<TFullResult>
 		where TFullResult : struct, IJoinResult {
 		private TComparer _comparer;
 
 		public JoinSortComparerWrapper(TComparer comparer) => _comparer = comparer;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public int Compare(TFullResult x, TFullResult y) {
-			var a = Unsafe.As<TFullResult, TResult>(ref x);
-			var b = Unsafe.As<TFullResult, TResult>(ref y);
-			return _comparer.Compare(a, b);
-		}
+		public int Compare(in TFullResult x, in TFullResult y)
+			=> _comparer.Compare(Unsafe.As<TFullResult, TResult>(ref Unsafe.AsRef(in x)), Unsafe.As<TFullResult, TResult>(ref Unsafe.AsRef(in y)));
 	}
 
 }
-
 
 public struct ResolveChainCloner<TLeftCloner, TResultChain, TLeftKey, TLeftValue, T1> : ICloner<JoinResult<TLeftValue, T1>>
 	where TLeftCloner : struct, ICloner<TLeftValue>
 	where TResultChain : IResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TLeftCloner _leftCloner;
 
 	public ResolveChainCloner(TLeftCloner leftCloner) {
@@ -123,7 +127,7 @@ public struct ResolveChainCloner<TLeftCloner, TResultChain, TLeftKey, TLeftValue
 	where TLeftCloner : struct, ICloner<TLeftValue>
 	where TResultChain : IResolverChain<TLeftKey, TLeftValue, T1, T2>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TLeftCloner _leftCloner;
 
 	public ResolveChainCloner(TLeftCloner leftCloner) {
@@ -140,18 +144,17 @@ public interface ISortableResolverChain {
 
 public interface ISortableResolverChain<TLeftKey, TLeftValue>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	int SortLevel => ISortableResolverChain.NoSort;
 	void SortResults(ref QueryResults<TLeftValue> results, int skip, int take);
 
 	internal void SortResults<TFullResult>(ref ValueDictionary<TLeftKey, TFullResult, DefaultKeyComparer<TLeftKey>> results, int skip, int take)
-		where TFullResult : IJoinResult<TLeftValue>;
+		where TFullResult : IJoinResult;
 }
-
 
 public interface IResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 
 	void PrepareIndexedInner1<TExecutor>(ref TExecutor leftQuery, bool cloneOnAdd, bool shouldPool,
 		ref QueryResultsDisposer disposer)
@@ -163,7 +166,7 @@ public interface IResolverChain<TLeftKey, TLeftValue, T1>
 
 public interface ISortableResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	int SortLevel { get; }
 	internal void SortResults<TFullResult>(ref ValueDictionary<TLeftKey, TFullResult, DefaultKeyComparer<TLeftKey>> results, int skip, int take)
 		where TFullResult : IJoinResult<TLeftValue, T1>;
@@ -171,7 +174,7 @@ public interface ISortableResolverChain<TLeftKey, TLeftValue, T1>
 
 public interface ISortableResolverChain<TLeftKey, TLeftValue, T1, T2>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	int SortLevel { get; }
 	internal void SortResults<TFullResult>(ref ValueDictionary<TLeftKey, TFullResult, DefaultKeyComparer<TLeftKey>> results, int skip, int take)
 		where TFullResult : IJoinResult<TLeftValue, T1, T2>;
@@ -180,7 +183,7 @@ public interface ISortableResolverChain<TLeftKey, TLeftValue, T1, T2>
 public interface IResolverChain<TLeftKey, TLeftValue, T1, T2>
 	: IResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 
 	void PrepareIndexedInner2<TExecutor>(ref TExecutor leftQuery, bool cloneOnAdd, bool shouldPool,
 		ref QueryResultsDisposer disposer)
@@ -195,7 +198,7 @@ public struct ResolverChain<TLeftKey, TLeftValue, TResolver, T1>
 	  ISortableResolverChain<TLeftKey, TLeftValue, T1>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TResolver : IJoinResolver<TLeftKey, TLeftValue, T1>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TResolver _resolver;
 	public int SortLevel => ISortableResolverChain.NoSort;
 
@@ -223,7 +226,7 @@ public struct ResolverChain<TLeftKey, TLeftValue, TZeroResolver, TResolver, T1>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TZeroResolver : ISortableResolverChain<TLeftKey, TLeftValue>
 	where TResolver : IJoinResolver<TLeftKey, TLeftValue, T1>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private readonly TZeroResolver _zeroResolver;
 	private TResolver _resolver;
 	public int SortLevel => _zeroResolver.SortLevel;
@@ -248,13 +251,12 @@ public struct ResolverChain<TLeftKey, TLeftValue, TZeroResolver, TResolver, T1>
 
 }
 
-
 public struct ResolverChain<TLeftKey, TLeftValue, TPrev, TResolver, T1, T2> : IResolverChain<TLeftKey, TLeftValue, T1, T2>,
 	ISortableResolverChain<TLeftKey, TLeftValue, T1, T2>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TPrev : IResolverChain<TLeftKey, TLeftValue, T1>, ISortableResolverChain<TLeftKey, TLeftValue, T1>
 	where TResolver : IJoinResolver<TLeftKey, TLeftValue, T2>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TPrev _prev;
 	private TResolver _resolver;
 
@@ -285,9 +287,8 @@ public struct ResolverChain<TLeftKey, TLeftValue, TPrev, TResolver, T1, T2> : IR
 
 }
 
-
-public struct SortComparerWrapper<TFullResult, TLeftValue,TComparer> : IComparer<TFullResult>
-	where TFullResult : IJoinResult<TLeftValue>
+public struct SortComparerWrapper<TFullResult, TLeftValue,TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
+	where TFullResult : IJoinResult
 	where TComparer : IComparer<TLeftValue> {
 	private TComparer _comparer;
 
@@ -295,10 +296,15 @@ public struct SortComparerWrapper<TFullResult, TLeftValue,TComparer> : IComparer
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult? x, TFullResult? y)
-		=> _comparer.Compare(x!.Left, y!.Left);
+		=> _comparer.Compare(x!.UnsafeGetLeft<TLeftValue>(), y!.UnsafeGetLeft<TLeftValue>());
+
+	// The sort's path: rows read in place. AsRef, since a member call on an `in` generic copies the row first.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y)
+		=> _comparer.Compare(Unsafe.AsRef(in x).UnsafeGetLeft<TLeftValue>(), Unsafe.AsRef(in y).UnsafeGetLeft<TLeftValue>());
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1>> {
 	private TComparer _comparer;
@@ -308,6 +314,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, TComparer> : ICom
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult? x, TFullResult? y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1>(x!.Left, x!.Right), new JoinResult<TLeftValue, T1>(y!.Left, y!.Right));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) {
+		ref var a = ref Unsafe.AsRef(in x);
+		ref var b = ref Unsafe.AsRef(in y);
+		return _comparer.Compare(new JoinResult<TLeftValue, T1>(a.Left, a.Right), new JoinResult<TLeftValue, T1>(b.Left, b.Right));
+	}
 }
 
 public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1>
@@ -316,7 +330,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1>
 	where TLeftKey : IEquatable<TLeftKey>
 	where TPrev : IResolverChain<TLeftKey, TLeftValue, T1>, ISortableResolverChain<TLeftKey, TLeftValue, T1>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1>>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TPrev _prev;
 	private TComparer _comparer;
 
@@ -339,7 +353,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1>
 		=> TPrev.CloneValue(cloner, ref left, ref val1);
 }
 
-public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, TComparer> : IComparer<TFullResult>
+public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, TComparer> : IComparer<TFullResult>, IInComparer<TFullResult>
 	where TFullResult : IJoinResult<TLeftValue, T1, T2>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2>> {
 	private TComparer _comparer;
@@ -349,6 +363,14 @@ public struct SortComparerWrapper<TFullResult, TLeftValue, T1, T2, TComparer> : 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int Compare(TFullResult? x, TFullResult? y)
 		=> _comparer.Compare(new JoinResult<TLeftValue, T1, T2>(x!.Left, x!.Right, x!.Right2), new JoinResult<TLeftValue, T1, T2>(y!.Left, y!.Right, y!.Right2));
+
+	// The sort's path: rows read in place; only the prefix the user's comparer takes is built.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	int IInComparer<TFullResult>.Compare(in TFullResult x, in TFullResult y) {
+		ref var a = ref Unsafe.AsRef(in x);
+		ref var b = ref Unsafe.AsRef(in y);
+		return _comparer.Compare(new JoinResult<TLeftValue, T1, T2>(a.Left, a.Right, a.Right2), new JoinResult<TLeftValue, T1, T2>(b.Left, b.Right, b.Right2));
+	}
 }
 
 public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2>
@@ -357,7 +379,7 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 	where TLeftKey : IEquatable<TLeftKey>
 	where TPrev : IResolverChain<TLeftKey, TLeftValue, T1, T2>, ISortableResolverChain<TLeftKey, TLeftValue, T1, T2>
 	where TComparer : IComparer<JoinResult<TLeftValue, T1, T2>>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftValue : ICacheEquatable<TLeftValue> {
 	private TPrev _prev;
 	private TComparer _comparer;
 
@@ -386,10 +408,11 @@ public struct SortedResolverChain<TLeftKey, TLeftValue, TPrev, TComparer, T1, T2
 		=> TPrev.CloneValue(cloner, ref left, ref val1, ref val2);
 }
 
-
-
 public struct BaseResolver<TKey, TValue> : IJoinResolver {
 	public static bool IsSorter { get; } = false;
+
+	// No join filter.
+	object? IJoinResolver.FilterTarget => null;
 	public bool Inner { get; }
 
 	public void UnsafeExecuteIndexedInner<TAccessor, TExecutor>(ref TAccessor accessor, ref TExecutor executor, bool cloneOnAdd, bool isFirst,
@@ -414,27 +437,9 @@ public struct BaseResolver<TKey, TValue> : IJoinResolver {
 /// </summary>
 public struct NoResolver<TKey, TValue> : ISortableResolverChain<TKey, TValue>
 	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	public int SortLevel => ISortableResolverChain.NoSort;
 	public void SortResults(ref QueryResults<TValue> results, int skip, int take) { }
 	void ISortableResolverChain<TKey, TValue>.SortResults<TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take) { }
 }
 
-/// <summary>
-/// Sorted zero-join resolver chain. Wraps a comparer for sorting non-join query results.
-/// </summary>
-public struct SortedNoResolver<TKey, TValue, TComparer> : ISortableResolverChain<TKey, TValue>
-	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
-	where TComparer : IComparer<TValue> {
-	private TComparer _comparer;
-	public int SortLevel => 0;
-	public SortedNoResolver(TComparer comparer) => _comparer = comparer;
-	public void SortResults(ref QueryResults<TValue> results, int skip, int take) {
-		results.Sort(_comparer);
-		if (skip > 0 || take < int.MaxValue)
-			results.SliceLeaveTotalCount(skip, Math.Min(take, results.Count - skip));
-	}
-	void ISortableResolverChain<TKey, TValue>.SortResults<TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
-		=> results.SortAndCrop(new SortComparerWrapper<TFullResult, TValue, TComparer>(_comparer), skip, take);
-}

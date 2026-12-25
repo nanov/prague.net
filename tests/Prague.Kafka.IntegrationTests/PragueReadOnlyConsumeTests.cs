@@ -61,7 +61,7 @@ public class PragueReadOnlyConsumeTests {
 				{ "kafkaCaches:ClientSettings:group.id", Guid.NewGuid().ToString() }
 			}).Build());
 		services.AddLogging();
-		services.AddKafkaCaches(b => b.AddCache<RoConsumedCache, int, RoConsumed>(_topic));
+		services.AddPragueCaches(caches => caches.AddKafka(b => b.AddCache<RoConsumedCache, int, RoConsumed>(_topic)));
 		_sp = services.BuildServiceProvider();
 
 		using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

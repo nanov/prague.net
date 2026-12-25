@@ -133,20 +133,20 @@ public class Attributes {
 		shipments.AddOrUpdate(new Shipment { ShipmentId = "SHP-1", OrderId = "ORD-001", Carrier = "DHL", ShippedAtUnixMs = Now });
 
 		#region foreign-key
-		using var withCustomer = orders.Query().WithCustomerId(42).JoinWithCustomer().ExecutePooled();   // forward: Right is Customer?
+		using var withCustomer = orders.Query().WithCustomerId(42).JoinWithCustomer().ExecutePooled();   // forward: row.Customer is Customer?
 		foreach (var row in withCustomer)
-			Console.WriteLine($"{row.Left.OrderId} → {row.Right?.Name}");
+			Console.WriteLine($"{row.Order.OrderId} → {row.Customer?.Name}");
 
-		using var fanOut = customers.Query().WithId(42).JoinWithOrder().ExecutePooled();                // reverse: Right is QueryResults<Order>
+		using var fanOut = customers.Query().WithId(42).JoinWithOrder().ExecutePooled();                // reverse: row.Orders is QueryResults<Order>
 		using var shipped = orders.Query().InnerJoinWithShipment().ExecutePooled();                     // 1:1; drops orders without a shipment
 		#endregion
 
 		Assert.That(withCustomer.Count, Is.EqualTo(2));
-		Assert.That(withCustomer[0].Right?.Name, Is.EqualTo("Customer 42"));
+		Assert.That(withCustomer[0].Customer?.Name, Is.EqualTo("Customer 42"));
 		Assert.That(fanOut.Count, Is.EqualTo(1));
-		Assert.That(fanOut[0].Right.Count, Is.EqualTo(2));
+		Assert.That(fanOut[0].Orders.Count, Is.EqualTo(2));
 		Assert.That(shipped.Count, Is.EqualTo(1));
-		Assert.That(shipped[0].Right?.Carrier, Is.EqualTo("DHL"));
+		Assert.That(shipped[0].Shipment?.Carrier, Is.EqualTo("DHL"));
 	}
 
 	[Test]
@@ -162,7 +162,7 @@ public class Attributes {
 		#endregion
 
 		Assert.That(rows.Count, Is.EqualTo(1));
-		Assert.That(rows[0].Right?.OrderId, Is.EqualTo("ORD-001"));
+		Assert.That(rows[0].Order?.OrderId, Is.EqualTo("ORD-001"));
 	}
 
 	[Test]
@@ -175,14 +175,14 @@ public class Attributes {
 		stock.AddOrUpdate(new StockLevel { Id = "PRG/2", WarehouseId = 1, Quantity = 0 });
 
 		#region foreign-key-dual-form
-		using var perWarehouse = warehouses.Query().JoinWithStockLevel().ExecutePooled();                      // Right is QueryResults<StockLevel>
-		using var withWarehouse = stock.Query().WithWarehouseId(1).JoinWithWarehouse().ExecutePooled();         // Right is Warehouse?
+		using var perWarehouse = warehouses.Query().JoinWithStockLevel().ExecutePooled();                      // row.StockLevels is QueryResults<StockLevel>
+		using var withWarehouse = stock.Query().WithWarehouseId(1).JoinWithWarehouse().ExecutePooled();         // row.Warehouse is Warehouse?
 		#endregion
 
 		Assert.That(perWarehouse.Count, Is.EqualTo(1));
-		Assert.That(perWarehouse[0].Right.Count, Is.EqualTo(2));
+		Assert.That(perWarehouse[0].StockLevels.Count, Is.EqualTo(2));
 		Assert.That(withWarehouse.Count, Is.EqualTo(2));
-		Assert.That(withWarehouse[0].Right?.Code, Is.EqualTo("PRG"));
+		Assert.That(withWarehouse[0].Warehouse?.Code, Is.EqualTo("PRG"));
 	}
 
 	[Test]

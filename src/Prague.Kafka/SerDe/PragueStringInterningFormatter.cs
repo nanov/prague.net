@@ -1,68 +1,84 @@
 namespace Prague.Kafka.SerDe;
 
-using System.Buffers;
-using System.Runtime.CompilerServices;
 using System.Text;
 using MessagePack;
-using MessagePack.Formatters;
+using SerializerFoundation;
 
 /// <summary>
-///   Prague's default string formatter: every deserialized string up to <see cref="MaxInternedBytes"/>
-///   UTF-8 bytes goes through one process-wide <see cref="Utf8WeakInternPool"/>. Repeated values share one
-///   instance; a repeat costs a hash and a byte compare against the live string (no decode, no allocation);
-///   nothing is retained once the cache stops referencing it. Opt a member out with
-///   <see cref="Core.DataCacheStringInternAttribute"/>.
+///   String formatter that interns every deserialized string through a <see cref="Utf8WeakInternPool"/>:
+///   repeated values share one instance, a repeat costs a hash and a byte compare (no decode, no
+///   allocation), and nothing is retained once the cache stops referencing it.
 /// </summary>
-// Used explicitly (Prague's composite, member attributes); kept out of MessagePack's generated resolver.
-[ExcludeFormatterFromSourceGeneratedResolver]
-public sealed class PragueStringInterningFormatter : IMessagePackFormatter<string?> {
-	/// <summary>Longer strings are rarely repeated values; they are decoded without interning.</summary>
-	public const int MaxInternedBytes = 256;
+// MsgPack104: this formatter IS the string formatter, so writing the string directly is intended.
+#pragma warning disable MsgPack104
+internal sealed partial class PragueStringInterningFormatter<TWriteBuffer, TReadBuffer> : IMessagePackFormatter<TWriteBuffer, TReadBuffer, string?> {
+	// Long strings are rarely repeated values; interning them would only pin a byte[] copy per entry.
+	private const int MaxInternedBytes = 256;
 
-	internal static readonly Utf8WeakInternPool Pool = new();
+	private readonly Utf8WeakInternPool _pool;
 
-	/// <summary>Shared instance used in Prague's default resolver composite.</summary>
-	public static readonly PragueStringInterningFormatter Instance = new();
+	public PragueStringInterningFormatter(Utf8WeakInternPool pool) => _pool = pool;
 
-	/// <inheritdoc/>
-	public void Serialize(ref MessagePackWriter writer, string? value, MessagePackSerializerOptions options)
-		=> writer.Write(value);
+	public void Initialize(MessagePackFormatterResolver resolver) { }
 
-	/// <inheritdoc/>
-	[SkipLocalsInit]
-	public string? Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options) {
-		if (reader.TryReadNil())
-			return null;
-		if (reader.TryReadStringSpan(out var utf8))
-			return Intern(utf8);
-
-		// The string spans buffer segments: intern it from a contiguous copy, or just decode a long one.
-		var sequence = reader.ReadStringSequence()!.Value;
-		if (sequence.Length > MaxInternedBytes)
-			return Encoding.UTF8.GetString(sequence);
-		Span<byte> buffer = stackalloc byte[MaxInternedBytes];
-		sequence.CopyTo(buffer);
-		return Intern(buffer[..(int)sequence.Length]);
+	public void Serialize(ref TWriteBuffer buffer, ref SerializeState state, string? value) {
+		if (value is null)
+			buffer.WriteNil();
+		else
+			buffer.WriteString(value);
 	}
 
-	private static string Intern(ReadOnlySpan<byte> utf8) => utf8.Length switch {
-		0 => string.Empty,
-		> MaxInternedBytes => Encoding.UTF8.GetString(utf8),
-		_ => Pool.GetOrAdd(utf8)
-	};
+	public void Deserialize(ref TReadBuffer buffer, ref DeserializeState state, ref string? value) {
+		if (buffer.TryReadNil()) {
+			value = null;
+			return;
+		}
+
+		var length = buffer.ReadStringHeader();
+		if (length == 0) {
+			value = string.Empty;
+			return;
+		}
+
+		if (!buffer.TryGetSpan(length, out var utf8))
+			throw new MessagePackSerializationException("Unexpected end of data while reading a string");
+		utf8 = utf8[..length];
+		value = length <= MaxInternedBytes ? _pool.GetOrAdd(utf8) : Encoding.UTF8.GetString(utf8);
+		buffer.Advance(length);
+	}
+}
+#pragma warning restore MsgPack104
+
+/// <summary>Serves <see cref="PragueStringInterningFormatter{TWriteBuffer, TReadBuffer}"/> for <see cref="string"/>, sharing one pool.</summary>
+internal sealed partial class PragueStringInterningFormatterFactory : MessagePackFormatterFactory {
+	private readonly Utf8WeakInternPool _pool = new();
+
+	internal Utf8WeakInternPool Pool => _pool;
+
+	public override object? CreateFormatter<TWriteBuffer, TReadBuffer>(Type type)
+		=> type == typeof(string) ? new PragueStringInterningFormatter<TWriteBuffer, TReadBuffer>(_pool) : null;
 }
 
 /// <summary>
-///   Plain (non-interning) string formatter, the target of <c>[DataCacheStringIntern(false)]</c>. MessagePack's
-///   own <see cref="NullableStringFormatter"/> cannot be named by a member attribute: it has no public constructor.
+///   Plain (non-interning) string formatter, the target of <c>[DataCacheStringIntern(false)]</c>: the generator
+///   emits <c>[MessagePackFormatter(typeof(PragueStringFormatter&lt;,&gt;))]</c> on the opted-out property.
 /// </summary>
-[ExcludeFormatterFromSourceGeneratedResolver]
-public sealed class PragueStringFormatter : IMessagePackFormatter<string?> {
+// MsgPack104: this formatter IS the string formatter, so writing the string directly is intended.
+#pragma warning disable MsgPack104
+public sealed partial class PragueStringFormatter<TWriteBuffer, TReadBuffer> : IMessagePackFormatter<TWriteBuffer, TReadBuffer, string?> {
 	/// <inheritdoc/>
-	public void Serialize(ref MessagePackWriter writer, string? value, MessagePackSerializerOptions options)
-		=> writer.Write(value);
+	public void Initialize(MessagePackFormatterResolver resolver) { }
 
 	/// <inheritdoc/>
-	public string? Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-		=> reader.ReadString();
+	public void Serialize(ref TWriteBuffer buffer, ref SerializeState state, string? value) {
+		if (value is null)
+			buffer.WriteNil();
+		else
+			buffer.WriteString(value);
+	}
+
+	/// <inheritdoc/>
+	public void Deserialize(ref TReadBuffer buffer, ref DeserializeState state, ref string? value)
+		=> value = buffer.TryReadNil() ? null : buffer.ReadString();
 }
+#pragma warning restore MsgPack104

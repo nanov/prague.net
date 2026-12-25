@@ -5,7 +5,7 @@ description: Every CACHExxx and DATACACHExxx diagnostic the Prague source genera
 
 # Generator diagnostics
 
-The `Prague.Codegen` analyzer validates the model before it emits a cache. Everything it rejects is reported as a `CACHExxx` diagnostic in the `CacheGenerator` category (CACHE005–007 use `DataCache`); all are errors except CACHE042, a warning. The `[DataCacheFrom<T>]` code fix reports two `DATACACHExxx` diagnostics of its own. Ids 003, 024–029 and 036–039 are unused.
+The `Prague.Codegen` analyzer validates the model before it emits a cache. Everything it rejects is reported as a `CACHExxx` diagnostic in the `CacheGenerator` category (CACHE005–007 use `DataCache`); all are errors except the ones marked as warnings here. The `[DataCacheFrom<T>]` code fix reports two `DATACACHExxx` diagnostics of its own. Ids 003, 024–029 and 036–039 are unused.
 
 Two things to know when reading a build log:
 
@@ -507,6 +507,133 @@ public CurrencyCode Quote { get; init; }
 
 Remove `[DataCacheIndex]`.
 
+## CACHE053 — `[DataCacheStringIntern]` on a property that is not partial
+
+Fires when `[DataCacheStringIntern]` sits on a property not declared `partial`. Prague generates the property's implementing part, so the property needs the C# 13 `partial` modifier.
+
+```csharp
+[DataCacheStringIntern(false)]
+public string Note { get; set; }   // CACHE053: declare it `public partial string Note { get; set; }`
+```
+
+## CACHE054 — `[DataCacheStringIntern]` on a non-string property
+
+Fires when `[DataCacheStringIntern]` sits on a property whose type is not `string`. Only strings are interned.
+
+```csharp
+[DataCacheStringIntern(false)]
+public partial int Count { get; set; }   // CACHE054
+```
+
+## CACHE055 — String-intern opt-out ignored by MessagePack's source generator (warning)
+
+Fires when `[DataCacheStringIntern(false)]` sits on an instance property of a `[MessagePackObject]` type that MessagePack's source generator handles. Prague opts the property out by generating a `[MessagePackFormatter]` attribute for it. MessagePack's generator cannot see attributes another generator adds, and its formatter is consulted first, so the property would be interned anyway.
+
+```csharp
+[MessagePackObject]
+public partial class Order {
+    [Key(1)]
+    [DataCacheStringIntern(false)]   // CACHE055
+    public partial string Note { get; set; }
+}
+```
+
+Set `[MessagePackObject(SuppressSourceGeneration = true)]` on the type, or remove the attribute. Without source generation the type is served by MessagePack's reflection formatter, which honors the opt-out.
+
+## CACHE058 — Clock read once, when a prepared query is built (warning)
+
+Fires when a value in a `Prepare()` chain reads the clock: `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, `Stopwatch.GetTimestamp()` or a `TimeProvider`. A prepared query is built once and executed many times, so a value written in its chain is read once, when it is built. That is what a bound value is for, but a time window should slide: the query keeps the build's time for every execution. This holds on the chain itself, in range bounds, in `Or` / `If` / `Match` branches and in a join's filter callback, which a prepared `JoinWith{T}` records once, at build. Each of them takes argument selectors, the join callback included.
+
+```csharp
+var recent = customers.Prepare()
+    .UpdatedAfter(DateTimeOffset.UtcNow.AddMinutes(-5))   // CACHE058
+    .BuildFrozen();
+```
+
+Pass the time as the query argument instead, so each execution supplies its own (`UpdatedAfter` needs the cache's global last-update index; a range index takes selectors the same way: `WithAt(static a => a.Since, static a => null)`):
+
+```csharp
+var changedSince = customers.Prepare<long>()
+    .UpdatedAfter(static since => since)
+    .BuildFrozen();
+using var rows = changedSince.ExecutePooled(nowMs - 300_000);
+```
+
+Argument selectors and `Where` predicates run per execution and per row, so a clock read inside them is not reported. Only what is written in the chain is visible to the check; a value passed in from elsewhere is not.
+
+## CACHE059 — A row of a PragueCacheSource can be changed
+
+Fires when a class a cache holds, at any depth, has a setter other code can call, a field other code can assign, a `List<T>`, an array, or a member of a type that could hold anything (`object`, an interface). A framework type is accepted only when it cannot change: `string`, `Uri`, `Version`, and structs such as `DateTime` and `Guid`. `StringBuilder` and `Memory<T>` are refused. So is a `PragueList<T>` or `PragueArray<T>` inside a struct or tuple, which the struct would compare by reference; make the struct a class. The message has the path to the member.
+
+```csharp
+[PragueCacheSource]
+public partial class Order {
+  [PragueCacheKey] public long Id { get; init; }
+  public PragueList<Line> Lines { get; init; }
+}
+public partial class Line {
+  public int Quantity { get; set; }   // CACHE059: Order.Lines[] -> Line.Quantity has a public setter
+}
+```
+
+Use `init`, `PragueList<T>` and `PragueArray<T>`.
+
+## CACHE060 — A row class Prague cannot complete
+
+Fires when a row class is not `partial`, is nested or generic, has no parameterless constructor, has a stored property that is not public (an edited copy would lose its value), or, in a cache the service writes, is sealed or has a `required` member. The update class derives from the row, which the last two prevent. Change the class, or set `Producible = false` if the service only reads the topic.
+
+## CACHE061 — Attributes of two kinds of cache on one class
+
+Fires when a `[PragueCacheSource]` class or a class it holds carries a `[DataCache…]` attribute. Use the `[PragueCache…]` one; [Move from DataCache](../getting-started/move-from-datacache.md#attributes) has the table.
+
+## CACHE062 — Invalid foreign key
+
+Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCacheSource]`, or sits on a member whose type is not the type of its key. It also fires when two foreign keys would give one cache two `JoinWithX` methods of the same name; rename the member or one of the classes.
+
+## CACHE063 — A PragueCacheSource needs one key
+
+Fires when no member or more than one has `[PragueCacheKey]`, or when the key is nullable or does not implement `IEquatable<T>`. A key that is a list, array or memory, or a tuple or record with such a part, is refused as well: two of them with the same content are not equal, so no lookup would find the row. For a key of several members, mark one computed property:
+
+```csharp
+[PragueCacheKey] public (int Hall, int Number) Key => (Hall, Number);
+```
+
+## CACHE064 — PragueCacheSource needs C# 14
+
+Fires when the project sets a lower `LangVersion`. Remove the setting or raise it to 14.
+
+## CACHE065 — An attribute this member cannot have
+
+Fires for a range index on a list or on a type without an order, a header or timestamp member without a setter, a timestamp of another type than `DateTime`, `DateTimeOffset` or `long`, a unique index on a type that does not implement `IEquatable<T>`, such as an enum, and an index on the key or on a foreign key, which have one.
+
+## CACHE066 — What a PragueCacheSource writes to a topic
+
+Fires in a project that references `Prague.Kafka`, for a row class, a class or struct it holds, or the type of its key, when:
+
+- a member that holds a value has none of `[PragueField(n)]`, `[PragueIgnore]`, `[PragueCacheHeader]` and `[PragueCacheFromTimestamp]`
+- a member of a class that is not a cache's own row has only a header or the timestamp, which are not read there
+- two members have the same number, a number is not between 1 and 65535, or a numbered member cannot be set
+- it has MessagePack attributes: `[Key(0)]` becomes `[PragueField(1)]`, `[UnionTag(typeof(Card), 0)]` becomes `[PragueUnion<Card>(0)]`, `[IgnoreMember]` becomes `[PragueIgnore]`, `[MessagePackObject]` is removed
+- a class with derived classes lacks `[PragueUnion<T>(n)]` for one that can be stored, itself included if it is not abstract
+- a struct has a non-public field, or a type is private or generic
+- the type is a class of another project that has no numbers, or that project does not reference `Prague.Kafka`
+
+```csharp
+[PragueCacheSource]
+public partial class Order {
+    [PragueCacheKey, PragueField(1)] public int Id { get; init; }
+    [PragueField(2)] public string Name { get; init; } = "";
+    [PragueIgnore] public int Attempts { get; init; }
+    public bool IsNamed => Name != "";
+}
+```
+
+If the topic already holds records, see [Move from DataCache](../getting-started/move-from-datacache.md#topics) first. A type with a `[MessagePackFormatter]` of its own is not checked. Members are described in [Read and update models](../core-concepts/read-and-update-models.md#on-the-topic).
+
+## CACHE070 — DataCache is replaced by PragueCacheSource
+
+A warning on every `[DataCache]` class. The class works as before; the attribute will be removed in a later version. [Move from DataCache](../getting-started/move-from-datacache.md) shows the change. For code generated by praguec, generate the schema again with `--lang cs-prague1`. To postpone, add `CACHE070` to `NoWarn`.
+
 ## DATACACHE001 — Generate properties from source type (info)
 
 Reported by the `[DataCacheFrom<TSource>]` analyzer when the attribute has no `sourceHash`, i.e. the properties have not been generated yet. The code fix appends them and records the hash. Not a build error; it appears in the IDE's light-bulb menu.
@@ -533,6 +660,5 @@ These are plain C# errors a mis-annotated model produces, each reproduced agains
 | `CS0311: The type 'byte[]' cannot be used as type parameter 'TKey'` | The key (or a `Unique` index) type does not implement `IEquatable<T>` | Use `string`, a number, `Guid`, or a record struct |
 | `CS0579: Duplicate 'DataCacheForeignKey<…>' attribute` | Two `[DataCacheForeignKey<T>]` with the same `T` on one property | One FK per target per property |
 | `CS0535: 'OrdersActivity' does not implement interface member …` on the index class | Comes with CACHE030/031/035: the generated half of the index class is withheld | Fix the `CACHE` error |
-| `CS0534: 'SamplesJsonContext' does not implement inherited abstract member` | A `[DataCacheJsonSerializables]` context with no `[JsonSerializable]` attributes; the Prague generator emits nothing for it | Add `[JsonSerializable(typeof(…))]` like any `JsonSerializerContext` |
 | `CS1061: 'Order' does not contain a definition for 'Nope'` in a generated comparer | `[DataCacheSort("ByNope", "Nope:1")]` names a property that does not exist | Fix the name; the generator does not validate sort specs |
 | `CS0117: 'OrderCache' does not contain a definition for 'ByIdComparer'` | `[DataCacheSort("ById", "Id")]` — an entry without `:1` / `:-1` is skipped, and a sort with no valid entries emits no comparer | Write `"Id:1"` |

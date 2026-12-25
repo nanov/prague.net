@@ -86,7 +86,7 @@ public class WriteAFilter {
 		services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
 		services.AddLogging();
 		services.AddSingleton<ICustomerAllowList, StaticCustomerAllowList>();
-		services.AddKafkaCaches(o => o.BootstrapServers = "kafka:9092", configure);
+		services.AddPragueCaches(caches => caches.AddKafka(o => o.BootstrapServers = "kafka:9092", configure));
 
 		using var provider = services.BuildServiceProvider();
 

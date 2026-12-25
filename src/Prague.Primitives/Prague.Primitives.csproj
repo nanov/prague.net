@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Every type lives in namespace Prague.Core, as in Prague.Attributes: users never see the package split. -->
+    <RootNamespace>Prague.Core</RootNamespace>
+    <Title>It's like cache...</Title>
+    <Authors>Dimitar Nanov</Authors>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Prague.Attributes\Prague.Attributes.csproj"/>
+  </ItemGroup>
+
+</Project>

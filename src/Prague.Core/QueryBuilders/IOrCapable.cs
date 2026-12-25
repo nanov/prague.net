@@ -14,7 +14,7 @@ using TypeSystem;
 public interface IOrCapable<TKey, TValue, TSelf>
 	where TSelf : struct, IOrCapable<TKey, TValue, TSelf>, ICandidatesExecutor<TKey, TValue>
 	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 
 	void OrWith<TCache, TResolverChain, TResult, TBranch>(in NarrowOnlyQuery<TCache> narrowOnly,
 		TResolverChain resolverChain, in TBranch b1, in TBranch b2)

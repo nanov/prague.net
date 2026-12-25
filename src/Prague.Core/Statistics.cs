@@ -53,10 +53,6 @@ public static class DataCacheStatisticsMarshall {
 			entry.TakeSnapshot(timestmap, periodLength);
 	}
 
-	// [MethodImpl(MethodImplOptions.AggressiveInlining)]
-	// public static void TakeSnapshot(IDataCacheRegistry registry,  DateTimeOffset timestmap, TimeSpan periodLength) {
-	// 	TakeSnapshot(registry.Statistics, timestmap, periodLength);
-	// }
 	public static void AddIndex(DataCacheStatistics stats, string name, DataCacheIndexType type,
 		ICountableCacheIndex index) {
 		stats.AddIndex(name, type, index);
@@ -89,7 +85,7 @@ public sealed class DataCacheStatistics {
 	}
 
 	public static DataCacheStatistics Create<TKey, TValue>(InMemoryDataCache<TKey, TValue> cache)
-		where TKey : IEquatable<TKey> where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TKey : IEquatable<TKey> where TValue : ICacheEquatable<TValue> {
 		return new DataCacheStatistics(cache.StatisticsCollector);
 	}
 
@@ -153,6 +149,11 @@ public sealed class DataCacheIndexStatistics {
 	public ulong CapacitySlots;
 
 	/// <summary>
+	/// Snapshot of <see cref="LiveOverwrites" /> taken at the last snapshot time.
+	/// </summary>
+	public ulong Overwrites;
+
+	/// <summary>
 	/// Live keys size - current number of unique keys in the index (not snapshot).
 	/// </summary>
 	public ulong LiveKeysSize => _index.GetCounters(out _);
@@ -164,6 +165,12 @@ public sealed class DataCacheIndexStatistics {
 	/// (see <see cref="ICountableCacheIndex.GetCapacitySlots" />).
 	/// </summary>
 	public ulong LiveCapacitySlots => _index.GetCapacitySlots();
+
+	/// <summary>
+	/// Live count of the times a unique index gave a value held by one row to another row (not snapshot).
+	/// A count that keeps growing means the data is not unique (see <see cref="ICountableCacheIndex.GetOverwrites" />).
+	/// </summary>
+	public ulong LiveOverwrites => _index.GetOverwrites();
 
 	/// <summary>
 	/// Live values size - current number of values in the index (not snapshot).
@@ -184,6 +191,7 @@ public sealed class DataCacheIndexStatistics {
 		Interlocked.Exchange(ref KeysSize, keysCount);
 		Interlocked.Exchange(ref ValuesSize, valuesSize);
 		Interlocked.Exchange(ref CapacitySlots, _index.GetCapacitySlots());
+		Interlocked.Exchange(ref Overwrites, _index.GetOverwrites());
 	}
 }
 

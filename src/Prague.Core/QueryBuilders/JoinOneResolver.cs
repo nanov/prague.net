@@ -23,6 +23,9 @@ public interface IJoinFilter<TBuilder> {
 	static virtual bool IsNoOp => false;
 
 	TBuilder Apply(TBuilder q);
+
+	/// <summary>The filter delegate's target, for the build-time check; null for the identity filter.</summary>
+	object? Target => null;
 }
 
 /// <summary>
@@ -34,6 +37,8 @@ public readonly struct NoFilter<TBuilder> : IJoinFilter<TBuilder> {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => q;
+
+	public object? Target => null;
 }
 
 /// <summary>
@@ -46,6 +51,8 @@ public readonly struct JoinFilter<TBuilder> : IJoinFilter<TBuilder> {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => _filter(q);
+
+	public object? Target => _filter?.Target;
 }
 
 /// <summary>
@@ -64,6 +71,8 @@ public readonly struct JoinFilterWithArg<TBuilder, TArg> : IJoinFilter<TBuilder>
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public TBuilder Apply(TBuilder q) => _filter(q, _arg);
+
+	public object? Target => _filter?.Target;
 }
 
 // ── Key-selector strategy interface and structs ──────────────────────────────
@@ -155,8 +164,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	: IJoinResolver<TLeftKey, TLeftValue, TRightValue>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -169,6 +178,8 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 	// Cache.Cache interface call (TRightCache is a reference type parameter — shared code) each time.
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 	private ValueDictionary<TLeftKey, TRightValue, DefaultKeyComparer<TLeftKey>> _narrowedValues;
@@ -196,34 +207,57 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 
 	// ── Fused filter: the callback compiled to a per-right check at build (design §7.1) ─────
 
-	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the
-	// callback is reproducible per right; the predicate is null when it configured nothing at all.
-	private Predicate<TRightValue>? _fusedFilter;
+	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the callback
+	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
+	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
-		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(Cache, Filter, out _fusedFilter);
+		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(Cache, Filter, out var filter);
+		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
+		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
+		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
+		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
+		// where the fill would read every one first. (A JoinMany or count join fuses the test: ahead there.)
+		_fusedFilterOk = compiled && filter is null;
 	}
 
-	/// <summary>The store read, then the compiled filter — folded away entirely for an unfiltered join.</summary>
+	/// <summary>The right key, the store read, then the fused predicate; it folds away to the bare read for an unfiltered join.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool LookupRight(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (!LookupRightUnfiltered(leftKey, out right))
+		if (!RightKeyOf(leftKey, out var rightKey)) {
+			right = default;
+			return false;
+		}
+
+		if (!_rightStore.TryGet(rightKey, out right))
 			return false;
 		// TFilter.IsNoOp is JIT-folded: an unfiltered join keeps the bare read with no test per row.
-		if (TFilter.IsNoOp || _fusedFilter is null || _fusedFilter(right))
+		if (TFilter.IsNoOp || _fusedPredicate is null || _fusedPredicate(right))
 			return true;
 		right = default;
 		return false;
 	}
 
-	// PK to PK: the selector (elided for the identity) then the right store — the paired core's own read.
+	// PK to PK: the selector (elided for the identity) gives the right key — the paired core's own read without its store read.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private bool LookupRightUnfiltered(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		var rightKey = TSelector.IsIdentity ? Unsafe.As<TLeftKey, TRightKey>(ref leftKey) : Selector.Select(leftKey);
-		return _rightStore.TryGet(rightKey, out right);
+	private bool RightKeyOf(TLeftKey leftKey, out TRightKey rightKey) {
+		rightKey = TSelector.IsIdentity ? Unsafe.As<TLeftKey, TRightKey>(ref leftKey) : Selector.Select(leftKey);
+		return true;
 	}
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint) {
@@ -251,7 +285,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -285,7 +319,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -316,7 +350,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -344,7 +378,7 @@ public struct JoinOneResolver<TLeftKey, TLeftValue, TRightCache, TRightKey, TRig
 			// the outer base execute via rc.Add); inner path creates the slot here (outer base execute
 			// runs AFTER the inner resolver and fills in the Left side for the survivor set).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}
@@ -695,8 +729,8 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TLookupKey : notnull, IEquatable<TLookupKey>
 	where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<LeftKeySetView<TLeftKey>, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -717,6 +751,8 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 
@@ -755,24 +791,47 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 
 	// ── Fused filter: the callback compiled to a per-right check at build (design §7.1) ─────
 
-	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the
-	// callback is reproducible per right; the predicate is null when it configured nothing at all.
-	private Predicate<TRightValue>? _fusedFilter;
+	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the callback
+	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
+	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
-		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<LeftKeySetView<TLeftKey>, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out _fusedFilter);
+		var compiled = FusedJoinFilterProbe.TryCompile<LeftKeySetView<TLeftKey>, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out var filter);
+		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
+		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
+		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
+		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
+		// where the fill would read every one first. (A JoinMany or count join fuses the test: ahead there.)
+		_fusedFilterOk = compiled && filter is null;
 	}
 
-	/// <summary>The store read, then the compiled filter — folded away entirely for an unfiltered join.</summary>
+	/// <summary>The right key, the store read, then the fused predicate; it folds away to the bare read for an unfiltered join.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool LookupRight(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (!LookupRightUnfiltered(leftKey, out right))
+		if (!RightKeyOf(leftKey, out var rightKey)) {
+			right = default;
+			return false;
+		}
+
+		if (!_rightStore.TryGet(rightKey, out right))
 			return false;
 		// TFilter.IsNoOp is JIT-folded: an unfiltered join keeps the bare read with no test per row.
-		if (TFilter.IsNoOp || _fusedFilter is null || _fusedFilter(right))
+		if (TFilter.IsNoOp || _fusedPredicate is null || _fusedPredicate(right))
 			return true;
 		right = default;
 		return false;
@@ -780,12 +839,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 
 	// The right store read for one left, through TryRightKey.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private bool LookupRightUnfiltered(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (TryRightKey(leftKey, out var rightKey))
-			return _rightStore.TryGet(rightKey, out right);
-		right = default;
-		return false;
-	}
+	private bool RightKeyOf(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightKey rightKey) => TryRightKey(leftKey, out rightKey);
 
 	// The right key of one left: the index's reverse map (left key → lookup key), then for shape A the
 	// selector (elided for the identity) gives the right primary key, for shape B the right index translates
@@ -836,7 +890,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -870,7 +924,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -901,7 +955,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -965,7 +1019,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 				if (!_candidates.Contains(lk))
 					continue;
 				ref var slot = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(lk, out _);
-				slot = _cloneOnAdd ? result.Clone() : result;
+				slot = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			}
 			return 0;
 		}
@@ -1090,7 +1144,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 	}
 
 	// One left: Reverse, then the lookup key (skipped when already seeded), the selector and (shape B) the right
-	// index: the key chain of LookupRightUnfiltered without the store read.
+	// index: the key chain of RightKeyOf.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void SeedSelectedSetPair(
 		ref ValueSet<JoinedKeyPair<LeftKeySetView<TLeftKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TLeftKey>, TRightKey>>> pairs,
@@ -1175,7 +1229,7 @@ public struct JoinOneLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookupK
 			for (var i = 0; i < leftKeys.Length; i++) {
 				var slot = rowSlots[i];
 				if ((uint)slot < (uint)pairs.Count && delivered[slot])
-					accessor.GetSlotAt<TRightValue>(i) = cloneOnAdd ? slotValues[slot].Clone() : slotValues[slot];
+					accessor.GetSlotAt<TRightValue>(i) = cloneOnAdd ? RowCloner.Clone(slotValues[slot]) : slotValues[slot];
 			}
 		}
 		finally {
@@ -1295,8 +1349,8 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -1317,6 +1371,8 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -1349,24 +1405,47 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 
 	// ── Fused filter: the callback compiled to a per-right check at build (design §7.1) ─────
 
-	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the
-	// callback is reproducible per right; the predicate is null when it configured nothing at all.
-	private Predicate<TRightValue>? _fusedFilter;
+	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the callback
+	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
+	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
-		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
+		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out var filter);
+		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
+		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
+		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
+		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
+		// where the fill would read every one first. (A JoinMany or count join fuses the test: ahead there.)
+		_fusedFilterOk = compiled && filter is null;
 	}
 
-	/// <summary>The store read, then the compiled filter — folded away entirely for an unfiltered join.</summary>
+	/// <summary>The right key, the store read, then the fused predicate; it folds away to the bare read for an unfiltered join.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool LookupRight(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (!LookupRightUnfiltered(leftKey, out right))
+		if (!RightKeyOf(leftKey, out var rightKey)) {
+			right = default;
+			return false;
+		}
+
+		if (!_rightStore.TryGet(rightKey, out right))
 			return false;
 		// TFilter.IsNoOp is JIT-folded: an unfiltered join keeps the bare read with no test per row.
-		if (TFilter.IsNoOp || _fusedFilter is null || _fusedFilter(right))
+		if (TFilter.IsNoOp || _fusedPredicate is null || _fusedPredicate(right))
 			return true;
 		right = default;
 		return false;
@@ -1374,12 +1453,8 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 
 	// The right unique index (keyed by the selected left key; the identity is elided) then the right store.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private bool LookupRightUnfiltered(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (_rightIndex.TryGetValue(TSelector.IsIdentity ? Unsafe.As<TLeftKey, TIndexKey>(ref leftKey) : _selector.Select(leftKey), out var rightKey))
-			return _rightStore.TryGet(rightKey, out right);
-		right = default;
-		return false;
-	}
+	private bool RightKeyOf(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightKey rightKey)
+		=> _rightIndex.TryGetValue(TSelector.IsIdentity ? Unsafe.As<TLeftKey, TIndexKey>(ref leftKey) : _selector.Select(leftKey), out rightKey);
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint) {
 		// A struct right has no null slot to prune an inner join's misses by (JIT constant): prune them by key.
@@ -1406,7 +1481,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -1440,7 +1515,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -1471,7 +1546,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1498,7 +1573,7 @@ public struct JoinOneRightUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache,
 			// Outer path finds an existing slot (created by the outer base execute);
 			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}
@@ -1728,8 +1803,8 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -1751,6 +1826,8 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	// The right store, read once here (see JoinOneResolver._rightStore).
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	internal TFilter Filter;
+
+	object? IJoinResolver.FilterTarget => Filter.Target;
 	internal TSelector Selector;
 	private readonly bool _isInner;
 
@@ -1783,24 +1860,47 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 
 	// ── Fused filter: the callback compiled to a per-right check at build (design §7.1) ─────
 
-	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the
-	// callback is reproducible per right; the predicate is null when it configured nothing at all.
-	private Predicate<TRightValue>? _fusedFilter;
+	// Set once by CompileFusedFilter (frozen build only, never an execution). _fusedFilterOk says the callback
+	// fuses: it composed only Wheres, now one predicate per right (null when it narrowed nothing).
+	private Predicate<TRightValue>? _fusedPredicate;
 	private bool _fusedFilterOk;
+	// A recorded prepared Where-only callback that reads the arguments: _fusedPredicate is bound from it per
+	// execution, on the executor's own copy of the chain (BindFusedArgs), never on the shared one.
+	private FusedArgChecks<TRightKey, TRightValue>? _fusedArgs;
+
+	void IJoinResolver.BindFusedArgs() {
+		if (_fusedArgs is not null)
+			_fusedPredicate = _fusedArgs.BindPredicate();
+	}
 
 	void IJoinResolver.CompileFusedFilter() {
 		if (TFilter.IsNoOp || _fusedFilterOk)
 			return;
-		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out _fusedFilter);
+		var compiled = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(RightCache, Filter, out var filter);
+		(_fusedPredicate, filter) = FusedRightFilter<TRightKey, TRightValue>.Split(filter);
+		if (compiled && filter is { CheckCount: 0, Args: { } args }) {
+			_fusedArgs = args;
+			filter = null;
+		}
+		// A callback that narrows by an index keeps its paired read, measured ahead of a per-right test of the
+		// index: an outer join runs the intersection after the pass, over the rows the pass formed, whether the
+		// rights pass or not; an inner one replays, whose narrowing drops the lefts before the walk reads them
+		// where the fill would read every one first. (A JoinMany or count join fuses the test: ahead there.)
+		_fusedFilterOk = compiled && filter is null;
 	}
 
-	/// <summary>The store read, then the compiled filter — folded away entirely for an unfiltered join.</summary>
+	/// <summary>The right key, the store read, then the fused predicate; it folds away to the bare read for an unfiltered join.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool LookupRight(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (!LookupRightUnfiltered(leftKey, out right))
+		if (!RightKeyOf(leftKey, out var rightKey)) {
+			right = default;
+			return false;
+		}
+
+		if (!_rightStore.TryGet(rightKey, out right))
 			return false;
 		// TFilter.IsNoOp is JIT-folded: an unfiltered join keeps the bare read with no test per row.
-		if (TFilter.IsNoOp || _fusedFilter is null || _fusedFilter(right))
+		if (TFilter.IsNoOp || _fusedPredicate is null || _fusedPredicate(right))
 			return true;
 		right = default;
 		return false;
@@ -1808,14 +1908,17 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 
 	// The left index's reverse map (left key → index key, 1:1), the selector (elided for the identity), the right store.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private bool LookupRightUnfiltered(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightValue right) {
-		if (LeftIndex.Reverse.TryGetValue(leftKey, out var indexKey))
-			return _rightStore.TryGet(TSelector.IsIdentity ? Unsafe.As<TIndexKey, TRightKey>(ref indexKey) : Selector.Select(indexKey), out right);
-		right = default;
+	private bool RightKeyOf(TLeftKey leftKey, [MaybeNullWhen(false)] out TRightKey rightKey) {
+		if (LeftIndex.Reverse.TryGetValue(leftKey, out var indexKey)) {
+			rightKey = TSelector.IsIdentity ? Unsafe.As<TIndexKey, TRightKey>(ref indexKey) : Selector.Select(indexKey);
+			return true;
+		}
+
+		rightKey = default;
 		return false;
 	}
 
-	// The selector's pair seeding for one left: LookupRightUnfiltered's key chain without the store read (the
+	// The selector's pair seeding for one left: RightKeyOf's key chain (the
 	// paired execute does it, after the filter). A selector may fold several index values onto one right key,
 	// so a left whose right is already paired is recorded against the left holding the pair.
 	// The identity seeds through the bulk Reverse intersect instead: a OneToOne FK promises one left per
@@ -1855,7 +1958,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			for (var i = 0; i < keys.Length; i++) {
 				ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 				if (LookupRight(keys[i], out var right)) {
-					slot = cloneOnAdd ? right.Clone() : right;
+					slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 					continue;
 				}
 
@@ -1889,7 +1992,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		for (var i = 0; i < keys.Length; i++) {
 			ref var slot = ref accessor.GetSlotAt<TRightValue>(i);
 			if (LookupRight(keys[i], out var right)) {
-				slot = cloneOnAdd ? right.Clone() : right;
+				slot = cloneOnAdd ? RowCloner.Clone(right) : right;
 			} else {
 				slot = default!;
 				misses++;
@@ -1920,7 +2023,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		ref var item = ref value.TUnsafeGetValAt<TRightValue>(index);
 		// An outer join leaves a left without a right at its default: nothing to clone there.
 		if (item is not null)
-			item = item.Clone();
+			item = RowCloner.Clone(item);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1947,7 +2050,7 @@ public struct JoinOneLeftUniqueIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 			// Outer path finds an existing slot (created by the outer base execute);
 			// Inner path creates the slot here (outer base execute runs AFTER and fills Left).
 			ref var valueRef = ref _accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(foreignKey, out _);
-			valueRef = _cloneOnAdd ? result.Clone() : result;
+			valueRef = _cloneOnAdd ? RowCloner.Clone(result) : result;
 			return 0;
 		}
 	}

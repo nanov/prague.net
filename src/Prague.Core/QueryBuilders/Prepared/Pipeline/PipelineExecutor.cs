@@ -22,7 +22,7 @@ using Collections;
 /// </summary>
 internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly InMemoryDataCache<TKey, TValue> _cache;
 	private readonly IPipelineStep<TKey, TValue, TArgs>[] _steps;
@@ -72,12 +72,12 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	/// <summary>Binds, chooses the seed for an <c>Execute*</c> (fixed unless the plan seeds free) and copies it out. False: the eager empty result — nothing is rented past the frame.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal bool Open(in TArgs args, scoped ref PipelineFrame<TKey> frame)
-		=> Bind(in args, ref frame) && ChooseSeed(_steps, ref frame, _freeSeed) && Seed(_steps, ref frame);
+		=> Bind(in args, ref frame.Binds) && ChooseSeed(_steps, ref frame, _freeSeed) && Seed(_steps, ref frame);
 
 	/// <summary>As <see cref="Open(in TArgs, ref PipelineFrame{TKey})" /> with the seed mode given: the joined count that has to form rows (an inner <c>JoinMany</c>) seeds free, as every count does.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal bool Open(in TArgs args, scoped ref PipelineFrame<TKey> frame, bool freeSeed)
-		=> Bind(in args, ref frame) && ChooseSeed(_steps, ref frame, freeSeed) && Seed(_steps, ref frame);
+		=> Bind(in args, ref frame.Binds) && ChooseSeed(_steps, ref frame, freeSeed) && Seed(_steps, ref frame);
 
 	/// <summary>The sampled-execution handshake of the fused filter, when the plan has one.</summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -91,6 +91,15 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void Release(scoped ref PipelineFrame<TKey> frame) => Release(_steps, ref frame);
+
+	/// <summary>
+	///   Binds for probing only — a fused join filter tests rights its join already found, so nothing seeds: every step,
+	///   the taken arms, the <c>Or</c>s, as <see cref="Bind" /> binds them for a walk. False when a step empties the plan.
+	/// </summary>
+	internal bool BindProbes(in TArgs args, scoped ref PipelineBinds binds) => Bind(in args, ref binds);
+
+	/// <summary>Hands back what <see cref="BindProbes" /> rented: a fused join filter's frame, when its execution ends.</summary>
+	internal void Release(scoped ref PipelineBinds binds) => Release(_steps, ref binds);
 
 	/// <summary>
 	///   The counting pass without a container. A plan whose pass needs no value for the arguments — no
@@ -109,7 +118,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 		var frame = new PipelineFrame<TKey>(SeedKeys<TKey>.Over(stack));
 		var steps = _steps;
 		try {
-			if (!Bind(in args, ref frame) || !ChooseSeed(steps, ref frame, true) || !Seed(steps, ref frame))
+			if (!Bind(in args, ref frame.Binds) || !ChooseSeed(steps, ref frame, true) || !Seed(steps, ref frame))
 				return 0;
 			if (frame.KeyProbeList.Length == 0 && frame.ValueProbeList.Length == 0 && frame.ActiveFilterList.Length == 0 && _filters.Length == 0 && _fused is null)
 				return _cache.TryCount(frame.Seed.Keys);
@@ -138,7 +147,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 		var frame = new PipelineFrame<TKey>(SeedKeys<TKey>.Over(stack));
 		var steps = _steps;
 		try {
-			if (!Bind(in args, ref frame) || !ChooseSeed(steps, ref frame, true) || !Seed(steps, ref frame))
+			if (!Bind(in args, ref frame.Binds) || !ChooseSeed(steps, ref frame, true) || !Seed(steps, ref frame))
 				return 0;
 			var sampled = BeginSampling();
 			var count = Walk(in args, frame.Seed.Keys, frame.KeyProbeList, frame.ValueProbeList, frame.ActiveFilterList, frame.Bindings, sampled, ref container);
@@ -153,68 +162,68 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	// unique In span): no seed walk, no store lookups, the eager zero-row result. A flat plan binds its
 	// steps in plan order; a plan with composites walks its tree (design §5.2): an If / Match arm is
 	// chosen once here and its steps and filters spliced in, an Or's branches are bound in branch mode.
-	private bool Bind(in TArgs args, scoped ref PipelineFrame<TKey> frame) {
+	private bool Bind(in TArgs args, scoped ref PipelineBinds binds) {
 		var steps = _steps;
 		var active = 0;
 		if (_tree is null) {
 			for (var i = 0; i < steps.Length; i++) {
-				ref var binding = ref frame.Bindings[i];
+				ref var binding = ref binds.Bindings[i];
 				var activation = steps[i].Bind(in args, ref binding);
 				binding.Activation = activation;
 				if (activation == StepActivation.Empty)
 					return false;
 				if (activation == StepActivation.Active)
-					frame.Active[active++] = (byte)i;
+					binds.Active[active++] = (byte)i;
 			}
 
-			frame.ActiveCount = active;
+			binds.ActiveCount = active;
 			return true;
 		}
 
-		var ok = BindNodes(_tree.Top, in args, ref frame, ref active);
-		frame.ActiveCount = active;
+		var ok = BindNodes(_tree.Top, in args, ref binds, ref active);
+		binds.ActiveCount = active;
 		return ok;
 	}
 
 	// The top-level walk: leaves and Or steps join the active list in plan order, a taken arm's nodes
 	// are walked in place, a taken arm's filters join the active filter list. An Or is "first" when no
 	// active step precedes it — the eager `_first` at the OrWith call.
-	private bool BindNodes(PipelineNode<TArgs>[] nodes, in TArgs args, scoped ref PipelineFrame<TKey> frame, ref int active) {
+	private bool BindNodes(PipelineNode<TArgs>[] nodes, in TArgs args, scoped ref PipelineBinds binds, ref int active) {
 		var steps = _steps;
 		for (var n = 0; n < nodes.Length; n++) {
 			var node = nodes[n];
 			switch (node.NodeKind) {
 				case PipelineNodeKind.Leaf: {
 					var s = Unsafe.As<LeafNode<TArgs>>(node).Step;
-					ref var binding = ref frame.Bindings[s];
+					ref var binding = ref binds.Bindings[s];
 					var activation = steps[s].Bind(in args, ref binding);
 					binding.Activation = activation;
 					if (activation == StepActivation.Empty)
 						return false;
 					if (activation == StepActivation.Active)
-						frame.Active[active++] = s;
+						binds.Active[active++] = s;
 					break;
 				}
 				case PipelineNodeKind.Filter:
-					frame.ActiveFilters[frame.ActiveFilterCount++] = Unsafe.As<FilterNode<TArgs>>(node).Filter;
+					binds.ActiveFilters[binds.ActiveFilterCount++] = Unsafe.As<FilterNode<TArgs>>(node).Filter;
 					break;
 				case PipelineNodeKind.Select: {
 					var select = Unsafe.As<SelectNode<TArgs>>(node);
 					var arm = select.Select(in args);
 					_plan.RecordArm(select.Id, arm);
-					if (!BindNodes(select.Arms[arm], in args, ref frame, ref active))
+					if (!BindNodes(select.Arms[arm], in args, ref binds, ref active))
 						return false;
 					break;
 				}
 				default: {
 					var s = Unsafe.As<OrNode<TArgs>>(node).Step;
-					ref var binding = ref frame.Bindings[s];
-					var activation = BindOr(Unsafe.As<OrStep<TKey, TValue, TArgs>>(steps[s]), s, in args, ref frame, active == 0, ref binding);
+					ref var binding = ref binds.Bindings[s];
+					var activation = BindOr(Unsafe.As<OrStep<TKey, TValue, TArgs>>(steps[s]), s, in args, ref binds, active == 0, ref binding);
 					binding.Activation = activation;
 					if (activation == StepActivation.Empty)
 						return false;
 					if (activation == StepActivation.Active)
-						frame.Active[active++] = s;
+						binds.Active[active++] = s;
 					break;
 				}
 			}
@@ -230,7 +239,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	// A branch flattened out of a nested Or does not count as a narrowing (its bits are unioned in
 	// without touching the enclosing `_first`).
 	[SkipLocalsInit]
-	private StepActivation BindOr(OrStep<TKey, TValue, TArgs> or, int step, in TArgs args, scoped ref PipelineFrame<TKey> frame, bool first, ref StepBinding binding) {
+	private StepActivation BindOr(OrStep<TKey, TValue, TArgs> or, int step, in TArgs args, scoped ref PipelineBinds binds, bool first, ref StepBinding binding) {
 		var branches = or.Branches;
 		Span<byte> firstLeaves = stackalloc byte[PipelineLimits.MaxOrBranches];
 		var activeMask = 0;
@@ -240,7 +249,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 			var firstLeaf = 0xFF;
 			var activeLeaves = 0;
 			var empty = false;
-			var bound = BindBranch(branches[b].Nodes, in args, ref frame, ref firstLeaf, ref activeLeaves, ref empty);
+			var bound = BindBranch(branches[b].Nodes, in args, ref binds, ref firstLeaf, ref activeLeaves, ref empty);
 			firstLeaves[b] = (byte)firstLeaf;
 			if (!bound)
 				continue;
@@ -254,7 +263,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 		}
 
 		_plan.RecordOr(step, narrowed ? activeMask : 0, first);
-		return OrStep<TKey, TValue, TArgs>.Complete(ref binding, ref frame.Bindings, firstLeaves[..branches.Length], activeMask, narrowed, needsProbe, first);
+		return OrStep<TKey, TValue, TArgs>.Complete(ref binding, ref binds.Bindings, firstLeaves[..branches.Length], activeMask, narrowed, needsProbe, first);
 	}
 
 	// One Or branch: leaves bound as the eager intersecter core would treat them — an empty list In
@@ -262,7 +271,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 	// list In means Empty here; a narrow-only If / Match inside the branch chooses its arm in place.
 	// Returns whether any leaf bound; stops at the first empty leaf, as the eager core returns early
 	// once cleared.
-	private bool BindBranch(PipelineNode<TArgs>[] nodes, in TArgs args, scoped ref PipelineFrame<TKey> frame, ref int firstLeaf, ref int activeLeaves, ref bool empty) {
+	private bool BindBranch(PipelineNode<TArgs>[] nodes, in TArgs args, scoped ref PipelineBinds binds, ref int firstLeaf, ref int activeLeaves, ref bool empty) {
 		var steps = _steps;
 		var bound = false;
 		for (var n = 0; n < nodes.Length; n++) {
@@ -271,7 +280,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 				var select = Unsafe.As<SelectNode<TArgs>>(node);
 				var arm = select.Select(in args);
 				_plan.RecordArm(select.Id, arm);
-				bound |= BindBranch(select.Arms[arm], in args, ref frame, ref firstLeaf, ref activeLeaves, ref empty);
+				bound |= BindBranch(select.Arms[arm], in args, ref binds, ref firstLeaf, ref activeLeaves, ref empty);
 				if (empty)
 					return true;
 				continue;
@@ -279,7 +288,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 
 			var s = Unsafe.As<LeafNode<TArgs>>(node).Step;
 			var step = steps[s];
-			ref var binding = ref frame.Bindings[s];
+			ref var binding = ref binds.Bindings[s];
 			var activation = step.Bind(in args, ref binding);
 			if (activation == StepActivation.Inactive && step.Kind is NarrowerKind.ListIn or NarrowerKind.ListInProjected)
 				activation = StepActivation.Empty;
@@ -584,10 +593,14 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 
 	private void Release(IPipelineStep<TKey, TValue, TArgs>[] steps, scoped ref PipelineFrame<TKey> frame) {
 		frame.Seed.Dispose();
+		Release(steps, ref frame.Binds);
+	}
+
+	private void Release(IPipelineStep<TKey, TValue, TArgs>[] steps, scoped ref PipelineBinds binds) {
 		if (!_needsRelease)
 			return;
 		for (var i = 0; i < steps.Length; i++)
-			steps[i].Release(ref frame.Bindings[i]);
+			steps[i].Release(ref binds.Bindings[i]);
 	}
 
 	private ref struct CountContainer : IJoinedResultContainer<TKey, TValue> {
@@ -612,7 +625,7 @@ internal readonly struct PipelineCore<TKey, TValue, TArgs>
 /// </summary>
 internal readonly struct PipelineExecutor<TKey, TValue, TArgs, TResolver> : IFrozenExecutor<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TResolver : struct, IJoinResolver
 	where TArgs : struct {
 	private readonly PipelineCore<TKey, TValue, TArgs> _core;

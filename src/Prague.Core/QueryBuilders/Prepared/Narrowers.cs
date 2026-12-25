@@ -10,7 +10,7 @@ using QueryBuilders;
 /// <summary>Unique (1:1) index equality with a value bound at build time.</summary>
 public readonly struct UniqueIndexEq<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPointLookupSource<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
@@ -38,7 +38,7 @@ public readonly struct UniqueIndexEq<TKey, TValue, TIndexKey, TArgs> : INarrower
 /// <summary>Unique (1:1) index equality with the value selected from the execution arguments.</summary>
 public readonly struct UniqueIndexEqArg<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPointLookupSource<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
@@ -66,7 +66,7 @@ public readonly struct UniqueIndexEqArg<TKey, TValue, TIndexKey, TArgs> : INarro
 /// <summary>List (1:N) index equality with a value bound at build time.</summary>
 public readonly struct ListIndexEq<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -90,7 +90,7 @@ public readonly struct ListIndexEq<TKey, TValue, TIndexKey, TArgs> : INarrower<T
 /// <summary>List (1:N) index equality with the value selected from the execution arguments.</summary>
 public readonly struct ListIndexEqArg<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -118,7 +118,7 @@ public readonly struct ListIndexEqArg<TKey, TValue, TIndexKey, TArgs> : INarrowe
 /// <summary>Unique (1:1) index membership in a value set bound at build time (empty set = no rows, as eager).</summary>
 public readonly struct UniqueIndexIn<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
@@ -142,7 +142,7 @@ public readonly struct UniqueIndexIn<TKey, TValue, TIndexKey, TArgs> : INarrower
 /// <summary>Unique (1:1) index membership in a value set selected from the execution arguments.</summary>
 public readonly struct UniqueIndexInArg<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueIndex<TKey, TValue, TIndexKey> _index;
@@ -166,7 +166,7 @@ public readonly struct UniqueIndexInArg<TKey, TValue, TIndexKey, TArgs> : INarro
 /// <summary>List (1:N) index membership in a value set bound at build time (empty set = no rows, as eager).</summary>
 public readonly struct ListIndexIn<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -190,7 +190,7 @@ public readonly struct ListIndexIn<TKey, TValue, TIndexKey, TArgs> : INarrower<T
 /// <summary>List (1:N) index membership in a value set selected from the execution arguments.</summary>
 public readonly struct ListIndexInArg<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -217,7 +217,7 @@ public readonly struct ListIndexInArg<TKey, TValue, TIndexKey, TArgs> : INarrowe
 /// </summary>
 public readonly struct ListIndexInProjected<TKey, TValue, TIndexKey, TOtherValue, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : notnull
 	where TArgs : struct {
 	private readonly CacheKeyValueListIndex<TKey, TValue, TIndexKey> _index;
@@ -243,7 +243,7 @@ public readonly struct ListIndexInProjected<TKey, TValue, TIndexKey, TOtherValue
 /// <summary>Key-set (predicate) index: the index itself is the whole description, nothing to bind.</summary>
 public readonly struct KeySetNarrower<TKey, TValue, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly CacheKeySetIndex<TKey, TValue> _index;
 
@@ -265,7 +265,7 @@ public readonly struct KeySetNarrower<TKey, TValue, TArgs> : INarrower<TKey, TVa
 /// </summary>
 public readonly struct FilterNarrower<TKey, TValue, TArgs> : INarrower<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly Predicate<TValue> _predicate;
 
@@ -288,7 +288,7 @@ public readonly struct FilterNarrower<TKey, TValue, TArgs> : INarrower<TKey, TVa
 /// </summary>
 public readonly struct FilterArgNarrower<TKey, TValue, TArgs> : INarrower<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly ArgFilter<TValue, TArgs> _predicate;
 

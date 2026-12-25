@@ -7,7 +7,7 @@ using QueryBuilders;
 /// <summary>Range index narrowing with the bounds fixed at build time: the range lambda is invoked at replay, as eager.</summary>
 public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 	where TArgs : struct {
@@ -30,11 +30,53 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var rangeBuilder = _rangeBuilder;
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, _ => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, _ => {
 			rangeBuilder(new RangeQueryBuilder<TIndexKey>()).Deconstruct(out var from, out var to);
 			return (from, to);
 		});
 	}
+}
+
+/// <summary>
+///   A derived range with fixed bounds: the key set derived for exactly those constant bounds when the member has no
+///   range index, as <see cref="KeySetNarrower{TKey,TValue,TArgs}" />, else the range index, as
+///   <see cref="RangeNarrower{TKey,TValue,TIndexKey,TQueryBuilder,TArgs}" />. Chosen when the query is built. A range
+///   index exists when some call's bounds were not constant; a lambda capturing a variable is one, and the range
+///   index reads its bounds per execution where a key set would keep the ones it had at build time.
+/// </summary>
+public readonly struct DerivedRangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
+	where TKey : notnull, IEquatable<TKey>
+	where TValue : ICacheEquatable<TValue>
+	where TIndexKey : IComparable<TIndexKey>
+	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
+	where TArgs : struct {
+	private readonly CacheKeySetIndex<TKey, TValue>? _window;
+	private readonly RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> _range;
+
+	public DerivedRangeNarrower(DerivedRangeIndex<TKey, TValue, TIndexKey> index, Func<RangeQueryBuilder<TIndexKey>, TQueryBuilder> rangeBuilder) {
+		_window = index.Range is null ? index.Window : null;
+		_range = _window is null ? new(index.Range!, rangeBuilder) : default;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void Apply<TCore>(ref TCore core, in TArgs args) where TCore : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TCore> {
+		if (_window is not null)
+			core.UseIndexInternal(_window);
+		else
+			_range.Apply(ref core, in args);
+	}
+
+	public void Describe(List<NarrowerDescriptor> plan) {
+		if (_window is not null)
+			plan.Add(NarrowerDescriptor.ForIndex(NarrowerKind.KeySet, _window, null, null, false, this));
+		else
+			_range.Describe(plan);
+	}
+
+	IPipelineStep<TKey, TValue, TArgs>? IPipelineStepSource<TKey, TValue, TArgs>.CreatePipelineStep(FrozenOptions options)
+		=> _window is not null
+			? new KeySetStep<TKey, TValue, TArgs>(_window, options.IndexSideProbes)
+			: ((IPipelineStepSource<TKey, TValue, TArgs>)_range).CreatePipelineStep(options);
 }
 
 /// <summary>
@@ -44,7 +86,7 @@ public readonly struct RangeNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TAr
 /// </summary>
 public readonly struct RangeArgNarrower<TKey, TValue, TIndexKey, TQueryBuilder, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TQueryBuilder : struct, IRangeQueryBuilder<TIndexKey>
 	where TArgs : struct {
@@ -66,7 +108,7 @@ public readonly struct RangeArgNarrower<TKey, TValue, TIndexKey, TQueryBuilder, 
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var rangeBuilder = _rangeBuilder;
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			rangeBuilder(new RangeQueryBuilder<TIndexKey>(), args).Deconstruct(out var from, out var to);
 			return (from, to);
 		});
@@ -115,7 +157,7 @@ public readonly struct OptionalRange<TIndexKey> : IRangeQueryBuilder<TIndexKey> 
 /// <summary>Optional-bounds range narrowing with the bounds fixed at build time; an unbounded range is a recorded no-op.</summary>
 public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -139,7 +181,7 @@ public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : I
 			return null;
 		_range.Deconstruct(out var from, out var to);
 		var bounds = (from, to);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, _ => bounds);
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, _ => bounds);
 	}
 }
 
@@ -150,7 +192,7 @@ public readonly struct RangeOptionalNarrower<TKey, TValue, TIndexKey, TArgs> : I
 /// </summary>
 public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : struct, IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -183,7 +225,7 @@ public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> 
 		if (options.IndexSideProbes || !StepBinding.CanHold<TIndexKey>())
 			return null;
 		var (fromSelector, toSelector, fromInclusive, toInclusive) = (_from, _to, _fromInclusive, _toInclusive);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			var from = fromSelector(args);
 			var to = toSelector(args);
 			return (OptionalRange<TIndexKey>.Bound(from.HasValue, from.GetValueOrDefault(), fromInclusive), OptionalRange<TIndexKey>.Bound(to.HasValue, to.GetValueOrDefault(), toInclusive));
@@ -194,7 +236,7 @@ public readonly struct RangeOptionalArgNarrower<TKey, TValue, TIndexKey, TArgs> 
 /// <summary>The reference-type-key twin of <see cref="RangeOptionalArgNarrower{TKey,TValue,TIndexKey,TArgs}" />: a <c>null</c> reference is the open side.</summary>
 public readonly struct RangeOptionalRefArgNarrower<TKey, TValue, TIndexKey, TArgs> : INarrower<TKey, TValue, TArgs>, IPipelineStepSource<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : class, IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -227,7 +269,7 @@ public readonly struct RangeOptionalRefArgNarrower<TKey, TValue, TIndexKey, TArg
 		if (options.IndexSideProbes)
 			return null;
 		var (fromSelector, toSelector, fromInclusive, toInclusive) = (_from, _to, _fromInclusive, _toInclusive);
-		return new RangeStep<TKey, TValue, TIndexKey, TArgs>(_index, args => {
+		return RangeStep<TKey, TValue, TIndexKey, TArgs>.Create(_index, args => {
 			var from = fromSelector(args);
 			var to = toSelector(args);
 			return (OptionalRange<TIndexKey>.Bound(from is not null, from!, fromInclusive), OptionalRange<TIndexKey>.Bound(to is not null, to!, toInclusive));

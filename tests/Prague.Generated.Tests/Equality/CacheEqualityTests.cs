@@ -363,6 +363,25 @@ public class CacheEqualityTests {
 		Assert.That(order1.CacheEquals(order2), Is.False);
 	}
 
+	/// <summary>Cache-equal rows hash the same: list elements by content, a dictionary of classes whatever its entry order.</summary>
+	[Test]
+	public void CacheGetHashCode_EqualObjectsWithClassCollections_ReturnsSameHashCode() {
+		var order1 = CreateTestOrder();
+		var order2 = CreateTestOrder();
+		foreach (var order in new[] { order1, order2 }) {
+			order.Lines = [new() { LineNumber = 1, ProductCode = "A" }, new() { LineNumber = 2, ProductCode = "B" }];
+			order.ExpressLines = [new() { LineNumber = 3, ProductCode = "C" }];
+		}
+		order1.CustomersByRegion = new() { ["EU"] = new() { CustomerId = 1 }, ["US"] = new() { CustomerId = 2 } };
+		order2.CustomersByRegion = new() { ["US"] = new() { CustomerId = 2 }, ["EU"] = new() { CustomerId = 1 } };
+
+		Assert.That(order1.CacheEquals(order2), Is.True);
+		Assert.That(order1.CacheGetHashCode(), Is.EqualTo(order2.CacheGetHashCode()));
+
+		order2.Lines[1].ProductCode = "X";
+		Assert.That(order1.CacheGetHashCode(), Is.Not.EqualTo(order2.CacheGetHashCode()), "an element's content is hashed");
+	}
+
 	private static Order CreateTestOrder() {
 		return new Order {
 			OrderId = "ORDER-123",

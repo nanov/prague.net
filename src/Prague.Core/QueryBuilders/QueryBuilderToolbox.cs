@@ -23,10 +23,24 @@ public readonly struct RangeValue<TIndexKey> where TIndexKey : IComparable<TInde
 	public void Deconstruct(out RangeValueType t, out TIndexKey v) => (t, v) = (Type, Value);
 }
 
-
 public interface IJoinResolver {
 	static abstract bool IsSorter { get; }
 	bool Inner { get; }
+
+	/// <summary>
+	///   The target of the join's filter delegate, read once at build: a recorded prepared filter that reads the
+	///   arguments makes the plan bind them per execution. Null without a filter. It keeps a default because the
+	///   interface is public and the member internal; every Core resolver that holds a filter overrides it, which
+	///   <c>PreparedJoinCallbackArgsTests.EveryFilteredResolver_ExposesItsFilterTarget</c> guards.
+	/// </summary>
+	internal object? FilterTarget => null;
+
+	/// <summary>
+	///   Read once at build, like <see cref="FilterTarget" />: has this resolver adopted a fused filter whose callback
+	///   binds through the pipeline (<see cref="FusedArgChecks{TKey,TValue}.HasSteps" />)? Its frame is pooled per
+	///   execution, so the plan binds a scope to hand it back, even for a callback that reads no argument.
+	/// </summary>
+	internal bool HoldsFusedFrame => false;
 
 	/// <summary>
 	/// Sorter-only: did the caller ask for the bounded top-K plan (<c>SortBounded</c>) rather than the
@@ -76,7 +90,6 @@ public interface IJoinResolver {
 	internal void UnsafeSortResults<TKey, TFullResult>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, int skip, int take)
 		where TFullResult: struct, IJoinResult
 		where TKey : notnull, IEquatable<TKey> => throw new InvalidOperationException("Join resolver is not sortable");
-
 
 	/// <summary>
 	/// Whether this resolver supports narrow-only inner execution
@@ -141,19 +154,28 @@ public interface IJoinResolver {
 
 	/// <summary>
 	/// Decided once at build: can this resolver's right be looked up per left? False while a filter callback
-	/// is still a builder lambda over the paired core — that cannot become a point probe — and true once
-	/// <see cref="CompileFusedFilter" /> has turned it into a per-right check. Default: no.
+	/// is still a builder lambda over the paired core, and true once <see cref="CompileFusedFilter" /> has
+	/// turned it into a per-right check: its value predicate, plus its index narrowings for a <c>JoinMany</c>
+	/// and a count join (a <c>JoinOne</c> with index checks stays unfused). Default: no.
 	/// </summary>
 	bool CanFuse => false;
 
 	/// <summary>
 	///   Frozen build only, once per plan: turn a filter callback into the per-right check the fused fill
 	///   can run (<see cref="FusedJoinFilterProbe" />), which is what makes <see cref="CanFuse" /> true for a
-	///   filtered <c>JoinOne</c>. The four <c>JoinOne</c> families implement it; everything else, a
-	///   <c>JoinMany</c> included, keeps its paired read and does nothing here. Never called on an
-	///   execution path, so the callback still runs exactly once per execution.
+	///   filtered join. The four <c>JoinOne</c> families, the three fused <c>JoinMany</c> families and the
+	///   count join implement it; everything else keeps its paired read and does nothing here. Never called
+	///   on an execution path: a fused join's callback runs once, at build, and a join it cannot compile
+	///   still runs it once per execution.
 	/// </summary>
 	internal void CompileFusedFilter() { }
+
+	/// <summary>
+	///   Binds this execution's arguments into a fused lookup's per-row predicate, on the executor's copy of the chain.
+	///   Called only on <see cref="SupportsFusedLookup" /> resolvers, which all implement it: a default member on a
+	///   struct would box.
+	/// </summary>
+	internal void BindFusedArgs() { }
 
 	/// <summary>
 	/// Does this family's <b>inner</b> execution emit its rows in an order the fused per-left fill cannot
@@ -220,15 +242,13 @@ public interface IJoinResolver {
 public interface IJoinResolver<TLeftKey, TLeftValue> : IJoinResolver
 	where TLeftKey : notnull, IEquatable<TLeftKey> {
 
-
-
 }
 
 /// <summary>
 /// Interface for unified join resolvers that can handle both One and Many joins.
 /// </summary>
 public interface IJoinResolver<TLeftKey, TLeftValue, TRightValue> : IJoinResolver<TLeftKey, TLeftValue>, ICloner<TRightValue>
-	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue> {
 	static abstract void CloneValue(ref TRightValue value);
 }
 
@@ -237,7 +257,7 @@ public interface IJoinResolver<TLeftKey, TLeftValue, TRightValue> : IJoinResolve
 /// </summary>
 internal interface IJoinManyResolver<TLeftKey, TLeftValue, TInnerValue>
 	: IJoinResolver<TLeftKey, TLeftValue, QueryResults<TInnerValue>>
-	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue> {
+	where TLeftKey : notnull, IEquatable<TLeftKey> where TLeftValue : ICacheEquatable<TLeftValue> {
 	internal void ExecuteReverseMany<TContainer>(ref TContainer container, ReadOnlySpan<TLeftKey> keys)
 		where TContainer : struct, IJoinedKeyedResultContainer<TLeftKey, TInnerValue>, allows ref struct;
 }
@@ -315,7 +335,6 @@ public interface IUnsafeValueAccessor<TLeftKey> : IUnsafeValueAccessor
 	ref TRightValue GetValueRefOrAddDefault<TRightValue>(TLeftKey key, out bool exists);
 }
 
-
 internal static class JoinedKeyPair {
 	public static JoinedKeyPair<TJoinedKey, TKey> Create<TJoinedKey, TKey>(TJoinedKey joinedKey, TKey key)
 		where TJoinedKey : notnull where TKey : notnull =>
@@ -351,18 +370,6 @@ internal struct JoinedKeyPair<TJoinedKey, TKey> : IEquatable<JoinedKeyPair<TJoin
 	public static IntoTrait Into = new();
 
 	public static IntoTrait IntoKeyed(TJoinedKey key) => new(key);
-
-	public static IntoJoinKeyTrait IntoJoinKey = new ();
-
-	public struct IntoJoinKeyTrait : IInto<JoinedKeyPair<TJoinedKey, TKey>, TJoinedKey> {
-
-		public IntoJoinKeyTrait() {
-		}
-
-		public TJoinedKey Into(JoinedKeyPair<TJoinedKey, TKey> i) => i.JoinedKey;
-
-		public JoinedKeyPair<TJoinedKey, TKey> From(TJoinedKey into) => throw new InvalidOperationException();
-	}
 
 	public struct IntoTrait : IInto<TKey, JoinedKeyPair<TJoinedKey, TKey>> {
 		private readonly TJoinedKey _key = default!;

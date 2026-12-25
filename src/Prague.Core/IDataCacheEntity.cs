@@ -8,9 +8,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 
-public interface IDataCacheEntity {
-}
-
 public interface ICacheClonable<out T> : IInternalClonable<T> {
 	T Clone();
 
@@ -20,30 +17,10 @@ public interface ICacheClonable<out T> : IInternalClonable<T> {
 	}
 }
 
-public interface ICacheEqualityComparer<in T> {
-	bool Equals(T x, T y);
-
-	int GetHashCode(T obj);
-}
-
-public interface ICacheEquatable<in T> {
-	bool CacheEquals(T? other);
-
-	/// <summary>
-	/// Cache-equality comparison that, when <paramref name="forceDeep"/> is true, skips the
-	/// reference-equality fast path and runs the full structural comparison, propagating the skip
-	/// to every nested level. The default implementation ignores the flag and delegates to the
-	/// reference-equality-aware <see cref="CacheEquals(T)"/>; generated cache types override it.
-	/// </summary>
-	bool CacheEquals(T? other, bool forceDeep) => CacheEquals(other);
-
-	int CacheGetHashCode();
-}
-
 public interface ICacheMapper<T> {
 	static abstract T CacheMap<TCache, TKey, TValue>(T endpoints) where TCache : class, IDataCache<TKey, TValue>
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>;
+		where TValue : ICacheEquatable<TValue>;
 }
 
 public interface ICacheMapperInvoker {
@@ -71,7 +48,7 @@ public interface IDataCache {
 }
 
 public interface IDataCache<TKey, TValue> : IDataCache where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	IQueryParser<TValue> QueryParser { get; }
 
 	void AddOrUpdate(TValue document);
@@ -93,7 +70,7 @@ public interface IDataCache<TKey, TValue> : IDataCache where TKey : IEquatable<T
 public interface IDataCache<TCache, TKey, TValue>
 	where TCache : IDataCache<TCache, TKey, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	InMemoryDataCache<TKey, TValue> Cache { get; }
 	CacheQueryBuilderCombined<TypeSystem.ExecutableQuery<TCache>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue> Query();
 }
@@ -112,10 +89,6 @@ public interface IDataCacheGlobalLastUpdateIndex<TKey> where TKey : IEquatable<T
 	int GetEntitiesCount(TKey key);
 
 	bool TryGetMax(ReadOnlySpan<TKey> keys, out long timestampMs);
-}
-
-public interface IDataCacheItem<TKey, TValue> : IPragueMetadataSettable where TKey : IEquatable<TKey>
-	where TValue : IDataCacheItem<TKey, TValue> {
 }
 
 public interface IDataCacheRegistry {
@@ -137,10 +110,6 @@ public interface IDataCacheRegistry {
 public interface IInternalClonable<out T> {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal T CloneInternal();
-}
-
-public interface IJoinQueryResultDisposer {
-	void Dispose();
 }
 
 public interface IMapper<in TIn, out TOut> {
@@ -215,7 +184,7 @@ public sealed class DataCacheRegistryBuildContext {
 	public void AddCache<TCache, TKey, TValue>(TCache cache, CacheInfo cacheInfo)
 		where TCache : class, IDataCache<TKey, TValue>
 		where TKey : IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+		where TValue : ICacheEquatable<TValue> {
 		if (!_caches.ContainsKey(typeof(TCache))) {
 			_caches[typeof(TCache)] = cache;
 			_cacheInfos.Add(cacheInfo);
@@ -223,8 +192,9 @@ public sealed class DataCacheRegistryBuildContext {
 		}
 	}
 
+	/// <summary>Adds a post-build action for a cache type; several actions for one type run in the order added.</summary>
 	public void AddAction(Type type, Action<IServiceProvider, object> action) {
-		_actions.TryAdd(type, action);
+		_actions[type] = _actions.TryGetValue(type, out var existing) ? existing + action : action;
 	}
 
 	public void AddGlobalIndex<TIndex>(TIndex index) where TIndex : class {
@@ -333,54 +303,41 @@ public sealed class DataCacheRegistry : IDataCacheRegistry {
 public sealed class DataCacheRegistryBuilder {
 	private readonly HashSet<Type> _registeredTypes = new HashSet<Type>();
 
-	private readonly List<(Type, Action<DataCacheRegistryBuildContext>, Action<IServiceProvider, object>?)>
-		_registrations = new();
+	private readonly List<Action<DataCacheRegistryBuildContext>> _registrations = new();
 
+	private readonly List<(Type Type, Action<IServiceProvider, object> Config)> _configs = new();
+
+	/// <summary>Registers <typeparamref name="TCache"/> and the caches it depends on. Repeated calls are no-ops.</summary>
 	public DataCacheRegistryBuilder Register<TCache>() where TCache : class, ICacheRegisterable<TCache> {
-		if (_registeredTypes.Add(typeof(TCache))) {
-			_registrations.Add((typeof(TCache), delegate(DataCacheRegistryBuildContext ctx) {
-				TCache.Register(ctx);
-			}, null));
-		}
+		if (_registeredTypes.Add(typeof(TCache)))
+			_registrations.Add(static ctx => TCache.Register(ctx));
 
 		return this;
 	}
 
+	/// <summary>
+	///   Registers <typeparamref name="TCache"/> and adds <paramref name="config"/>, which runs once the cache is built
+	///   with a service provider. Every config for one type runs, in registration order.
+	/// </summary>
 	public DataCacheRegistryBuilder Register<TCache>(Action<IServiceProvider, TCache> config)
 		where TCache : class, ICacheRegisterable<TCache> {
-		if (_registeredTypes.Add(typeof(TCache))) {
-			_registrations.Add((typeof(TCache), delegate(DataCacheRegistryBuildContext ctx) {
-				TCache.Register(ctx);
-			}, delegate(IServiceProvider sp, object obj) {
-				config(sp, (TCache)obj);
-			}));
-		}
-
+		Register<TCache>();
+		_configs.Add((typeof(TCache), (sp, cache) => config(sp, (TCache)cache)));
 		return this;
 	}
 
-	public DataCacheRegistry Build(bool collectStatistics, IServiceProvider serviceProvider) {
-		var dataCacheRegistryBuildContext = new DataCacheRegistryBuildContext(collectStatistics);
-		foreach (var registration in _registrations) {
-			registration.Item2(dataCacheRegistryBuildContext);
-			if (registration.Item3 != null) {
-				dataCacheRegistryBuildContext.AddAction(registration.Item1, registration.Item3);
-			}
-		}
+	public DataCacheRegistry Build(bool collectStatistics, IServiceProvider serviceProvider)
+		=> CreateContext(collectStatistics).Build(serviceProvider);
 
-		return dataCacheRegistryBuildContext.Build(serviceProvider);
-	}
+	public DataCacheRegistry Build(bool collectStatistics = false) => CreateContext(collectStatistics).Build();
 
-	public DataCacheRegistry Build(bool collectStatistics = false) {
-		var dataCacheRegistryBuildContext = new DataCacheRegistryBuildContext(collectStatistics);
-		foreach (var registration in _registrations) {
-			registration.Item2(dataCacheRegistryBuildContext);
-			if (registration.Item3 != null) {
-				dataCacheRegistryBuildContext.AddAction(registration.Item1, registration.Item3);
-			}
-		}
-
-		return dataCacheRegistryBuildContext.Build();
+	private DataCacheRegistryBuildContext CreateContext(bool collectStatistics) {
+		var context = new DataCacheRegistryBuildContext(collectStatistics);
+		foreach (var registration in _registrations)
+			registration(context);
+		foreach (var (type, config) in _configs)
+			context.AddAction(type, config);
+		return context;
 	}
 }
 
@@ -399,12 +356,6 @@ public readonly record struct QueryableFieldInfo(
 	string TypeDisplayName,
 	bool IsIndexed,
 	QueryOperations SupportedOperations);
-
-// From EmptyDisposer.cs
-public struct EmptyDisposer : IJoinQueryResultDisposer {
-	public void Dispose() {
-	}
-}
 
 public interface IJoinedKeyedResultContainerInitializer<in TForeignKey> {
 	void Init(TForeignKey key, int maxCount);
@@ -474,7 +425,7 @@ public enum QueryOperations {
 public sealed class CacheMapperInvoker<TCache, TKey, TValue> : ICacheMapperInvoker
 	where TCache : class, IDataCache<TKey, TValue>
 	where TKey : IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue> {
+	where TValue : ICacheEquatable<TValue> {
 	public T Map<TMapper, T>(T value) where TMapper : ICacheMapper<T> {
 		return TMapper.CacheMap<TCache, TKey, TValue>(value);
 	}

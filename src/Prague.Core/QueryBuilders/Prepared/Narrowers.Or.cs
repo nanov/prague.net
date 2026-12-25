@@ -14,7 +14,7 @@ using TypeSystem;
 /// </summary>
 public readonly struct OrNarrower<TKey, TValue, TArgs, TBranch1, TBranch2> : INarrower<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TBranch1 : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TBranch2 : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TArgs : struct {
@@ -61,7 +61,7 @@ public readonly struct OrNarrower<TKey, TValue, TArgs, TBranch1, TBranch2> : INa
 public readonly struct PreparedOrBranch<TKey, TValue, TArgs, TBranch1, TBranch2, TCore>
 	: IOrBranch<CacheQueryBuilderCombined<NarrowOnlyQuery<InMemoryDataCache<TKey, TValue>>, TCore, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TBranch1 : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TBranch2 : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TCore : struct, ICandidatesExecutor<TKey, TValue>, ICandidatesFilterer<TKey, TValue>, IOrCapable<TKey, TValue, TCore>

@@ -78,7 +78,7 @@ public sealed class
 		ref ValueSet<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>>> target,
 		bool add)
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+		where TRightValue : ICacheEquatable<TRightValue> {
 		if (add) {
 			foreach (var lk in candidates) {
 				if (!_cacheReverse.TryGetValue(lk, out var lku))
@@ -99,7 +99,7 @@ public sealed class
 		ref ValueSet<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>, DefaultKeyComparer<JoinedKeyPair<LeftKeySetView<TKey>, TRightKey>>> target,
 		bool add)
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+		where TRightValue : ICacheEquatable<TRightValue> {
 		if (add) {
 			foreach (var lk in candidates) {
 				if (!_cacheReverse.TryGetValue(lk, out var lku))
@@ -169,7 +169,7 @@ public sealed class
 		bool add)
 		where TIntermediateKey : notnull, IEquatable<TIntermediateKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TSelector : struct, IKeySelector<TIndexKey, TIntermediateKey> {
 		if (add) {
 			foreach (var lk in candidates) {
@@ -194,7 +194,7 @@ public sealed class
 		bool add)
 		where TIntermediateKey : notnull, IEquatable<TIntermediateKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+		where TRightValue : ICacheEquatable<TRightValue>
 		where TSelector : struct, IKeySelector<TIndexKey, TIntermediateKey> {
 		if (add) {
 			foreach (var lk in candidates) {
@@ -283,7 +283,13 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 	///   evaluated on a fetched value; false for collection-backed ones (one entity under many keys) and
 	///   for the raw storages of a symmetric collection index, which are probed through their buckets.
 	/// </summary>
-	internal bool HasKeySelector => _collectionSelector is null && KeySelector is not null;
+	internal bool HasKeySelector => _collectionSelector is null && KeySelector is not null && !IsOptional;
+
+	/// <summary>
+	///   Set for an index over a nullable member (<see cref="InMemoryDataCache{TKey,TValue}.OptionalKeyValueListIndex{TIndexKey}" />):
+	///   null rows are not in it and the selector's value for them means nothing, so probes go through the bucket.
+	/// </summary>
+	internal bool IsOptional { get; init; }
 
 	/// <summary>
 	///   The live bucket for <paramref name="key" /> — the set the eager list step walks — without the
@@ -611,7 +617,6 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	internal void IntersectValuesInit<TContainer>(ref TContainer container, ReadOnlySpan<TIndexKey> keys,
 		ref ValueSet<JoinedKeyPair<TIndexKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TIndexKey, TKey>>> target)
 		where TContainer : struct, IJoinedKeyedResultContainerInitializer<TIndexKey>, allows ref struct {
@@ -657,25 +662,6 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-	/// <summary>
-	/// Gets primary keys for each source item and calls container.Add(indexKey, source, primaryKey) for each.
-	/// Used for QueryResults continuation joins - maps sources to their related primary keys.
-	/// </summary>
-	internal void GetKeysForSources<TContainer, TSource>(
-		ref TContainer container,
-		ReadOnlySpan<TSource> sources,
-		Func<TSource, TIndexKey> keySelector)
-		where TContainer : struct, IJoinedSourceResultContainer<TIndexKey, TSource, TKey>, allows ref struct {
-		foreach (var source in sources) {
-			var indexKey = keySelector(source);
-			if (_cache.TryGetValue(indexKey, out var primaryKeys)) {
-				foreach (var primaryKey in primaryKeys) {
-					container.Add(indexKey, source, primaryKey);
-				}
-			}
-		}
-	}
-
 	internal void IntersectValues(ReadOnlySpan<TIndexKey> keys, ref ValueSet<JoinedKeyPair<TIndexKey, TKey>, DefaultKeyComparer<JoinedKeyPair<TIndexKey, TKey>>> target,
 		bool add) {
 		if (add) {
@@ -714,7 +700,6 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 		}
 	}
 
-
 	// Live bucket size for `key` (0 when the key is absent) — one probe, no enumeration. The frozen
 	// planner's smallest-bucket seeding reads it to pick which equality step seeds the candidates.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -741,7 +726,6 @@ public class CacheKeyValueListIndex<TKey, TValue, TIndexKey>
 
 		target.RetainOnly(values);
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void IntersectValues(TIndexKey key, ref ValueSet<TKey, DefaultKeyComparer<TKey>> target, bool add) {

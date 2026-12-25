@@ -8,6 +8,7 @@ using MessagePack;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Prague.Core;
 
 /// <summary>
 ///   A cache topic with several partitions loads only when every assigned partition has reached the high
@@ -167,7 +168,7 @@ public class MultiPartitionLoadTests {
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
 		services.AddSingleton<ICacheAfterHandler<int, FilterEntity>>(recording);
-		services.AddKafkaCaches("KafkaConfig", b => b.AddCache<FilterEntityCache, int, FilterEntity>(_topic));
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => b.AddCache<FilterEntityCache, int, FilterEntity>(_topic)));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

@@ -87,15 +87,17 @@ using var rows = orders.Query()
 	.JoinWithCustomer()                     // outer: rows kept without a customer
 	.ExecutePooled();
 foreach (var row in rows)
-	Console.WriteLine($"{row.Left.OrderId} by {row.Right?.Name ?? "unknown"}");
+	Console.WriteLine($"{row.Order.OrderId} by {row.Customer?.Name ?? "unknown"}");
 ```
 
 - Rows are `JoinResult<TLeft, T1[, T2, ...]>` with `Left`, `Right` (the first joined slot), `Right2`, `Right3`, and so on.
-- Outer joins keep the row with a null or empty slot; `InnerJoinWith{T}()` drops it. `CountJoinWith{T}()` / `InnerCountJoinWith{T}()` turn a `QueryResults` slot into an `int`.
+- Outer joins keep the row with a null or empty slot; `InnerJoinWith{T}()` drops it. `CountJoinWith{T}()` / `InnerCountJoinWith{T}()` turn a `QueryResults` slot into a `JoinCount<T>`: the count, read as an `int` (`int n = r.BookCount`). Name the row type with it, `JoinResult<Author, JoinCount<Book>>`, not `int`.
 - Filtered: `.JoinWith{T}(q => q.WithStatus(x))` or `.JoinWith{T}(static (q, arg) => ..., arg)`; the callback builder takes `WithXxx` / `UseIndex` / `Or` only.
-- At most 5 joins per query. Pooled join results share one buffer: dispose the outer `QueryResults` exactly once.
+- On a `Prepare<TArgs>()` builder the callback is a nested prepared query over the right cache: the same `TArgs` selectors, `Where(static (v, in a) => ...)` and `If`/`Match` as the main chain, recorded once at build: `.JoinWithLines(static q => q.UpdatedAfter(static a => a.Since))`. It has no `(q, arg), arg` form; anything that varies goes in `TArgs`. A nested join's callback (one that joins again, `b => b.WithAuthorId(1).JoinWithBookReview()`) is different: it runs on every execution, prepared and frozen too, possibly on several threads at once, over the right cache's eager builder (no `TArgs` selectors inside it), so keep it free of side effects.
+- At most 15 joins per query. Pooled join results share one buffer: dispose the outer `QueryResults` exactly once.
+- Read join rows by table name: `r.Order`, `r.Customer` (JoinOne, singular), `r.OrderLines` (JoinMany, English plural: `r.Categories`, `r.People`; already plural stays, `r.OrderDetails`), `r.OrderCount` (count join), a repeated table numbered (`r.Category2`), nested rows too (`r.Books[0].BookReviews`). Positional `Left` / `Right` / `Right2` still work; prefer the names. A slot whose table is named after a `JoinResult` member (`Size`, `Clone`) has no name: read it by position.
 - A join that returns one holder per target, or drops holders, comes from a `OneToOne` foreign key over many-to-one data: make it `ManyToOne` (`prague-modeling`, Foreign keys and joins).
-- Caches from `DataCacheRegistryBuilder` or `AddKafkaCaches` are wired automatically. Hand-built caches need one call first: `orders.AddJoinedCaches(customers, lines, ...)`.
+- Caches from `DataCacheRegistryBuilder` or `AddKafka` are wired automatically. Hand-built caches need one call first: `orders.AddJoinedCaches(customers, lines, ...)`.
 
 ## Registry without Kafka
 
@@ -134,6 +136,9 @@ One writer per cache, lock-free readers, no snapshot isolation. A query never th
 | `Where` / `Sort` / join inside an `Or` branch | move it outside the branch |
 | relying on row order of an unsorted `BuildFrozen()` | sort with a total comparer, or `PreserveEagerOrder = true` |
 | building a prepared/frozen query per request | build once, store in a field |
+| `WithoutX(someVariable)` on a `DeriveIndexes` cache (CACHE057) | a constant argument, or a `[DataCacheNoValueIndex]` |
+| `DateTime.UtcNow` (any clock read) in a `Prepare()` chain, range bound or `JoinWith{T}` filter callback (CACHE058): read once, at build. A nested join's callback runs per execution and is not flagged | the time in TArgs through a selector: `Prepare<long>().UpdatedAfter(static since => since)` |
+| a `DeriveIndexes` builder passed around as `var` from an untyped source (CACHE056) | type the variable or parameter with the cache class |
 | `new DataCacheRegistry()` | `new DataCacheRegistryBuilder().Register<..>().Build()` |
 | changing a returned row in place | `row.Clone()`, change the clone, `AddOrUpdate` it |
 

@@ -51,7 +51,7 @@ internal interface IPreparedSimplePlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, Resolvers<TResolver>, TValue> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolver : struct, IJoinResolver;
 }
 
@@ -62,7 +62,7 @@ internal readonly struct ClassicSimplePlan : IPreparedSimplePlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, Resolvers<TResolver>, TValue> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolver : struct, IJoinResolver
 		=> builder.ExecuteCoreSimple(ref builder._resolverChain.Resolver, pool, clone, skip, take);
 }
@@ -78,7 +78,7 @@ internal readonly struct TopSimplePlan : IPreparedSimplePlan {
 		ref CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, Resolvers<TResolver>, TValue> builder,
 		bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TResolver : struct, IJoinResolver
 		=> builder.ExecuteCoreSimpleTop(ref builder._resolverChain.Resolver, pool, clone, skip, take);
 }
@@ -92,7 +92,7 @@ internal readonly struct TopSimplePlan : IPreparedSimplePlan {
 /// </summary>
 internal sealed class PreparedSimpleQuery<TKey, TValue, TArgs, TChain, TResolver, TPlan> : PreparedQuery<TArgs, TValue>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TResolver : struct, IJoinResolver
 	where TPlan : struct, IPreparedSimplePlan
@@ -137,7 +137,7 @@ internal static class PreparedReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static CacheQueryBuilderCoreCombined<TKey, TValue> Into<TKey, TValue, TArgs, TChain>(InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TArgs args)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TArgs : struct {
 		var core = new CacheQueryBuilderCoreCombined<TKey, TValue>(cache);
@@ -157,7 +157,7 @@ internal static class PreparedReplay {
 	internal static QueryResults<TValue> RunSimple<TKey, TValue, TArgs, TChain, TResolver, TPlan>(
 		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in Resolvers<TResolver> resolvers, in TArgs args, bool pool, bool clone, int skip, int take)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolver : struct, IJoinResolver
 		where TPlan : struct, IPreparedSimplePlan
@@ -180,7 +180,7 @@ internal static class PreparedReplay {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static int CountSimple<TKey, TValue, TArgs, TChain>(InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TArgs args)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TArgs : struct {
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
@@ -198,19 +198,23 @@ internal static class PreparedReplay {
 	// reset brackets the whole execution because that inner pass applies the filter too.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static QueryResults<TResult> RunJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult, TPlan>(
-		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool pool, bool clone, int skip, int take)
+		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool pool, bool clone, int skip, int take, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TPlan : struct, IPreparedJoinedPlan
 		where TArgs : struct {
+		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return TPlan.Execute(ref builder, pool, clone, skip, take);
 		} finally {
+			// The joins' right-side boxes were rented after the left's: release them first (one pool when a cache joins itself).
+			if (bindsArgs)
+				PreparedJoinArgs<TArgs>.Exit(in scope);
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
 		}
 	}
@@ -219,18 +223,22 @@ internal static class PreparedReplay {
 	// runs the indexed-inner narrowing so inner joins count matched lefts only.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static int CountJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(
-		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args)
+		InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args, bool bindsArgs)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TArgs : struct {
+		var scope = bindsArgs ? PreparedJoinArgs<TArgs>.Enter(in args) : default;
 		var mark = ArgPredicatePool<TValue, TArgs>.Mark();
 		try {
 			var builder = WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(cache, in chain, in resolvers, manyCount, in args);
 			return builder.CountCoreJoined<TResult>();
 		} finally {
+			// The joins' right-side boxes were rented after the left's: release them first (one pool when a cache joins itself).
+			if (bindsArgs)
+				PreparedJoinArgs<TArgs>.Exit(in scope);
 			ArgPredicatePool<TValue, TArgs>.Reset(mark);
 		}
 	}
@@ -239,10 +247,10 @@ internal static class PreparedReplay {
 	private static CacheQueryBuilderCombined<ExecutableQuery<InMemoryDataCache<TKey, TValue>>, CacheQueryBuilderCoreCombined<TKey, TValue>, TKey, TValue, TResolverChain, TResult>
 		WrapJoined<TKey, TValue, TArgs, TChain, TResolverChain, TResult>(InMemoryDataCache<TKey, TValue> cache, in TChain chain, in TResolverChain resolvers, int manyCount, in TArgs args)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
-		where TResult : struct, IJoinResult<TValue>
+		where TResult : struct, IJoinResult
 		where TArgs : struct
 		=> new(new ExecutableQuery<InMemoryDataCache<TKey, TValue>>(cache), Into(cache, in chain, in args), resolvers, manyCount);
 }

@@ -35,7 +35,6 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 	public TValue[] ValuesArray { get; private set; }
 	public readonly Span<TValue> ValuesMutable => _values.Span.Slice(0, Count);
 
-
 	public ValueDictionary(bool shouldPool, int expectedCount, TKeyComparer comparer = default) {
 		var powerOf2Capacity = GetPowerOf2Capacity(expectedCount);
 		_capacityMask = powerOf2Capacity - 1;
@@ -258,10 +257,6 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		}
 	}
 
-	internal void TrimCount(int newCount) {
-		if (newCount < Count) Count = newCount;
-	}
-
 	internal void Crop(int skip, int take) {
 		var count = Count;
 		if (count <= 0) return;
@@ -282,7 +277,7 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		Count = take;
 	}
 
-	internal void SortAndCrop<TComparer>(TComparer comparer, int skip, int take) where TComparer : IComparer<TValue> {
+	internal void SortAndCrop<TComparer>(TComparer comparer, int skip, int take) where TComparer : IInComparer<TValue> {
 		var count = Count;
 		if (count <= 0) return;
 
@@ -290,8 +285,16 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		var valuesSpan = _values.Span.Slice(0, count);
 		// Stable: rows that compare equal keep their encounter order, the same tie rule the bounded
 		// paging plans apply, so the classic and bounded plans return the same rows for the same query.
-		StableSort.Sort(valuesSpan, keysSpan, comparer);
+		StableSort.SortInPlace(valuesSpan, keysSpan, comparer);
+		CropSorted(skip, take);
+	}
 
+	/// <summary>For a sort of its own: move these with <see cref="ValuesMutable" />, then call <see cref="CropSorted" />.</summary>
+	internal readonly Span<TKey> KeysMutable => _keys.Span.Slice(0, Count);
+
+	/// <summary>Keeps a page of the rows, which a sort has just moved, and finds them by key again.</summary>
+	internal void CropSorted(int skip, int take) {
+		var count = Count;
 		if (skip >= count) {
 			Count = 0;
 			Array.Fill(_metadata, -1, 0, _capacityMask + 1);

@@ -141,7 +141,7 @@ on the left emits its rows grouped by right key on the eager path (its fan-out c
 and a frozen chain that fuses it keeps the seed's order instead — the shape `PreserveEagerOrder` sends back
 to the replay.
 
-A `JoinMany` slot — the `QueryResults<TRight>` you read as `row.Right` — is a set. The eager resolver fills
+A `JoinMany` slot — the `QueryResults<TRight>` you read as `row.OrderLines` — is a set. The eager resolver fills
 it in the order the distinct rights were first recorded, the frozen fused fill in the bucket's order; with
 rights shared across lefts the two differ, and neither is a contract:
 

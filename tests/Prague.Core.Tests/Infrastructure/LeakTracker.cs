@@ -42,6 +42,12 @@ internal static class LeakTracker {
 				return new([..Live.Keys], Violations.Count);
 	}
 
+	/// <summary>The violations reported since <paramref name="baseline" /> was taken.</summary>
+	internal static string[] ViolationsSince(in LeakSnapshot baseline) {
+		lock (Violations)
+			return Violations.Skip(baseline.ViolationCount).ToArray();
+	}
+
 	internal static void AssertBalanced(in LeakSnapshot baseline) {
 		string[] violations;
 		lock (Violations)

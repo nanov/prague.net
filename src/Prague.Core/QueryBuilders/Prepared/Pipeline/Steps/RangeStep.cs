@@ -13,9 +13,9 @@ using Collections;
 ///   the bounds, O(1) against the eager O(|window|) tree walk (the `ListRange` row). Both bounds absent
 ///   is an inactive step. The key-side twin is a window walk; a plan that asks for it replays (§14.1).
 /// </summary>
-internal sealed class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
+internal class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBase<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TIndexKey : IComparable<TIndexKey>
 	where TArgs : struct {
 	private readonly CacheRangeIndex<TKey, TValue, TIndexKey> _index;
@@ -25,6 +25,13 @@ internal sealed class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBa
 		_index = index;
 		_bounds = bounds;
 	}
+
+	/// <summary>The step for <paramref name="index" />: one that checks presence first when it is over a nullable member.</summary>
+	internal static RangeStep<TKey, TValue, TIndexKey, TArgs> Create(CacheRangeIndex<TKey, TValue, TIndexKey> index,
+		Func<TArgs, (RangeValue<TIndexKey> From, RangeValue<TIndexKey> To)> bounds)
+		=> index.HasKey is { } hasKey
+			? new OptionalRangeStep<TKey, TValue, TIndexKey, TArgs>(index, bounds, hasKey)
+			: new RangeStep<TKey, TValue, TIndexKey, TArgs>(index, bounds);
 
 	public override NarrowerKind Kind => NarrowerKind.Range;
 
@@ -128,4 +135,24 @@ internal sealed class RangeStep<TKey, TValue, TIndexKey, TArgs> : PipelineStepBa
 
 		return true;
 	}
+}
+
+/// <summary>
+///   A range step over a nullable member's index: a value whose member is null has no key (the selector's
+///   value for it means nothing), so it is outside every window. Chosen when the plan is built; plain range
+///   steps keep their probe unchanged.
+/// </summary>
+internal sealed class OptionalRangeStep<TKey, TValue, TIndexKey, TArgs> : RangeStep<TKey, TValue, TIndexKey, TArgs>
+	where TKey : notnull, IEquatable<TKey>
+	where TValue : ICacheEquatable<TValue>
+	where TIndexKey : IComparable<TIndexKey>
+	where TArgs : struct {
+	private readonly Func<TKey, TValue, bool> _hasKey;
+
+	internal OptionalRangeStep(CacheRangeIndex<TKey, TValue, TIndexKey> index,
+		Func<TArgs, (RangeValue<TIndexKey> From, RangeValue<TIndexKey> To)> bounds, Func<TKey, TValue, bool> hasKey)
+		: base(index, bounds) => _hasKey = hasKey;
+
+	public override bool ProbeValue(TKey key, TValue value, in StepBinding binding)
+		=> _hasKey(key, value) && base.ProbeValue(key, value, in binding);
 }

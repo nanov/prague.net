@@ -8,7 +8,7 @@ Register via `AddPragueKafkaLiveness` / `AddPragueKafkaReadiness` on `IHealthChe
 
 ## Gotcha: MinBrokersUp needs statistics
 
-`MinBrokersUp` (default 1) requires `StatisticsEnabled = true` (now the default in `KafkaCachesGlobalOptions`) — librdkafka emits no broker-state info otherwise, leaving `BrokerUpCountUnsafe` at 0 and readiness permanently **Degraded**. Set `MinBrokersUp = 0` to disable that predicate when running without librdkafka statistics.
+`MinBrokersUp` (default 1) requires `KafkaStatisticsEnabled = true` (the default) — librdkafka emits no broker-state info otherwise, leaving `BrokerUpCountUnsafe` at 0 and readiness permanently **Degraded**. Set `MinBrokersUp = 0` to disable that predicate when running without librdkafka statistics.
 
 ## Gotcha: the endpoints are silent during the initial load
 

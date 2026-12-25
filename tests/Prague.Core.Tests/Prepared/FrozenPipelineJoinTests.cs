@@ -60,8 +60,8 @@ public class FrozenPipelineJoinTests {
 	private CacheKeyValueListIndex<int, PqOrder, int> _byQty = null!;
 	private CacheSymmetricUniqueIndex<int, PqOrder, int> _orderShipKey = null!;
 	private InMemoryDataCache<int, PqCustomer> _customers = null!;
-	// A right-side index, so a filter callback can narrow by index instead of by value: the one shape the
-	// build probe refuses to compile into a per-right check, and therefore the one that still replays.
+	// A right-side index, so a filter callback can narrow by index instead of by value: an outer JoinOne keeps
+	// its paired read after the pass for one (an Or too), an inner JoinOne replays.
 	private CacheKeyValueListIndex<int, PqCustomer, string> _customerByRegion = null!;
 	private InMemoryDataCache<int, PqCustomer> _customerCodes = null!;
 	private CacheUniqueIndex<int, PqCustomer, int> _codeByCustomer = null!;
@@ -624,7 +624,7 @@ public class FrozenPipelineJoinTests {
 		var one = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenIdClass()).JoinOne(_byCustomer, _customers);
 		var ties = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyClass()).JoinOne(_byCustomer, _customers);
 		var deep = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenIdClass()).JoinOne(_byCustomer, _customers).InnerJoinOne(_invoices).JoinOne(_shipments, _shipmentByOrder);
-		var mixed = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var mixed = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US")));
 		var (oneP, oneF) = (one.Build(), one.BuildFrozen());
 		var (tiesP, tiesF) = (ties.Build(), ties.BuildFrozen());
 		var (deepP, deepF) = (deep.Build(), deep.BuildFrozen());
@@ -643,8 +643,8 @@ public class FrozenPipelineJoinTests {
 			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenIdClass()).JoinOne(_byCustomer, _customers).InnerJoinOne(_invoices).JoinOne(_shipments, _shipmentByOrder), v, s, t),
 				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenIdClass()).JoinOne(_byCustomer, _customers).InnerJoinOne(_invoices).JoinOne(_shipments, _shipmentByOrder).Count(),
 				deepP, deepF, p, Three, "class comparer, three joins " + p);
-			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
-				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).Count(),
 				mixedP, mixedF, p, InvoiceCustomer, "class tie comparer, fused + unfused " + p);
 
 			// Consecutive pages of the tying deep chain partition the eager whole — the bounded contract.
@@ -744,17 +744,18 @@ public class FrozenPipelineJoinTests {
 	}
 
 	/// <summary>
-	///   The other half of the line the probe draws: a callback that narrows by INDEX is a set operation
-	///   over the pair set, not a test on one right, so the chain keeps its paired read and still gives
-	///   eager's answer. Pinned as a differential too, because the probe must not quietly compile away the
-	///   narrowing and keep only a predicate the callback never had.
+	///   An index narrowing in the callback intersects the pair set with the rights its index holds. On an outer
+	///   <c>JoinOne</c> that intersection is the measured-faster form, so the join keeps its paired read and runs it
+	///   after the pass, over the rows the pass formed; the rest of the chain stays on the pipeline. Pinned as a
+	///   differential, because a narrowing answered differently from the index would quietly change the rows.
 	/// </summary>
 	[Test]
-	public void Filtered_IndexNarrowing_DoesNotFuse_AndStillMatchesEager() {
+	public void Filtered_IndexNarrowing_KeepsPairedRead_AndStillMatchesEager() {
 		var q = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
 		var frozen = q.BuildFrozen();
 		var prepared = q.Build();
-		Assert.That(frozen.Plan.Executor, Is.EqualTo("Replay"), "an index narrowing is not a per-right check");
+		Assert.That(frozen.Plan.Executor, Is.EqualTo("Pipeline"), "the narrowing runs after the pass");
+		Assert.That(frozen.Explain(), Does.Contain("fused: 0, unfused: 1"));
 		foreach (var p in new[] { 0, 3, 5 })
 			foreach (var (skip, take) in Pages) {
 				AssertSameJoined(Eager(_orders.Query().UseIndex(_byProduct, p).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), Variant.ExecutePooled, skip, take),
@@ -763,17 +764,77 @@ public class FrozenPipelineJoinTests {
 			}
 	}
 
+	/// <summary>An <c>Or</c> in the callback is a union over the pair set, not a test on one right: the join keeps its paired read, after the pass.</summary>
+	[Test]
+	public void Filtered_Or_DoesNotFuse_AndStillMatchesEager() {
+		var q = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US")));
+		var frozen = q.BuildFrozen();
+		Assert.That(frozen.Plan.Executor, Is.EqualTo("Pipeline"), "an outer Or-filtered join runs after the pass");
+		Assert.That(frozen.Explain(), Does.Contain("fused: 0, unfused: 1"));
+		foreach (var p in new[] { 0, 3, 5 })
+			foreach (var (skip, take) in Pages)
+				AssertSameJoined(Eager(_orders.Query().UseIndex(_byProduct, p).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))), Variant.ExecutePooled, skip, take),
+					frozen.ExecutePooled(p, skip, take), Customer);
+	}
+
 	/// <summary>
-	///   A filter that mixes a value predicate with an index narrowing must not fuse EITHER half: the probe
-	///   sees the narrowing and refuses the whole callback, or the fused fill would apply the predicate and
-	///   silently drop the narrowing.
+	///   An unfused outer <c>JoinOne</c> runs after the pass wherever it sits: behind a fused join, and behind a
+	///   classic <c>Sort</c> over the joined row (the fill writes the sorted-on slot first, then the walk sorts and
+	///   runs the paired read in chain order, as eager does).
 	/// </summary>
 	[Test]
-	public void Filtered_PredicateAndIndexNarrowing_DoesNotFuse() {
+	public void Filtered_Or_ChainedAndBehindAJoinedRowSort_MatchesEager() {
+		var chained = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US")));
+		var sorted = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US")));
+		var chainedF = chained.BuildFrozen(EagerOrder);
+		var sortedF = sorted.BuildFrozen();
+		Assert.That(new[] { chainedF.Explain(), sortedF.Explain() }, Has.All.Contain("executor: Pipeline").And.Contain("fused: 1, unfused: 1"));
+		var chainedP = chained.Build();
+		var sortedP = sorted.Build();
+		foreach (var p in new[] { 0, 3, 5 }) {
+			AssertParity((v, s, t) => Eager(_orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).Count(),
+				chainedP, chainedF, p, InvoiceCustomer, "chained " + p);
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).Count(),
+				sortedP, sortedF, p, InvoiceCustomer, "behind a joined-row sort " + p);
+		}
+	}
+
+	/// <summary>An outer <c>JoinOne</c> narrowed by an index keeps its paired read behind each kind of sort.</summary>
+	[Test]
+	public void Filtered_IndexNarrowing_BehindEachSort_MatchesEager() {
+		var bounded = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var classic = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var joined = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var (boundedP, boundedF) = (bounded.Build(), bounded.BuildFrozen());
+		var (classicP, classicF) = (classic.Build(), classic.BuildFrozen());
+		var (joinedP, joinedF) = (joined.Build(), joined.BuildFrozen());
+		Assert.That(new[] { boundedF.Explain(), classicF.Explain(), joinedF.Explain() }, Has.All.Contain("executor: Pipeline").And.Contain("fused: 1, unfused: 1"));
+		foreach (var p in new[] { 0, 3, 5 }) {
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				boundedP, boundedF, p, InvoiceCustomer, "bounded " + p);
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				classicP, classicF, p, InvoiceCustomer, "classic " + p);
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				joinedP, joinedF, p, InvoiceCustomer, "behind a joined-row sort " + p);
+		}
+	}
+
+	/// <summary>
+	///   A filter that mixes a value predicate with an index narrowing keeps BOTH halves: the join keeps its paired
+	///   read (the narrowing), which runs the predicate too, so neither is dropped.
+	/// </summary>
+	[Test]
+	public void Filtered_PredicateAndIndexNarrowing_KeepsBothHalves() {
 		var q = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p)
 			.JoinOne(_byCustomer, _customers, q => q.Where(static c => c.Id % 2 == 0).UseIndex(_customerByRegion, "EU"));
 		var frozen = q.BuildFrozen();
-		Assert.That(frozen.Plan.Executor, Is.EqualTo("Replay"), "one narrowing refuses the whole callback");
+		Assert.That(frozen.Plan.Executor, Is.EqualTo("Pipeline"), "the paired read runs after the pass");
+		Assert.That(frozen.Explain(), Does.Contain("fused: 0, unfused: 1"));
 		foreach (var p in new[] { 0, 3, 5 })
 			AssertSameJoined(
 				Eager(_orders.Query().UseIndex(_byProduct, p).JoinOne(_byCustomer, _customers, q => q.Where(static c => c.Id % 2 == 0).UseIndex(_customerByRegion, "EU")), Variant.ExecutePooled, 0, int.MaxValue),
@@ -783,7 +844,7 @@ public class FrozenPipelineJoinTests {
 	// ── (e) Executor selection and Explain ────────────────────────────────────────
 
 	[Test]
-	public void Executor_FusedShapesTakeThePipeline_FilteredReplays_JoinManyAdmitted_MixedStepSixShapeKeepsTheMask() {
+	public void Executor_FusedShapesTakeThePipeline_UnfusedOuterOneAfterThePass_JoinManyAdmitted_MixedStepSixShapeKeepsTheMask() {
 		const string region = "EU";
 		Assert.Multiple(() => {
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "unsorted fused");
@@ -797,12 +858,14 @@ public class FrozenPipelineJoinTests {
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, static q => q.Where(static c => c.Region == "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a value-predicate filter compiles to a per-right check and fuses (step 3c)");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, static (q, r) => q.Where(c => c.Region == r), region).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "…the arg-carrying overload too: the arg is closed over at build");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).JoinOne(_byCustomer, _customers, static q => q.Where(static c => c.Region == "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a fused join chained with a filtered one, unsorted");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "a filter that narrows by INDEX is not a per-right check and still replays");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "one unfusable join outside the step-6 shape replays the chain");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).Sort(new ByQtyThenId()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a classic Sort over the left value is the step-6 shape too since step 8 (its finite pages take the bounded flow)");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "a Sort over the joined row is not");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "the step-6 shape keeps its unfused paired read");
-			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).InnerJoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "an unfusable inner join replays");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "an outer join narrowed by INDEX keeps its paired read, after the pass");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).InnerJoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "…an inner one replays, whose narrowing drops the lefts before the walk reads them");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "an Or is a set operation, not a per-right check: the outer join runs it after the pass");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "…chained behind a fused join too");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).Sort(new ByQtyThenId()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a classic Sort over the left value is the step-6 shape too since step 8 (its finite pages take the bounded flow)");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "…and behind a Sort over the joined row");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "the step-6 shape keeps its unfused paired read");
+			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).InnerJoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen().Plan.Executor, Is.EqualTo("Replay"), "an unfusable inner join replays");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).SortBounded(new ByQtyThenId()).InnerJoinOne(_invoices, static q => q.Where(static i => i.Id % 2 == 0)).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "…while a value-predicate inner filter fuses (step 3c)");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "JoinMany: admitted, its fan-out after the pass (step 8; FrozenPipelineJoinManyTests)");
 			Assert.That(_orders.Prepare().UseIndex(_byProduct, 1).JoinOne(_invoices).JoinMany(_lines, _lineByOrder).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a JoinMany anywhere in the chain");
@@ -810,15 +873,15 @@ public class FrozenPipelineJoinTests {
 			Assert.That(_orders.Prepare().Or(b => b.UseIndex(_byProduct, 1), b => b.UseIndex(_byProduct, 2)).JoinOne(_invoices).BuildFrozen().Plan.Executor, Is.EqualTo("Pipeline"), "a composite narrowing (step 4)");
 		});
 
-		// The mixed step-6 shape: the PK join is fused in the pass, the filtered left-symmetric join keeps
+		// The mixed step-6 shape: the PK join is fused in the pass, the Or-filtered left-symmetric join keeps
 		// its paired read over the page rows (the mask), on the bounded and the classic (unbounded) page.
-		var mixed = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).BuildFrozen();
-		var mixedPrepared = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Build();
+		var mixed = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).BuildFrozen();
+		var mixedPrepared = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).Build();
 		Assert.That(mixed.Plan.Executor, Is.EqualTo("Pipeline"));
 		Assert.That(mixed.Explain(), Does.Contain("joins: 2 (fused: 1, unfused: 1"));
 		foreach (var p in new[] { 0, 3, 5 })
-			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
-				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.Or(b => b.UseIndex(_customerByRegion, "EU"), b => b.UseIndex(_customerByRegion, "US"))).Count(),
 				mixedPrepared, mixed, p, InvoiceCustomer, "mixed step-6 " + p);
 
 		var unsorted = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).InnerJoinOne(_invoices).JoinOne(_byCustomer, _customers).BuildFrozen();

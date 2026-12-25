@@ -24,7 +24,7 @@ public readonly struct GuardArms<TPrev, TArm, TKey, TValue, TArgs> : IOpenMatchA
 	where TPrev : struct, IOpenMatchArms<TKey, TValue, TArgs, NoTag>
 	where TArm : struct, INarrowerChain<TKey, TValue, TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	private readonly TPrev _prev;
 	private readonly Func<TArgs, bool> _guard;
@@ -69,7 +69,7 @@ public readonly struct GuardArms<TPrev, TArm, TKey, TValue, TArgs> : IOpenMatchA
 /// </summary>
 public readonly struct GuardMatchNarrower<TKey, TValue, TArgs, TArms> : INarrower<TKey, TValue, TArgs>, IBranchSelectorSource<TArgs>
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArms : struct, IClosedMatchArms<TKey, TValue, TArgs, NoTag>
 	where TArgs : struct {
 	private readonly TArms _arms;

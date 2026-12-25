@@ -3,13 +3,12 @@ namespace Prague.Core.Utils;
 using System.Runtime.CompilerServices;
 
 /// <summary>
-/// Universal struct cloner that implements ICloner&lt;T&gt;.
-/// Handles reference types (ICacheClonable), QueryResults (clone elements), and value types (no-op).
-/// All branches are JIT constants — dead code is eliminated.
+///   Copies one row for the <c>Cloned</c> terminals. The engine does not require rows to be clonable: a row type without
+///   <see cref="ICacheClonable{T}" /> cannot be changed, so the copy shares it.
 /// </summary>
-public struct AutoCloner<T> : ICloner<T> {
+internal static class RowCloner {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref T value) => Cloner<T>.Clone(ref value);
+	public static T Clone<T>(T value) => value is ICacheClonable<T> ? ((ICacheClonable<T>)value).Clone() : value;
 }
 
 internal static class Cloner<T> {
@@ -49,34 +48,6 @@ internal static class SlotCloner<T> {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static void Clone(ref T value) => _action(ref value);
-}
-
-internal static class QueryResultsCloner<T> {
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static void Clone(ref QueryResults<T> results) {
-		if (!typeof(T).IsAssignableTo(typeof(ICacheClonable<T>)))
-			return;
-		var span = results.AsSpan();
-		for (var i = 0; i < span.Length; i++)
-			span[i] = Unsafe.As<T, ICacheClonable<T>>(ref span[i]).Clone();
-	}
-}
-
-internal struct QueryResultsElementCloner<T> : ICloner<QueryResults<T>> {
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref QueryResults<T> source) => source.CloneElements();
-}
-
-internal struct NoCloner<T> : ICloner<T> {
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref T value) { }
-}
-
-internal struct CacheClonableCloner<T> : ICloner<T> where T : ICacheClonable<T> {
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Clone(ref T source) => source = source.Clone();
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static void CloneInPlace(ref T source) => source = source.Clone();
 }
 
 internal struct UnsafeCacheClonableCloner<T> : ICloner<T> {

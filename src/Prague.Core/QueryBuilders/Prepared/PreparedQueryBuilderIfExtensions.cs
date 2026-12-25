@@ -53,7 +53,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedConditionalBranch<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TSub>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> branch)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TSub : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -82,7 +82,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedConditionalBranch<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TElse>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> otherwise)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TThen : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -109,7 +109,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedConditionalBranch<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TSub>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> branch)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TSub : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -138,7 +138,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedConditionalBranch<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TElse>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> otherwise)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TThen : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -165,7 +165,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedNarrowOnly<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TSub>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> branch)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TSub : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -194,7 +194,7 @@ public static class PreparedQueryBuilderIfExtensions {
 				CacheQueryBuilderCombined<PreparedNarrowOnly<TCache>,
 					PreparedNarrowers<TKey, TValue, TArgs, TElse>, TKey, TValue, Resolvers<BaseResolver<TKey, TValue>>, TValue>> otherwise)
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TThen : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -231,7 +231,7 @@ public static class PreparedQueryBuilderIfExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TSub : struct, INarrowerChain<TKey, TValue, TArgs>
@@ -273,7 +273,7 @@ public static class PreparedQueryBuilderIfExtensions {
 		where TDiscriminator : struct, IIndexNarrower
 		where TBranchDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TThen : struct, INarrowerChain<TKey, TValue, TArgs>

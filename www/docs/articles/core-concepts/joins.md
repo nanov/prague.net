@@ -71,7 +71,7 @@ The reverse side of a many-to-one yields the many as a nested `QueryResults<T>`:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#reverse-join)]
 
-When only the number of rights matters, `CountJoinWith{X}` yields the count as `int` without materialising the rights; `InnerCountJoinWith{X}` drops zero counts. Both take the same filter overloads as `JoinWith{X}`; the nested continuation form has no count variant:
+When only the number of rights matters, `CountJoinWith{X}` yields the count as a `JoinCount<X>` without materialising the rights. It reads as an `int` (`int n = row.OrderCount`), and the `X` keeps two count slots apart; `InnerCountJoinWith{X}` drops zero counts. Both take the same filter overloads as `JoinWith{X}`; the nested continuation form has no count variant:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#count-join)]
 
@@ -81,15 +81,27 @@ A one-to-one yields `TRight?` from either side; a one-to-many yields `QueryResul
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#one-to-many)]
 
-Caches created through `DataCacheRegistryBuilder` or `AddKafkaCaches` are joined automatically; stand-alone `new XxxCache()` instances need `leftCache.AddJoinedCaches(rightCache, …)` once before joining — the generated signature takes exactly the caches the left's foreign keys point at:
+Caches created through `DataCacheRegistryBuilder` or `AddPragueCaches` are joined automatically; stand-alone `new XxxCache()` instances need `leftCache.AddJoinedCaches(rightCache, …)` once before joining — the generated signature takes exactly the caches the left's foreign keys point at:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#standalone-wiring)]
 
-Chained joins are supported up to 15 slots per query:
+Chained joins are supported up to 15 joins per query, a row of 16 slots:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/Joins.cs#chained-joins)]
 
-Each `JoinWith{X}` appends a typed slot; the result element type is `JoinResult<Order, Customer?, Shipment?>`. The fields are `Left`, `Right` (the first joined slot — there is no `Right1`), `Right2`, `Right3`, … Pooled join results rent one shared buffer; a single `Dispose()` on the outer `QueryResults` returns everything.
+Each `JoinWith{X}` appends a typed slot; the result element type is `JoinResult<Order, Customer?, Shipment?>`. Read the slots by table name:
+
+| Slot | Name | Example |
+| --- | --- | --- |
+| the root row | the type | `row.Order` |
+| one-to-one | the type | `row.Customer` |
+| one-to-many | its English plural | `row.OrderLines`, `row.Categories`, `row.People` |
+| count | the type and `Count` | `row.OrderCount` |
+| a name already used | numbered in slot order | `row.Category`, `row.Category2` |
+
+A type name that is already plural or has no plural is kept: `row.OrderDetails`, `row.News`. The generator emits the names for the `JoinWith{X}` chains it finds in your project, and they need C# 14. The positions work everywhere: `Left`, `Right` (the first joined slot — there is no `Right1`), `Right2`, `Right3`, … Use them where no name is generated: a `JoinOne` / `JoinMany` call with an index, a generic helper, or a table named after a member of `JoinResult` (`Size`, `Clone`).
+
+Pooled join results rent one shared buffer; a single `Dispose()` on the outer `QueryResults` returns everything.
 
 ## Filtering the right side
 

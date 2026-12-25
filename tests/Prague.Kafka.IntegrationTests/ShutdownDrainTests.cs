@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Prague.Core;
 
 /// <summary>
 ///   #48: the host's shutdown token is the only bound on an after-handler that will not return, and
@@ -160,9 +161,9 @@ public class ShutdownDrainTests {
 		services.AddLogging(b => b.AddProvider(logs).SetMinimumLevel(LogLevel.Debug));
 		if (afterHandler is not null)
 			services.AddSingleton(afterHandler);
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
-		});
+		}));
 		return services;
 	}
 

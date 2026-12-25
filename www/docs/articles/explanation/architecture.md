@@ -29,8 +29,8 @@ For the `Order` entity used across these docs it writes, per type:
 | `…Order.Clone.g.cs` | `partial class Order : ICacheClonable<Order>, IDataCacheItem<string, Order>` — `Clone()` and the `__PragueMetadata__` (Kafka timestamp and offset) slot |
 
 and once per assembly: `CacheEqualityHelper_{Assembly}` and `CacheCloneHelper_{Assembly}` (the bodies the
-partials delegate to), a `DataCachesResolver` for `System.Text.Json`, the `Add{Xxx}Cache(…)` builder
-methods for `AddKafkaCaches`, and one `.GlobalIndex.g.cs` per `IDataCacheGlobalLastUpdateIndex` type.
+partials delegate to), a `DataCachesResolver` for `System.Text.Json`, the `Add{Cache}(…)` and
+`AddInternal{Cache}()` shorthands for `AddKafka`'s builder (`AddOrderCache()`, …), and one `.GlobalIndex.g.cs` per `IDataCacheGlobalLastUpdateIndex` type.
 
 The `OrderCache` partial holds:
 
@@ -46,7 +46,7 @@ The `OrderCache` partial holds:
   *discriminator* — names `OrderCache`.
 - `ByCreatedAtComparer`, one `IComparer<Order>` per `[DataCacheSort]`.
 - `AddJoinedCaches(...)` and `AddGlobalIndexes(...)`, which the `DataCacheRegistryBuilder` and
-  `AddKafkaCaches` call for you.
+  `AddPragueCaches` call for you.
 
 `OrderCacheQueryExtensions` is where the fluent surface lives: `WithCustomerId(int)`, `WithStatus(…)`,
 `WithCreatedAtUnixMs(q => q.Gte(…))`, `WithSettledAtUnixMs()` / `WithoutSettledAtUnixMs()`, `WithKey`,
@@ -200,8 +200,12 @@ hand you the cache's own instances — treat them as read-only.
   benchmark machine.
 - **`Pipeline`** — every other *simple* plan the `PipelinePlanner` accepts (Unique, Many, Range, key-set and
   last-updated steps, `Or` / `If` / `Match` over them, with or without `Sort` / `SortBounded`), and every
-  *joined* plan whose joins fuse — a `JoinOne` with no filter callback or one the build-time probe reduced
-  to a pure value predicate, and every `JoinMany`. Per execution it binds the arguments into each step,
+  *joined* plan the planner accepts: a `JoinOne` with no filter callback or only `Where` predicates fuses
+  into the pass; an outer `JoinOne` whose callback narrows by an index (or an `Or`) keeps its paired read
+  and runs it after the pass, over the rows the pass formed; every `JoinMany` and count join is admitted,
+  fused with any filter the build-time probe compiled into a test on each right (an `Or` does not
+  compile). An inner `JoinOne` narrowed by an index replays: its narrowing drops lefts before they are
+  read. Per execution it binds the arguments into each step,
   **picks a seed** — by default the step with the smallest cardinality signal for *these* arguments
   (a Unique step's 0/1 beats everything; a Many bucket's live count and a Range window's tree estimate
   compete, the estimate winning only when twice it is still smaller) — copies the seed's keys out once
@@ -225,7 +229,7 @@ the backing array in place. Whether the array is pooled is recorded inside the s
 
 **Ownership is the whole story.** A pooled result owns one rented array plus, for joins, a
 `QueryResultsDisposer` holding the child buffers — a `JoinMany` fills every left's slot from one shared
-buffer partitioned by the recorded pair counts, and the slot you read as `row.Right` (a
+buffer partitioned by the recorded pair counts, and the slot you read as `row.OrderLines` (a
 `QueryResults<TRight>`) is a window into it. One `Dispose()` on the outer result returns everything.
 `Dispose()` writes through the `readonly` fields to null the array reference and zero the disposer's
 count, so disposing the same variable twice is harmless — but a *copy* of the struct taken before the

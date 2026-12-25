@@ -99,4 +99,21 @@ public class SelectorFkCompositeTargetReproTests {
 			Assert.That(row.Right!.Name, Is.EqualTo("WebProduct"));
 		}
 	}
+
+	// The callback overload was not generated when the joined cache's key is a tuple: the comma inside the key split it.
+	[Test]
+	public void PreparedFilteredJoin_OverACompositeKey_MatchesTheEagerFilter() {
+		var frozen = _orders.Prepare<int>()
+			.JoinWithCatalogProductRepro(static q => q.Where(static (p, in minLength) => p.Name.Length >= minLength))
+			.BuildFrozen();
+
+		foreach (var minLength in new[] { 1, 11 }) {
+			var eager = _orders.Query().JoinWithCatalogProductRepro(q => q.Where(p => p.Name.Length >= minLength)).Execute();
+			var expected = eager.ToDictionary(static r => r.Left.Id, static r => r.Right?.Name);
+			var actual = frozen.Execute(minLength).ToDictionary(static r => r.Left.Id, static r => r.Right?.Name);
+
+			Assert.That(actual, Is.EquivalentTo(expected));
+			Assert.That(actual[_b1], Is.EqualTo(minLength == 1 ? "WebProduct" : null));
+		}
+	}
 }

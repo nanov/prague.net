@@ -12,7 +12,7 @@ www/docs/articles/**. Design specs: docs/superpowers/specs/.
 
 0. ONE-PARAGRAPH SUMMARY
 ------------------------
-Prague is an in-process, in-memory event cache for .NET (net9.0, net10.0 and net11.0, C# 14). You annotate a
+Prague is an in-process, in-memory event cache for .NET (net10.0 and net11.0, C# 14). You annotate a
 `partial` POCO with [DataCache]; a Roslyn source generator emits a strongly typed cache class
 ("XxxCache") with index storage, a fluent compile-time-checked Query() builder, a Prepare() builder
 for build-once/execute-many queries, generated deep equality (CacheEquals) and Clone(). Caches are
@@ -30,17 +30,61 @@ Prague.Core       runtime: InMemoryDataCache<TKey,TValue>, indices, query engine
                   queries, joins, QueryResults<T>, DataCacheRegistry.
 Prague.Attributes the attributes, namespace Prague.Core (yes: the attributes live in namespace
                   Prague.Core even though the package is Prague.Attributes).
+Prague.Primitives what a cached type is declared with, namespace Prague.Core, comes with Prague.Core: read-only
+                  collections PragueList<T> (List<T> on the wire) and PragueArray<T> (T[] on the wire),
+                  PersistenceInfo, ICacheEquatable<T>, IDataCacheItem<TKey,TValue>. For
+                  [PragueCacheSource] rows; not supported as members of [DataCache] types.
 Prague.Codegen    source generator, netstandard2.0, referenced as analyzer.
-Prague.Kafka      AddKafkaCaches DI, raw zero-copy consumer/producer on the Nanov.Kafka fork
+Prague.DependencyInjection  services.AddPragueCaches(c => c.AddCache<OrderCache>(), o => o.CollectStatistics = true):
+                  IDataCacheRegistry singleton + one singleton per added cache. Repeated calls add up.
+Prague.Kafka      AddKafka (on the AddPragueCaches builder), raw zero-copy consumer/producer on the Nanov.Kafka fork
                   (namespace Nanov.Kafka), filters, health checks, OpenTelemetry.
-Prague.Api        MapPragueEndpoints(): GET /prague, /prague/{CacheName}, /prague/{CacheName}/{id}.
+Prague.Api        MapPragueEndpoints(): GET /prague (feeds -> caches statistics, from PragueFeedsStatistics),
+                  /prague/{CacheName}, /prague/{CacheName}/{id}. Depends on Core + DependencyInjection, not Kafka.
 Prague.Api.UI     AddPragueUI()/MapPragueUI(): MudBlazor UI over Prague.Api.
 
 Consumer projects: `using Prague.Core;` for everything (attributes, cache types, query extensions).
 
 
-2. DECLARING A CACHE (attributes, exact forms)
-----------------------------------------------
+2a. DECLARING A CACHE: [PragueCacheSource] (use this for new caches; needs C# 14)
+--------------------------------------------------------------------------------
+Rows cannot be changed at any depth. Example:
+  [PragueCacheSource(Topic = "shop.orders")]       // also CacheName = "...", Producible = false (read-only)
+  public partial class Order {
+    [PragueCacheKey, PragueField(1)] public long Id { get; init; }
+    [PragueCacheForeignKey<User>, PragueField(2)] public long BuyerId { get; init; }
+    [PragueCacheForeignKey<User>, PragueField(3)] public long SellerId { get; init; }
+    [PragueField(4)] public PragueList<Line> Lines { get; init; }
+  }
+  public partial class Line { [PragueField(1)] public int Quantity { get; init; } }   // held classes: no [PragueCacheSource]
+On the topic (compile error CACHE066, only with Prague.Kafka): every member that holds a value, in held classes/structs too, has one of
+  [PragueField(n)] in the message, n from 1, never changed or reused; [PragueCacheHeader("name")] header only, add [PragueField(n)] for both;
+  [PragueCacheFromTimestamp]; [PragueIgnore] not on the topic. Computed members need nothing.
+  Header and timestamp work only on the cache's own row class; members of held and derived classes need a number.
+  Base class with derived classes: [PragueUnion<Card>(0), PragueUnion<Transfer>(1)] on the base, one per non-abstract class.
+  No MessagePack attributes; Prague generates that code. Converting: [Key(0)] -> [PragueField(1)] (add one), same bytes.
+  A topic written by a [DataCache] class without [Key(n)] holds names: it needs a new topic, not just numbers.
+Rules (compile errors CACHE059-065): partial; init or get-only properties; PragueList<T>/PragueArray<T>, never
+  List<T>, T[], maps, sets, object or interfaces (nor inside a struct or tuple); no non-public stored properties; one non-nullable key (composite: a computed tuple property);
+  not sealed and no `required` unless Producible = false; never mix with [DataCache...] attributes.
+Member attributes: [PragueCacheKey], [PragueCacheUnique], [PragueCacheIndex], [PragueCacheIndex(Range = true)],
+  [PragueCacheForeignKey<T>], [PragueCacheIgnoreEquality], [PragueCacheHeader("name")], [PragueCacheFromTimestamp].
+Edit:   var u = row.ToUpdate(); u.Lines[0].Quantity = 2; cache.AddOrUpdate(u);   // OrderUpdate : Order, one allocation
+        Do not touch u after the write: it IS the stored row. No Clone(), no ExecuteClone().
+        cache.AddOrUpdate(update, static (next, current) => next.Version = (current?.Version ?? 0) + 1);
+Filter: WithX/WithoutX, no index attribute needed, on string, enum, bool, char, Guid, DateTime, DateTimeOffset, decimal, integers
+        except sbyte/ushort, and lists of these. Other types (double, float, TimeSpan, DateOnly, ...) need [PragueCacheIndex], as
+        do queries the generator cannot see. WithoutX(value) needs a constant and does not exist for decimal, Guid and dates.
+Join:   a foreign key gives both directions; no relation type is declared. Unique field -> one row, else QueryResults.
+        One link to a table: orders.Query().JoinWithUser() -> row.Order, row.User; users.Query().JoinWithOrder() -> row.Orders.
+        Two links: JoinWithUserByBuyerId() -> row.Buyer; users.Query().JoinWithOrderByBuyerId() -> row.OrdersByBuyer.
+Kafka:  builder.AddOrderCache() / AddOrderCache("topic") / AddInternalOrderCache().
+Read-only cache in tests: ((IDataCache<long, Order>)cache).AddOrUpdate(row).
+Missing here, use [DataCache]: global last-update index, nullable or selector foreign keys, value indexes, sort attribute,
+  string interning, dictionaries/sets, [DataCache<T>], [DataCacheFrom<T>].
+
+2b. DECLARING A CACHE: [DataCache] (older; works, reports warning CACHE070, will be removed later)
+--------------------------------------------------------------------------------------------------
 Rules that are compile errors or silent failures if broken:
   * Every [DataCache] class MUST be `partial`.
   * Exactly one property carries [DataCacheKey]. TKey : notnull, IEquatable<TKey>.
@@ -103,9 +147,37 @@ Attributes (all in namespace Prague.Core):
   [DataCacheHeader("header-name")]              property. Filled from a Kafka header (MessagePack-first
                                                 numeric SerDe for int/long).
   [DataCacheFrom<TSource>]                      class. IDE refactoring helper: copy properties from TSource.
-  [DataCacheJsonSerializables]                  emits nothing today. JSON for QueryResults<T>: the generated
-                                                {RootNamespace}.Serialization.DataCachesResolver and
-                                                services.ConfigureDataCachesJsonOptions() (ASP.NET Core).
+  [DataCache(DeriveIndexes = true)]             class. EXPERIMENTAL. No index attributes needed: the
+                                                indexes are generated from the WithX calls that use the
+                                                cache (see "Derived indexes" below).
+  [DataCacheUnique]                             property. On a DeriveIndexes cache: no two rows share the
+                                                value, so an equality use gets a unique index.
+
+Derived indexes (EXPERIMENTAL, [DataCache(DeriveIndexes = true)]):
+  * Every member of a supported type gets the WithX overloads an indexed member gets, prepared and
+    eager. Types: int, long, short, byte, uint, ulong, decimal, char, bool, string, enums, DateTime,
+    DateTimeOffset, Guid and their nullable forms; List<T>/T[] of a non-nullable one of those.
+    Overloads: WithX(v) / In always; range overloads when orderable (not enums); WithX() / WithoutX()
+    on a nullable scalar; WithoutX(constant) on a scalar except decimal/DateTime/DateTimeOffset/Guid;
+    WithX(element) on a collection, and nothing else.
+  * Each project records its WithX uses as hidden [assembly: PragueIndexUse(...)] attributes. The
+    executable (OutputType=Exe, test projects included) generates the indexes from its own uses and
+    every referenced assembly's; a [ModuleInitializer] registers them before any cache is built.
+    Unused members get no index.
+  * Index per use: equality → many (unique with [DataCacheUnique]); range → range; WithX() / WithoutX()
+    on a nullable → key set; constant bounds (q => q.Gt(0)) → key set of those rows, as
+    [DataCacheValueIndex]; WithoutX(constant) → key set, as [DataCacheNoValueIndex]; collection →
+    element index. Same index types and comparisons as the attributes.
+  * A query the executable was not compiled with throws InvalidOperationException when built.
+  * CACHE056 (warning): a WithX on a cache this project generates whose builder cannot be traced to a
+    cache type written in source; nothing recorded. CACHE057 (warning): WithoutX with a non-constant.
+  * Explicit index attributes still work beside it and keep their own WithX.
+  * FK indexes (direct- and dual-form) are derived from their joins, either side, and With{Fk} calls.
+  * Not derived yet: [DataCache<TExternal>], JoinOne/JoinMany given an index directly.
+
+JSON for QueryResults<T>: every project with a [DataCache] type gets the generated
+{RootNamespace}.Serialization.DataCachesResolver, plus services.ConfigureDataCachesJsonOptions()
+when ASP.NET Core is referenced.
 
 DataCacheJoinType: OneToOne, OneToMany (legacy, target's perspective), ManyToOne (canonical, FK
 holder's perspective).
@@ -135,7 +207,7 @@ InvoiceNumber (Unique), sort "ByPriority":
     const string TopicNameTemplate; string TopicTemplate
     IQueryParser<Order> QueryParser                 .StringQueryPooled("customerId=42&total>100")
     void AddJoinedCaches(...)                       only when this cache has FK joins; the registry /
-                                                    AddKafkaCaches call it for you
+                                                    AddKafka call it for you
   Query builder extension methods on OrderCache's builder:
     WithOrderId(...) / WithKey(...)                 by primary key
     WithCustomerId(T) | (T? — null skips the lane) | (ReadOnlySpan<T>) | (T[]) | (List<T>)   multi = OR
@@ -148,7 +220,7 @@ InvoiceNumber (Unique), sort "ByPriority":
     UpdatedAfter(long|DateTimeOffset [, out long max]); window and arg forms on the prepared builder
                                                     only when a global last-update index sits on the PK
     JoinWith{T}() / InnerJoinWith{T}()              from FKs, 3 overloads each (no filter, filter, filter+arg)
-    CountJoinWith{T}() / InnerCountJoinWith{T}()    for every JoinWith{T} with a QueryResults slot: slot is int (right count), same 3 overloads
+    CountJoinWith{T}() / InnerCountJoinWith{T}()    for every JoinWith{T} with a QueryResults slot: slot is JoinCount<T> (right count), same 3 overloads
   partial class Order : ICacheEquatable<Order>, ICacheClonable<Order>
     bool CacheEquals(Order? other); int CacheGetHashCode(); Order Clone()
   With Prague.Kafka referenced, extension methods:
@@ -171,7 +243,7 @@ InvoiceNumber (Unique), sort "ByPriority":
 
 Generated files are under obj/ (never committed, never edited). Prague.Core also ships T4-generated
 JoinQueryBuilders.generated.cs / JoinResults.generated.cs (combinatorial join builders; a query chains
-at most MaxJoins = 5 joins, result structs go to MaxJoinResults = 15 slots). Never hand-edit *.generated.cs.
+at most MaxJoins = 15 joins, result structs go to MaxJoinResults = 15 slots past the left). Never hand-edit *.generated.cs.
 
 
 4. WRITING
@@ -253,7 +325,8 @@ one sport type) is ManyToOne; a OneToOne index keeps one holder per key, so its 
 Result rows: JoinResult<TLeft, T1 [, T2, ...]> with fields `Left`, `Right` (FIRST joined slot — not
 Right1), `Right2`, `Right3`, ... Outer join → slot null / empty when no match; InnerJoinWith{T}
 drops the row instead.
-Count form: where JoinWith{T} yields QueryResults<TRight>, CountJoinWith{T}() yields the count as int
+Count form: where JoinWith{T} yields QueryResults<TRight>, CountJoinWith{T}() yields the count as JoinCount<TRight>:
+an int's layout, converts to int implicitly (int n = r.BookCount), equals a boxed int; T only tells count slots apart
 (InnerCountJoinWith{T}() drops zero counts); same filter overloads; eager, prepared and frozen alike;
 unfiltered it is one index-bucket read per left, no rights materialised. No nested-continuation form.
 Filter overloads: .JoinWith{T}(q => q.WithStatus(x)) and .JoinWith{T}(static (q, arg) => ..., arg).
@@ -261,10 +334,16 @@ The callback gets a NON-executable builder: only WithXxx / UseIndex / Or; no Whe
 Lower level for raw caches: .JoinOne(rightCache, ...) / .InnerJoinOne / .JoinMany / .InnerJoinMany /
 .CountJoin / .InnerCountJoin (+ Collection / CollectionForward variants) —
 pass the cache WRAPPER, not rightCache.Query().
-Wiring: caches built by DataCacheRegistryBuilder or AddKafkaCaches are joined automatically;
+Wiring: caches built by DataCacheRegistryBuilder or AddKafka are joined automatically;
 `new XxxCache()` instances need `left.AddJoinedCaches(right, ...)` once before joining.
 Pooled join results share one rented buffer; one Dispose() on the QueryResults returns everything.
-At most 5 joins per query.
+At most 15 joins per query (MSBuild property PragueMaxJoinLevels, 1..15, lowers the generated depth).
+Join rows read by table name as well as by position (C# 14 extension properties the generator emits per row
+type it finds): a JoinOne slot singular (r.Customer), a JoinMany slot in the English plural (r.OrderLines,
+r.Categories, r.People; a name already plural or without a plural stays: r.OrderDetails, r.News), a count slot
+{T}Count (r.OrderCount), the root row by its type (r.Order); a repeated name is numbered (r.Category2). A
+nested join's rows are named too: r.Books[0].BookReviews. Left / Right / Right2 ... keep working. A slot whose
+table is named after a JoinResult member (Size, Clone) has no name; read it by position.
 
 
 8. PREPARED AND FROZEN QUERIES
@@ -293,6 +372,16 @@ HARD RULES (compile errors):
     + Where. Never inside any branch: joins, Sort/SortBounded, Build.
   * Prepared builders have no Execute*; Build()/BuildFrozen() are the only terminals.
   * Write selector lambdas `static` so the delegate is created once at build.
+  * A value written in the chain is read once, at build. CACHE058 (warning) flags a clock read
+    (DateTime.UtcNow, TimeProvider, ...) there or in a join filter callback: pass the time through TArgs
+    with a selector, e.g. UpdatedAfter(static since => since). A nested join's callback (one that joins
+    again: b => b.WithAuthorId(1).JoinWithBookReview()) runs per execution, frozen too and possibly
+    concurrently, over the right cache's eager builder (no TArgs selectors inside it), so it reads the
+    cache and the clock as they are then; keep it free of side effects.
+  * A prepared JoinWith{T}(q => ...) callback is a nested prepared query over the right cache: q is the
+    right cache's prepared builder with the same TArgs (selectors, Where(static (v, in a) => ...),
+    Or/If/Match), recorded once at build and bound per execution. No state-argument form on prepared
+    joins; a capture is a bound value. Low-level JoinOne/JoinMany(filter) keep the eager callback.
 ORDERING CONTRACT of BuildFrozen(): same rows, Count, TotalCount, Truncated as eager; UNSORTED order
 is NOT guaranteed and ties of a sorted result are unspecified. Sorted with a total comparer ==
 byte-identical to eager. `new FrozenOptions { PreserveEagerOrder = true }` restores eager order at
@@ -325,7 +414,7 @@ global indices between the registered caches.
 
 11. KAFKA (Prague.Kafka)
 ------------------------
-  services.AddKafkaCaches(
+  services.AddPragueCaches(caches => caches.AddKafka(
       o => { o.BootstrapServers = "kafka:9092"; o.ClientSettings["client.id"] = "svc" /* leave group.id unset: each process reads the whole topic */; o.Vars["env"] = "prod"; },
       b => {
           b.AddCache<OrderCache, string, Order>()               // topic from [DataCacheTopic] / default
@@ -342,8 +431,10 @@ global indices between the registered caches.
           b.AddCache<X, K, V>(sp => <topic from options>);
           b.AddInternalCache<ViewCache, int, View>();                           // in registry, not consumed
       },
-      opts => opts.WithMessagePackResolver(def => CompositeResolver.Create(Mine.Instance, def)));   // optional
-  AddKafkaCaches(string configsSectionName, ...) overload: one section per cluster.
+      s => s.WithMessagePackFormatterFactory(def => MessagePackFormatterFactory.Combine(Mine.Instance, def))));   // optional
+  AddKafka(string configsSectionName, ...) overload: one section per cluster.
+  Plain caches sit next to it: caches.AddCache<ViewCache>().AddKafka(...). Kafka client statistics:
+  KafkaCachesGlobalOptions.KafkaStatisticsEnabled; cache counters: PragueCachesOptions.CollectStatistics.
   Repeated calls for one section add up: one consumer, delegates in call order, a cache added
   twice registered once (same builder returned: chained filters stack, WithAfterHandler<T> does not).
   Same cache in two sections: throws at registration. Same cache twice with topics that resolve
@@ -353,7 +444,6 @@ global indices between the registered caches.
   Elsewhere: await host.DataCachesLoadCompletion();
   A job that reads loaded caches: a BackgroundService whose ExecuteAsync opens with
     await registry.LoadingCompletion.WaitAsync(stoppingToken);   // never wait in StartAsync: deadlocks the host
-  KafkaCachesBackgroundService is [Obsolete]: use the BackgroundService form above.
 Facts:
   * Any partition count; the load ends when every partition reaches its EOF. Per-key order needs every
     write for a key on one partition (default keyed partitioner). Adding partitions to a live topic is
@@ -369,6 +459,7 @@ Facts:
     the producer self-filter drops them.
   * After-handlers fire on the LIVE phase only. UpdateType: Filtered=0 (no key/values), Same=1,
     Add=2, Update=3, Delete=4. Signature: ValueTask Handle(UpdateType, TKey key, TValue? newValue, TValue? oldValue).
+    ICacheAfterHandler and UpdateType live in namespace Prague.Core (assembly Prague.Kafka).
   * Producer: keyed singleton KafkaCacheProducer under the section name ("kafkaCaches" default):
     [FromKeyedServices("kafkaCaches")] KafkaCacheProducer p; p.Produce(topic, key, value); p.Delete(topic, key).
     Fire-and-forget (no delivery report; failures logged). librdkafka defaults acks=all, idempotence off.
@@ -377,7 +468,7 @@ Facts:
   * Every MessagePack call uses PragueMessagePack.Options; MessagePackSerializer.DefaultOptions is ignored.
   * Health: services.AddHealthChecks().AddPragueKafkaLiveness(tags: [...]).AddPragueKafkaReadiness(tags: [...]);
     KafkaCachesHealthOptions { PollLoopHeartbeatTimeout=3s, HandlerProcessingTimeout=5s, MinBrokersUp=1 }.
-    MinBrokersUp needs KafkaCachesGlobalOptions.StatisticsEnabled (default true); set 0 if disabled.
+    MinBrokersUp needs KafkaCachesGlobalOptions.KafkaStatisticsEnabled (default true); set 0 if disabled.
     Default MapHealthChecks returns 200 for Degraded — map Degraded → 503 for k8s readiness, or pass
     failureStatus: HealthStatus.Unhealthy to AddPragueKafkaReadiness (honoured by both checks; readiness
     registered any other way — plain AddCheck, a wrapper's own context — reports Degraded).
@@ -385,11 +476,15 @@ Facts:
     connections while loading. k8s: a startupProbe sized to the load, or HostOptions.ServicesStartConcurrently = true
     (then readiness reports InitialLoadIncomplete during the load).
   * OTel: meterProviderBuilder.AddPragueKafkaInstrumentation([prefix]) → prague.kafka.consumer.{partitions.assigned,
-    broker.rtt.p99, health}, prague.kafka.cache.{size, messages.received, health, index.size, index.capacity}.
+    broker.rtt.p99, health}, prague.kafka.cache.{size, messages.received, health, index.size, index.capacity,
+    index.overwrites}.
     index.capacity = hash-table slots of the index's pooled sets (logical, not bytes; 0 for Unique / Range);
     fill = index.size{kind="values"} / index.capacity where index.capacity > 0. A Many index on a collection
     property: capacity covers both directions, values counts a link once → double the ratio.
-  * Testing: no in-memory broker substitute (TestAdaptor was removed); use Testcontainers; give each
+    index.overwrites = times a Unique index gave a value held by one row to another row (last write wins); an
+    occasional one is a value moving between rows, steady growth means the data is not unique. Same number in
+    cache.Statistics.Indexes[name].LiveOverwrites.
+  * Testing: no in-memory broker substitute; use Testcontainers; give each
     consumer under test its own group.id.
 
 
@@ -410,12 +505,11 @@ are the floor under slot sizing and are expected to be false / 0.
   `q => q.Between(a, b)` / `q.Eq(x)` / `q.Gt(a).Or.Lt(b)`  → `q => q.Gte(a).Lt(b)`; disjunction via .Or(...)
   `.Map(...)` on the builder before Execute                → execute first, then `results.Map(...)`
   `results.Items`                                          → QueryResults IS the list: Count / indexer / AsSpan()
-  deriving from KafkaCachesBackgroundService (obsolete)    → BackgroundService + `await registry.LoadingCompletion.WaitAsync(stoppingToken)`
   `cache.Cache.TryGetValues(...)`                          → `cache.Cache.TryGet(keys, span)` / `TryGet(keys)`
   `.SortByPriority()`                                      → `.Sort(OrderCache.ByPriorityComparer)` or SortBounded
   `OrderCache.Topic` (static)                              → `OrderCache.TopicNameTemplate`; `orders.Topic` = resolved name
   `[DataCacheTopic("a.{version}")]`                        → `[DataCacheTopic("a.[v:version]")]` + o.Vars["version"]
-  `services.AddPragueKafka(...).AddConsumer(...)`          → `services.AddKafkaCaches(o => ..., b => b.AddCache<..>())`
+  `services.AddPragueKafka(...).AddConsumer(...)`          → `services.AddPragueCaches(caches => caches.AddKafka(o => ..., b => b.AddCache<..>()))`
   `Prepare<MyArgsClass>()`                                 → make TArgs a struct / record struct / tuple
   `.Where((v, a) => ...)` on a prepared builder            → `.Where(static (v, in a) => ...)`
   Match without Default                                    → end with .Default(...) or .Default()
@@ -427,7 +521,7 @@ are the floor under slot sizing and are expected to be false / 0.
   expecting the local cache to see producer.Produce(...)   → use AddOrUpdateAndProduce / RemoveAndProduce
   changing a resident row (query row / TryGet / handler    → var next = row.Clone(); change next; AddOrUpdate(next).
     value) in place, then AddOrUpdate(row)                   In place = Same: index stale, no Update, nothing produced.
-  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackResolver(...) on AddKafkaCaches
+  mutating MessagePackSerializer.DefaultOptions for Prague → WithMessagePackFormatterFactory(...) in AddKafka's last argument (serialization)
   editing *.generated.cs or obj/ generated files           → change Prague.Codegen or the .tt template
   MessagePackSerializer.Serialize(...) inside Prague.Kafka without PragueMessagePack.Options → always pass it
 
@@ -436,11 +530,11 @@ are the floor under slot sizing and are expected to be false / 0.
 ----------------------------------------------------
   dotnet build Prague.sln                 warnings are errors; LangVersion 14; TreatWarningsAsErrors
   dotnet test Prague.Tests.slnf           NUnit everywhere; Kafka.IntegrationTests need Docker
-  dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
+  dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
   perf/run.sh core|sort|sim|concurrent|all [--bless]      regression tripwire vs perf/baseline/<machine>.json
   T4: from src/Prague.Core: ~/.dotnet/tools/t4 <Name>.tt -o <Name>   (basename only; the template appends
       .generated.cs). T4 does not run on build. After codegen/T4 changes run Prague.Generated.Tests.
-Layout: src/{Prague,Prague.Core,Prague.Attributes,Prague.Codegen,Prague.Kafka,Prague.Api,Prague.Api.UI};
+Layout: src/{Prague,Prague.Core,Prague.Attributes,Prague.Primitives,Prague.Codegen,Prague.Kafka,Prague.Api,Prague.Api.UI};
   tests/{Prague.Core.Tests (raw POCO, no codegen), Prague.Generated.Tests (through codegen),
   Prague.Kafka.Tests (broker-free), Prague.Kafka.IntegrationTests (Testcontainers), Prague.Tests.Models};
   benchmarks/Prague.Benchmarks (+RESULTS.MD); perf/; context/ (engineering notes); docs/superpowers/

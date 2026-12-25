@@ -1,8 +1,8 @@
 # Prague
 
-> Prague is a compile-time-safe, in-memory event cache for .NET (net9.0, net10.0 and net11.0). A Roslyn source generator turns `[DataCache]` POCOs into typed caches with secondary indices, a fluent compile-time-checked query API, pooled zero-allocation results, compile-time joins and prepared/frozen queries. Caches are hydrated from compacted Kafka topics by Prague.Kafka. It is a library, not a server: not a distributed cache, not SQL, no eviction.
+> Prague is a compile-time-safe, in-memory event cache for .NET (net10.0 and net11.0). A Roslyn source generator turns `[DataCache]` POCOs into typed caches with secondary indices, a fluent compile-time-checked query API, pooled zero-allocation results, compile-time joins and prepared/frozen queries. Caches are hydrated from compacted Kafka topics by Prague.Kafka. It is a library, not a server: not a distributed cache, not SQL, no eviction.
 
-Packages: `Prague` (facade: Core + Attributes + Codegen), `Prague.Kafka`, optional `Prague.Api` and `Prague.Api.UI`.
+Packages: `Prague` (facade: Core + Attributes + Codegen + Kafka), `Prague.DependencyInjection` (`AddPragueCaches`), `Prague.Kafka`, optional `Prague.Api` and `Prague.Api.UI`.
 Repository: https://github.com/nanov/prague.net — License: MIT.
 
 ## Full reference for assistants
@@ -16,6 +16,7 @@ Start here:
 - [Introduction](https://nanov.github.io/prague.net/docs/articles/getting-started/introduction.html): what Prague is and is not, the data flow.
 - [Installation](https://nanov.github.io/prague.net/docs/articles/getting-started/installation.html): packages and project setup.
 - [Quick Start](https://nanov.github.io/prague.net/docs/articles/getting-started/quick-start.html): define an entity, create a cache, write, query.
+- [Upgrade from 0.14](https://nanov.github.io/prague.net/docs/articles/getting-started/upgrade-from-0.14.html): breaking changes since 0.14 (net10+, AddPragueCaches, MessagePack 4, statistics flags, namespaces, the /prague JSON) with before and after.
 - [Tutorial: Build an Order Service](https://nanov.github.io/prague.net/docs/articles/tutorial/build-an-order-service.html): thirty minutes from annotated POCOs to an HTTP service that queries, joins and pages orders out of Kafka-fed caches, reacts to live shipments and reports health.
 
 Core concepts:

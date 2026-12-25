@@ -37,8 +37,8 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TIndexKey : notnull, IEquatable<TIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -51,6 +51,10 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TIndexKey> _rightIndex;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -84,15 +88,31 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 
 	void IJoinResolver.UnsafePruneEmptyManySlots<TAccessor>(ref TAccessor accessor) => accessor.PruneEmptyManySlots<TRightValue>();
 
-	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, over this family's
-	// own bucket read and the right store cached in a field (no IDataCache interface hop per row).
-	bool IJoinResolver.CanFuse => TFilter.IsNoOp;
+	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, or with one the build
+	// probe compiled to a per-right check (FusedJoinFilterProbe), over this family's own bucket read and the
+	// right store cached in a field (no IDataCache interface hop per row).
+	bool IJoinResolver.CanFuse => TFilter.IsNoOp || _fusedFilterOk;
+
+	// Set once by CompileFusedFilter (frozen build only, never an execution); null when the callback configured nothing.
+	private FusedRightFilter<TRightKey, TRightValue>? _fusedFilter;
+	private bool _fusedFilterOk;
+
+	void IJoinResolver.CompileFusedFilter() {
+		if (TFilter.IsNoOp || _fusedFilterOk)
+			return;
+		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
+	}
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, cloneOnAdd, _isInner, ref disposer, ref sizeHint);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(UnfilteredRights), null, cloneOnAdd, _isInner, ref disposer, ref sizeHint)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(FilteredRights), _fusedFilter, cloneOnAdd, _isInner, ref disposer,
+				ref sizeHint);
 
 	int IJoinResolver.UnsafeNarrowFused<TKey, TValue>(Span<TKey> keys, Span<TValue> values)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(UnfilteredRights), null)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(FilteredRights), _fusedFilter);
 
 	// The family's bucket read (the selector, then the right list index), shared with the frozen fill and the count join.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -165,7 +185,7 @@ public struct JoinManyRightListIndexResolver<TLeftKey, TLeftValue, TRightCache, 
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			ref var valueRef = ref _accessor.GetValueRef<TLeftKey, QueryResults<TRightValue>>(foreignKey);
 			if (!Unsafe.IsNullRef(in valueRef))
-				return valueRef.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+				return valueRef.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 			return 0;
 		}
 	}
@@ -346,8 +366,8 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 	where TRightKey : notnull, IEquatable<TRightKey>
 	where TLookupKey : notnull, IEquatable<TLookupKey>
 	where TRightIndexKey : notnull, IEquatable<TRightIndexKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TFilter : struct, IJoinFilter<
 		CacheQueryBuilderCombined<NonExecutableQuery<TRightCache>, PairedCacheQueryBuilderCoreCombined<TLeftKey, TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>>
@@ -360,6 +380,10 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 	private readonly InMemoryDataCache<TRightKey, TRightValue> _rightStore;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TRightIndexKey> _rightIndex;
 	private TFilter _filter;
+
+	object? IJoinResolver.FilterTarget => _filter.Target;
+
+	bool IJoinResolver.HoldsFusedFrame => _fusedFilter?.Args is { HasSteps: true };
 	private TSelector _selector;
 	private readonly bool _isInner;
 
@@ -395,15 +419,31 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 
 	void IJoinResolver.UnsafePruneEmptyManySlots<TAccessor>(ref TAccessor accessor) => accessor.PruneEmptyManySlots<TRightValue>();
 
-	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, over this family's
-	// own bucket read and the right store cached in a field (no IDataCache interface hop per row).
-	bool IJoinResolver.CanFuse => TFilter.IsNoOp;
+	// The frozen per-left fill (JoinManyFusedFill): fusable without a filter callback, or with one the build
+	// probe compiled to a per-right check (FusedJoinFilterProbe), over this family's own bucket read and the
+	// right store cached in a field (no IDataCache interface hop per row).
+	bool IJoinResolver.CanFuse => TFilter.IsNoOp || _fusedFilterOk;
+
+	// Set once by CompileFusedFilter (frozen build only, never an execution); null when the callback configured nothing.
+	private FusedRightFilter<TRightKey, TRightValue>? _fusedFilter;
+	private bool _fusedFilterOk;
+
+	void IJoinResolver.CompileFusedFilter() {
+		if (TFilter.IsNoOp || _fusedFilterOk)
+			return;
+		_fusedFilterOk = FusedJoinFilterProbe.TryCompile<TLeftKey, TRightCache, TRightKey, TRightValue, TFilter>(_rightCache, _filter, out _fusedFilter);
+	}
 
 	bool IJoinResolver.UnsafeFillFusedRows<TAccessor>(ref TAccessor accessor, bool cloneOnAdd, bool shouldPool, ref QueryResultsDisposer disposer, ref int sizeHint)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, cloneOnAdd, _isInner, ref disposer, ref sizeHint);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(UnfilteredRights), null, cloneOnAdd, _isInner, ref disposer, ref sizeHint)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Fill(ref accessor, Buckets(), _rightStore, default(FilteredRights), _fusedFilter, cloneOnAdd, _isInner, ref disposer,
+				ref sizeHint);
 
 	int IJoinResolver.UnsafeNarrowFused<TKey, TValue>(Span<TKey> keys, Span<TValue> values)
-		=> JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore);
+		=> TFilter.IsNoOp || _fusedFilter is null
+			? JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(UnfilteredRights), null)
+			: JoinManyFusedFill<TLeftKey, TRightKey, TRightValue>.Narrow(keys, values, Buckets(), _rightStore, default(FilteredRights), _fusedFilter);
 
 	// ── Clone / CloneValue ───────────────────────────────────────────────────
 
@@ -611,7 +651,7 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 		public int Add(TLeftKey foreignKey, TRightValue result) {
 			ref var valueRef = ref _accessor.GetValueRef<TLeftKey, QueryResults<TRightValue>>(foreignKey);
 			if (!Unsafe.IsNullRef(in valueRef))
-				return valueRef.UnsafeAdd(_cloneOnAdd ? result.Clone() : result);
+				return valueRef.UnsafeAdd(_cloneOnAdd ? RowCloner.Clone(result) : result);
 			return 0;
 		}
 	}
@@ -633,7 +673,7 @@ public struct JoinManyLeftSymResolver<TLeftKey, TLeftValue, TRightCache, TLookup
 /// Resolver for a nested JoinMany: the Many-side cache is itself queried via a captured inner
 /// plan, producing <c>QueryResults&lt;TInnerResult&gt;</c> per parent. Identity selector, no outer
 /// filter (v1). The inner plan is a full <see cref="CacheQueryBuilderCombined{T1,T2,T3,T4,T5,T6}"/>
-/// built once at query-build time from the continuation lambda.
+/// the continuation lambda builds anew on every execution.
 /// </summary>
 /// <typeparam name="TLeftKey">Parent (Room) key type.</typeparam>
 /// <typeparam name="TLeftValue">Parent (Room) value type.</typeparam>
@@ -648,19 +688,28 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	: IJoinManyResolver<TLeftKey, TLeftValue, TInnerResult>
 	where TLeftKey : notnull, IEquatable<TLeftKey>
 	where TRightKey : notnull, IEquatable<TRightKey>
-	where TLeftValue : ICacheEquatable<TLeftValue>, ICacheClonable<TLeftValue>
-	where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue>
+	where TLeftValue : ICacheEquatable<TLeftValue>
+	where TRightValue : ICacheEquatable<TRightValue>
 	where TRightCache : IDataCache<TRightCache, TRightKey, TRightValue>
 	where TInnerDisc : struct
 	where TInnerExec : struct, ICandidatesExecutor<TRightKey, TRightValue>
 	where TInnerChain : struct, IResolvers
-	where TInnerResult : struct, IJoinResult<TRightValue> {
+	where TInnerResult : struct, IJoinResult {
+	// The inner builder is eager (an ExecutableQuery seed): it never holds a recorded prepared filter.
+	object? IJoinResolver.FilterTarget => null;
+
 
 	// ── Fields ───────────────────────────────────────────────────────────────
 
 	private readonly TRightCache _rightCache;
 	private readonly CacheKeyValueListIndex<TRightKey, TRightValue, TLeftKey> _rightIndex;
-	private CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> _innerBuilder;
+	// The continuation, not the inner builder it returns: it runs once per execution, so a narrowing in it
+	// (b => b.WithAuthorId(1).JoinWith…) reads the right cache as it is now, on a prepared or frozen query too, and the
+	// set it rents belongs to that execution alone. A builder captured at build would hold one key set for the query's
+	// whole life, shared by every execution.
+	private readonly Func<
+		CacheQueryBuilderCombined<ExecutableQuery<TRightCache>, CacheQueryBuilderCoreCombined<TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>,
+		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult>> _nested;
 	private readonly bool _isInner;
 
 	static JoinManyNestedResolver() {
@@ -675,11 +724,13 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 	internal JoinManyNestedResolver(
 		TRightCache rightCache,
 		CacheKeyValueListIndex<TRightKey, TRightValue, TLeftKey> rightIndex,
-		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> innerBuilder,
+		Func<
+			CacheQueryBuilderCombined<ExecutableQuery<TRightCache>, CacheQueryBuilderCoreCombined<TRightKey, TRightValue>, TRightKey, TRightValue, Resolvers<BaseResolver<TRightKey, TRightValue>>, TRightValue>,
+			CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult>> nested,
 		bool isInner = false) {
 		_rightCache = rightCache;
 		_rightIndex = rightIndex;
-		_innerBuilder = innerBuilder;
+		_nested = nested;
 		_isInner = isInner;
 	}
 
@@ -784,16 +835,31 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 		// Candidates when it consumes them) — we must NOT dispose `union` ourselves (double-return).
 		// On the no-slice ExecuteCloned path (cloneOnAdd), the inner plan clones at add time
 		// (null-safe), so the extracted rows are already independent of the source caches.
-		var inner = _innerBuilder;
+		CacheQueryBuilderCombined<TInnerDisc, TInnerExec, TRightKey, TRightValue, TInnerChain, TInnerResult> inner;
+		try {
+			inner = _nested(_rightCache.Query());
+		} catch {
+			union.Dispose();
+			throw;
+		}
 		inner.UnsafeSeedCandidates(union);
 		inner.ExecuteCoreJoinedKeyed<TInnerResult>(disposer.IsActive, cloneOnAdd, out var innerByKey, out var innerDisposer);
 
 		try {
+			// Before anything below can throw (a user key's Equals): the outer disposer returns the inner plan's pooled
+			// buffers (depth-3 inner-Many slices) exactly once, whether the execution completes or not. (No-op while
+			// non-pooled — disposer.IsActive is false for Execute().)
+			if (disposer.IsActive)
+				disposer.Absorb(in innerDisposer);
+
 			// 3a. Count present inner rows per parent → keyed-init the parent slots.
+			// A callback that narrowed to nothing (b => b.WithId(missing)) leaves no inner rows, and the
+			// keyed map is then never allocated: every parent keeps an empty slot, so skip the lookups.
 			var container = new NestedScatterContainer<TAccessor>(accessor, disposer.IsActive);
+			var hasRows = innerByKey.Count > 0;
 			foreach (var parentKey in parentKeys) {
 				var bucket = _rightIndex.GetValuesUnsafe(parentKey);
-				if (bucket is null || bucket.Count == 0)
+				if (!hasRows || bucket is null || bucket.Count == 0)
 					continue;
 				var count = 0;
 				foreach (var childKey in bucket)
@@ -804,25 +870,18 @@ public struct JoinManyNestedResolver<TLeftKey, TLeftValue, TRightCache, TRightKe
 			}
 
 			container.PrepareSharedBuffer();
+			RegisterPooledBuffer(ref disposer, container.GetSharedBuffer());
 
 			// 3b. Scatter inner rows into their parent's contiguous slice. Rows were already
 			// cloned (if requested) by the inner plan at add time, so this is a plain copy.
 			foreach (var parentKey in parentKeys) {
 				var bucket = _rightIndex.GetValuesUnsafe(parentKey);
-				if (bucket is null || bucket.Count == 0)
+				if (!hasRows || bucket is null || bucket.Count == 0)
 					continue;
 				foreach (var childKey in bucket)
 					if (innerByKey.TryGetValue(childKey, out var row))
 						container.Add(parentKey, row);
 			}
-
-			// 4. Pooling/disposal cascade: register the parent partition buffer and absorb the
-			// inner plan's pooled buffers (depth-3 inner-Many slices) into the outer disposer, so
-			// they are returned exactly once when the outer result is disposed. (No-op while
-			// non-pooled — disposer.IsActive is false for Execute().)
-			RegisterPooledBuffer(ref disposer, container.GetSharedBuffer());
-			if (disposer.IsActive)
-				disposer.Absorb(in innerDisposer);
 		}
 		finally {
 			// The inner dict's value array is no longer needed once rows are copied into the parent

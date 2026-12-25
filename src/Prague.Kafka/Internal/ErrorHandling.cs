@@ -4,7 +4,7 @@ using System.Collections.Frozen;
 using Nanov.Kafka;
 
 // we need to be more restrictive as we are dealing with realtime data here
-public static class KafkaErrorHandling {
+internal static class KafkaErrorHandling {
 	public static FrozenDictionary<ErrorCode, bool> IsErrorFatal = new Dictionary<ErrorCode, bool>() {
 		{ ErrorCode.Local_BadMsg, false }, // = -199, // 0xFFFFFF39
 		{ ErrorCode.Local_BadCompression, false }, // = -198, // 0xFFFFFF3A

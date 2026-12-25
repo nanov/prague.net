@@ -38,7 +38,7 @@ using Collections;
 /// </summary>
 internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, TValue, TArgs>, IOrStepExplain
 	where TKey : notnull, IEquatable<TKey>
-	where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+	where TValue : ICacheEquatable<TValue>
 	where TArgs : struct {
 	/// <summary>One branch: its nodes (leaves and narrow-only <c>If</c> / <c>Match</c>), every leaf reachable in it, and whether it counts as a narrowing of the Or (a branch flattened out of a nested Or does not — the eager nested <c>OrWith</c> unions its bits into the enclosing branch without touching its <c>_first</c>).</summary>
 	internal sealed class Branch(PipelineNode<TArgs>[] nodes, byte[] leaves, bool narrows) {
@@ -142,11 +142,6 @@ internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, T
 	/// <summary>True when the Or must still probe the rows its own seed walked: a branch has more than one active leaf, so the seeded union (first leaves) is a superset.</summary>
 	internal static bool ProbeAfterSeed(in StepBinding binding) => (binding.Int1 & FlagNeedsProbe) != 0;
 
-	/// <summary>The active branch mask, for the last-bind record.</summary>
-	internal static int ActiveMask(in StepBinding binding) => binding.Int0;
-
-	internal static bool IsFirst(in StepBinding binding) => (binding.Int1 & FlagFirst) != 0;
-
 	// ── Signal / seed ────────────────────────────────────────────────────────────────────────────────
 
 	// The sum of the active branches' first-leaf signals — an upper bound on the union. An Or-first
@@ -232,11 +227,17 @@ internal sealed unsafe class OrStep<TKey, TValue, TArgs> : IPipelineStep<TKey, T
 
 	public bool ProbeKey(TKey key, in StepBinding binding) => true;
 
-	public bool ProbeValue(TKey key, TValue value, in StepBinding binding) {
+	public bool ProbeValue(TKey key, TValue value, in StepBinding binding) => ProbeValue(key, value, in binding, Bindings(in binding));
+
+	/// <summary>
+	///   The probe over bindings passed in rather than read through the binding's pointer: a fused join filter binds into
+	///   a pooled frame, a heap object the GC may move, so that pointer is never dereferenced on its path. Only the main
+	///   chain's stack frame may be read through it (<see cref="Bindings" />).
+	/// </summary>
+	internal bool ProbeValue(TKey key, TValue value, in StepBinding binding, ReadOnlySpan<StepBinding> bindings) {
 		var mask = binding.Int0;
 		if (mask == 0)
 			return true;
-		var bindings = Bindings(in binding);
 		var steps = _steps;
 		var branches = _branches;
 		for (var b = 0; mask != 0; b++, mask >>= 1) {

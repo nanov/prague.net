@@ -1,7 +1,7 @@
 // docs: every code block of www/docs/articles/how-to/inspect-over-http.md — mounting Prague.Api's endpoints,
 // what they return, and putting them behind authorization. The test runs the real endpoints in-process
-// (TestServer) over a registry built by hand: MapPragueEndpoints needs IDataCacheRegistry,
-// KafkaCachesStatistics and KafkaCachesGlobalOptions, all of which AddKafkaCaches registers in a real host.
+// (TestServer) over AddPragueCaches without a feed: MapPragueEndpoints needs only what AddPragueCaches
+// registers, so the host has no Kafka: rows are added by hand and a stub stands in for AddKafka's feed.
 namespace Prague.Samples.HowTo;
 
 using System.Net;
@@ -12,10 +12,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NUnit.Framework;
 using Prague.Api;
 using Prague.Core;
-using Prague.Kafka;
+using Prague.DependencyInjection;
 using Prague.Samples.Models;
 
 public static class InspectOverHttpWiring {
@@ -45,19 +46,18 @@ public class InspectOverHttp {
 
 	[OneTimeSetUp]
 	public async Task StartAsync() {
-		var registry = new DataCacheRegistryBuilder().Register<OrderCache>().Build();
+		var builder = WebApplication.CreateBuilder();
+		builder.WebHost.UseTestServer();
+		builder.Services.AddPragueCaches(caches => caches.AddCache<OrderCache>());   // a real host adds .AddKafka(...)
+		builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPragueFeedStatisticsSource, StubFeed>());
+		_app = builder.Build();
+
+		var registry = _app.Services.GetRequiredService<IDataCacheRegistry>();
 		var orders = registry.GetCache<OrderCache>();
 		orders.AddOrUpdate(new Order { OrderId = "ORD-001", CustomerId = 42, CreatedAtUnixMs = 1_000, Status = OrderStatus.Paid, Total = 120m });
 		orders.AddOrUpdate(new Order { OrderId = "ORD-002", CustomerId = 42, CreatedAtUnixMs = 2_000, Status = OrderStatus.Pending, Total = 80m });
 		orders.AddOrUpdate(new Order { OrderId = "ORD-003", CustomerId = 7, CreatedAtUnixMs = 3_000, Status = OrderStatus.Paid, Total = 60m });
 		registry.GetCache<CustomerCache>().AddOrUpdate(new Customer { Id = 42, Email = "ada@example.com", Country = "GB", Tier = CustomerTier.Gold, Name = "Ada" });
-
-		var builder = WebApplication.CreateBuilder();
-		builder.WebHost.UseTestServer();
-		builder.Services.AddSingleton<IDataCacheRegistry>(registry);   // AddKafkaCaches registers these three for you
-		builder.Services.AddSingleton<KafkaCachesStatistics>();
-		builder.Services.AddOptions();
-		_app = builder.Build();
 		InspectOverHttpWiring.MountOpen(_app);
 		await _app.StartAsync();
 		_client = _app.GetTestClient();
@@ -73,11 +73,18 @@ public class InspectOverHttp {
 	[Test]
 	public async Task StatisticsEndpoint() {
 		#region inspect-statistics
-		var statistics = await _client.GetStringAsync("/prague");   // consumers → caches → sizes, load times, index sizes
+		var statistics = await _client.GetStringAsync("/prague");   // feeds → caches → sizes, load times, index sizes
 		#endregion
 
 		using var doc = JsonDocument.Parse(statistics);
-		Assert.That(doc.RootElement.TryGetProperty("Consumers", out _), Is.True);   // PascalCase, source-generated JSON
+		var feed = doc.RootElement.GetProperty("feeds").EnumerateArray().Single();   // camelCase
+		var cache = feed.GetProperty("caches").EnumerateArray().Single();
+		Assert.Multiple(() => {
+			Assert.That(feed.GetProperty("kind").GetString(), Is.EqualTo("stub"));
+			Assert.That(cache.GetProperty("source").GetString(), Is.EqualTo("orders"));
+			Assert.That(cache.GetProperty("liveSize").GetUInt64(), Is.EqualTo(3));
+			Assert.That(cache.GetProperty("indexes").EnumerateObject().Any(), Is.True);
+		});
 	}
 
 	[Test]
@@ -108,6 +115,11 @@ public class InspectOverHttp {
 	public async Task UnknownCacheIs404() {
 		var response = await _client.GetAsync("/prague/NoSuchCache");
 		Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+	}
+
+	private sealed class StubFeed(OrderCache orders) : IPragueFeedStatisticsSource {
+		public void Collect(ICollection<PragueFeedStatistics> feeds)
+			=> feeds.Add(new PragueFeedStatistics("stub", "stub", TimeSpan.Zero, [new PragueFeedCacheStatistics("orders", orders.Statistics)]));
 	}
 
 	private static string[] Ids(string json) {

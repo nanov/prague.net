@@ -38,10 +38,6 @@ public class QueryResultsRefEnumeratorTests {
 	}
 
 	[Test]
-	// TODO: check — fails on the local .NET 9.0.16 runtime (foreach reports 24 bytes
-	// allocated instead of 0). Likely a JIT/tiered-compilation artifact, not a real
-	// regression; re-enable once confirmed against the CI runtime.
-	[Ignore("Allocation assertion flaky on local runtime; see TODO above — needs verification.")]
 	public void Foreach_DoesNotAllocate() {
 		var backing = new[] { new Box { Value = 1 }, new Box { Value = 2 }, new Box { Value = 3 } };
 		var results = QueryResults<Box>.FromArray(backing, 0, backing.Length, backing.Length, isPooled: false);

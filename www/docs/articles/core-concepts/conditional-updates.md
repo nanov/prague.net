@@ -13,7 +13,7 @@ On `Same` the resident instance stays in place — the reference in storage is n
 
 ## The `UpdateType` enum
 
-`Prague.Kafka.UpdateType` names the five outcomes a write can have on the Kafka path:
+`UpdateType` (namespace `Prague.Core`, assembly `Prague.Kafka`) names the five outcomes a write can have on the Kafka path:
 
 | Value | | Meaning |
 | --- | --- | --- |

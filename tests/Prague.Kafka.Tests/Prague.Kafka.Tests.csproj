@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net9.0;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -33,10 +33,4 @@
     <ProjectReference Include="..\..\perf\Prague.Baseline.Scenario\Prague.Baseline.Scenario.csproj"/>
   </ItemGroup>
 
-
-  <PropertyGroup>
-    <!-- MessagePack generates a per-assembly resolver; Prague.Kafka exposes its copy via
-         InternalsVisibleTo, so this project sees two same-named types (benign CS0436). -->
-    <NoWarn>$(NoWarn);CS0436</NoWarn>
-  </PropertyGroup>
 </Project>

@@ -1,7 +1,7 @@
 namespace Prague.Core;
 
 using System.Runtime.CompilerServices;
-using Prague.Core.Collections;
+using Prague.Core.Collections; using Prague.Core.Utils;
 
 // ── JoinOne shared rights: the lefts a pair set cannot hold ──────────────────
 //
@@ -193,7 +193,7 @@ internal static class JoinOneSharedRows {
 		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct
 		where TLeftKey : notnull, IEquatable<TLeftKey>
 		where TRightKey : notnull, IEquatable<TRightKey>
-		where TRightValue : ICacheEquatable<TRightValue>, ICacheClonable<TRightValue> {
+		where TRightValue : ICacheEquatable<TRightValue> {
 		var values = new ValueDictionary<TLeftKey, TRightValue, DefaultKeyComparer<TLeftKey>>(true, candidates.Count);
 		try {
 			var map = new JoinOneValueMap<TLeftKey, TRightValue>(ref values);
@@ -244,11 +244,10 @@ internal static class JoinOneSharedRows {
 		ref ValueDictionary<TLeftKey, TRightValue, DefaultKeyComparer<TLeftKey>> values,
 		bool cloneOnAdd)
 		where TAccessor : struct, IUnsafeValueAccessor, allows ref struct
-		where TLeftKey : notnull, IEquatable<TLeftKey>
-		where TRightValue : ICacheClonable<TRightValue> {
+		where TLeftKey : notnull, IEquatable<TLeftKey> {
 		foreach (var lk in candidates) {
 			if (values.TryGetValue(lk, out var value))
-				accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(lk, out _) = cloneOnAdd ? value.Clone() : value;
+				accessor.GetValueRefOrAddDefault<TLeftKey, TRightValue>(lk, out _) = cloneOnAdd ? RowCloner.Clone(value) : value;
 		}
 	}
 }

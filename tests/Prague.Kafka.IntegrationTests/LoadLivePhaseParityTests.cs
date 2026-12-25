@@ -87,7 +87,7 @@ public class LoadLivePhaseParityTests {
 	[TestCase(Supersede.KeyFilterSkip)]
 	[TestCase(Supersede.ValueFilterSkip)]
 	public async Task LoadPhase(Supersede supersede) {
-		var lastSpacer = SpacerFirstKey + KafkaCacheHandler.COMPACTING_BUFFER_CAPACITY;
+		var lastSpacer = SpacerFirstKey + CacheFeedApplier.LoadBufferCapacity;
 		using (var seeder = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA)) {
 			ProduceValue(seeder, Key, KeptName);
 
@@ -209,7 +209,7 @@ public class LoadLivePhaseParityTests {
 
 		services.AddSingleton<IConfiguration>(configuration);
 		services.AddLogging();
-		services.AddKafkaCaches("KafkaConfig", b => {
+		services.AddPragueCaches(caches => caches.AddKafka("KafkaConfig", b => {
 			var handler = b.AddCache<FilterEntityCache, int, FilterEntity>(_topic);
 			switch (supersede) {
 				case Supersede.KeyFilterDelete:
@@ -228,7 +228,7 @@ public class LoadLivePhaseParityTests {
 				default:
 					break;
 			}
-		});
+		}));
 
 		var sp = services.BuildServiceProvider();
 		_providers.Add(sp);

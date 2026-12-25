@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, sys, argparse, datetime, glob, os
+import json, sys, argparse, datetime, glob, os, re
 
 def tolerance(mid, thr):
     for suf, t in thr.get("bySuffix", {}).items():
@@ -23,6 +23,11 @@ def regressed(mid, cur, base, higher_is_better, tol):
     delta = (cur - base) / base
     signed = delta if higher_is_better else -delta   # positive = improvement
     return (signed < -tol), delta
+
+def major(block):
+    """The .NET major version a run was measured on, from env.dotnet (".NET 10.0.1")."""
+    found = re.search(r"(\d+)\.", block.get("env", {}).get("dotnet", ""))
+    return found.group(1) if found else "?"
 
 def main():
     ap = argparse.ArgumentParser()
@@ -63,6 +68,12 @@ def main():
                   f" — nothing to compare against. Seed it with --bless.")
             unusable.append(f"{config}: no baseline (run --bless to seed it)")
             continue
+
+        # Another .NET major moves every number, so its delta says nothing about this repo's change.
+        base_net = major(baseline["configs"][config])
+        cur_net = major(cur)
+        if base_net != cur_net:
+            unusable.append(f"{config}: baseline measured on .NET {base_net}, this run on .NET {cur_net} (re-bless on .NET {cur_net})")
 
         dropped = sorted(set(base_metrics) - set(cur_metrics))
         if dropped:

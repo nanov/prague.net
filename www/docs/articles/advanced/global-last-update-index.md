@@ -33,7 +33,7 @@ By default the index uses the `timestampMs` argument passed to `AddOrUpdate(valu
 
 ## Resolving the index
 
-The index is a singleton: resolve it from DI when the caches come from `AddKafkaCaches`, or from the registry otherwise.
+The index is a singleton: resolve it from DI when the caches come from `AddPragueCaches`, or from the registry otherwise.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/GlobalLastUpdateIndex.cs#resolve-index)]
 

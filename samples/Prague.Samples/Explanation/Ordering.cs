@@ -224,14 +224,14 @@ public class Ordering {
 		using var joined = orders.Query().WithCustomerId(42).JoinWithCustomer().ExecutePooled();
 		#endregion
 
-		Assert.That(joined.Select(static r => r.Left.OrderId), Is.EqualTo(Ids(plain)));
-		Assert.That(joined.All(static r => r.Right?.Id == 42), Is.True);
+		Assert.That(joined.Select(static r => r.Order.OrderId), Is.EqualTo(Ids(plain)));
+		Assert.That(joined.All(static r => r.Customer?.Id == 42), Is.True);
 
 		#region join-many-slot-is-a-set
 		// The lines of one order arrive as a QueryResults<OrderLine> slot. Read it as a set: eager fills
 		// it in pair-set order and the frozen fused fill in bucket order — the same lines either way.
 		using var withLines = orders.Query().WithKey("ORD-001").JoinWithOrderLine().ExecutePooled();
-		var lineIds = withLines[0].Right!.Select(static l => l.LineId).ToArray();
+		var lineIds = withLines[0].OrderLines.Select(static l => l.LineId).ToArray();
 		#endregion
 
 		Assert.That(lineIds, Is.EquivalentTo(new[] { "ORD-001/3", "ORD-001/1", "ORD-001/2" }));

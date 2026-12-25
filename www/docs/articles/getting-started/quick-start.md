@@ -27,7 +27,11 @@ Through the registry, which also wires joins and global indices between caches (
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/QuickStart.cs#create-cache-registry)]
 
-From Kafka through DI (see [Kafka integration](../advanced/kafka-integration.md)); the cache resolves as soon as the container is built and fills once the hosted consumer has replayed the topic:
+Through DI, with `AddPragueCaches` from `Prague.DependencyInjection`. It registers the same registry as a singleton, and each cache you add as a singleton of its own:
+
+[!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/QuickStart.cs#create-cache-di)]
+
+From Kafka through DI: `AddKafka` from `Prague.Kafka` plugs into the same builder (see [Kafka integration](../advanced/kafka-integration.md)). The cache resolves as soon as the container is built and fills once the hosted consumer has replayed the topic:
 
 [!code-csharp[](../../../../samples/Prague.Samples/GettingStarted/QuickStart.cs#create-cache-kafka)]
 

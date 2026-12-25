@@ -1,0 +1,28 @@
+namespace Prague.Kafka.Internal;
+
+using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
+
+internal sealed class QuickLookupCache<TKey, TValue> where TKey : notnull {
+	private FrozenDictionary<TKey, TValue> _cache = FrozenDictionary<TKey, TValue>.Empty;
+
+	public FrozenDictionary<TKey, TValue> Snapshot => _cache;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public TValue GetOrAdd<TParam>(TKey key, Func<TKey, TParam, TValue> factory, TParam param) {
+		if (_cache.TryGetValue(key, out var value))
+			return value;
+
+		var newValue = factory(key, param);
+		FrozenDictionary<TKey, TValue> currentConfig;
+		FrozenDictionary<TKey, TValue> newConfig;
+		do {
+			currentConfig = _cache;
+			if (currentConfig.TryGetValue(key, out value))
+				return value;
+
+			newConfig = new Dictionary<TKey, TValue>(currentConfig) { { key, newValue } }.ToFrozenDictionary();
+		} while (Interlocked.CompareExchange(ref _cache, newConfig, currentConfig) != currentConfig);
+		return newValue;
+	}
+}

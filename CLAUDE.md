@@ -19,10 +19,10 @@ dotnet build Prague.sln                 # full solution (warnings are errors)
 dotnet build Prague.Publish.slnf        # publishable (NuGet) packages only
 dotnet test  Prague.Tests.slnf          # all tests
 dotnet test  tests/Prague.Core.Tests    # one project
-dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
+dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <cat>
 ```
 
-- Every project multi-targets `net9.0;net10.0;net11.0` (`Prague.Codegen` is `netstandard2.0`), so `dotnet run` needs `-f`.
+- Every project multi-targets `net10.0;net11.0` (`Prague.Codegen` is `netstandard2.0`), so `dotnet run` needs `-f`.
 - Solution filters split scope: `*.Publish.slnf` (shippable) vs `*.Tests.slnf` (test-only). A project in neither ships nor tests — check when adding one.
 - `Prague.Kafka.IntegrationTests` need Docker (Testcontainers). Without it ~55 tests fail instantly on the socket; that is the only cause.
 - Benchmarks: `--inProcess`, one category per run, nothing else running. Record machine load next to the numbers — 5–10 µs rows move more than the deltas being claimed. Measured tables live in `benchmarks/Prague.Benchmarks/RESULTS.MD`.
@@ -35,17 +35,20 @@ dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inPr
 src/
   Prague.Attributes/   Public attributes ([DataCache], [DataCacheKey], [DataCacheIndex],
                        [DataCacheForeignKey], …)            → context/generated.md
+  Prague.Primitives/   PragueList/PragueArray + contracts of a cached type (namespace Prague.Core;
+                       between Attributes and Core, no engine code)
   Prague.Codegen/      Roslyn source generator              → context/generated.md
   Prague.Core/         Runtime: InMemoryDataCache, indexing, query execution,
                        prepared/frozen queries, joins, T4 templates → context/core.md, query.md, joins.md
+  Prague.DependencyInjection/  AddPragueCaches: IDataCacheRegistry + cache singletons, PragueFeedsStatistics
+                       (feeds report via IPragueFeedStatisticsSource) (Core + M.E.DI/Options)
   Prague/              Top-level package facade
   Prague.Kafka/        Raw zero-copy consumer/producer, SerDe,
                        filters, health, OTel, background worker → context/kafka.md
-  Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI
+  Prague.Api/ Prague.Api.UI/  HTTP inspection surface + UI (Core + DI only; statistics via PragueFeedsStatistics)
 tests/        NUnit projects per layer (Core, Generated, Kafka, Kafka.IntegrationTests); Tests.Models = fixtures lib
-              Prague.DI.Tests is an empty shell — no test file has ever lived in it, and it is in no
-              solution filter. The generated DI surface (AddKafkaCaches) is covered by
-              Kafka.IntegrationTests. Fill it or delete it; do not re-add it to Tests.slnf empty.
+              Prague.CacheSources.Tests = [PragueCacheSource] caches generated and queried in one project.
+              Prague.DI.Tests covers AddPragueCaches; AddKafka is covered by Kafka.IntegrationTests.
 benchmarks/   Prague.Benchmarks (BenchmarkDotNet) + RESULTS.MD
 samples/      Prague.Samples — NUnit project that is the single source of every code block on the docs
               site: www/docs articles pull `#region`s out of it with `[!code-csharp[](…#region)]`, so a
@@ -65,12 +68,12 @@ House style is two skills — apply both, they are not optional:
 - `code-style` — formatting, naming, structure for every `*.cs` file.
 - `high-performance-net` — hot-path rules for anything in `Core`, `Kafka` SerDe/IO, or `benchmarks`.
 
-`AllowUnsafeBlocks` is on in `Core`, `Kafka`, `Codegen`, `Benchmarks`. `Core` exposes internals via `InternalsVisibleTo` to the test and benchmark projects, `Prague.Kafka`, and `perf/Prague.Baseline.*`. **All test projects use NUnit** (`[TestFixture]`/`[Test]`/`[TestCase]`/`Assert.That`).
+`AllowUnsafeBlocks` is on in `Core`, `Kafka`, `Codegen`, `Benchmarks`. `Core` exposes internals via `InternalsVisibleTo` to the test and benchmark projects and `perf/Prague.Baseline.*` — not to `Prague.Kafka`, which uses public API only. **All test projects use NUnit** (`[TestFixture]`/`[Test]`/`[TestCase]`/`Assert.That`).
 
 ## Key invariants (don't break these)
 
-- **Never hand-edit `*.generated.cs`** — change the source generator or the `*.tt` T4 template. T4 does **not** run on build: from `src/Prague.Core`, `~/.dotnet/tools/t4 <Name>.tt -o <Name>`, then diff. **Pass `-o` the basename with no extension** — the template declares `<#@ output extension=".generated.cs" #>` and `t4` appends it, so the `-o <Name>.generated.cs` this file used to recommend writes `<Name>.generated.generated.cs`: the real file is left untouched (so a diff against it "passes" while proving nothing) and the stray copy breaks the build with CS0101 duplicate definitions until deleted. After touching `Prague.Codegen`/T4, run `Prague.Generated.Tests`.
-- **Every internal MessagePack call passes `PragueMessagePack.Options`** — never `MessagePackSerializer.DefaultOptions`. Compliance grep in `context/kafka-serde.md`.
+- **Never hand-edit `*.generated.cs`** — change the source generator or the `*.tt` T4 template. T4 does **not** run on build: from `src/Prague.Core`, `~/.dotnet/tools/t4 <Name>.tt -o <Name>`, then diff. Pass `-o` the basename: `t4` appends `.generated.cs`, so a full name writes a stray `<Name>.generated.generated.cs` that leaves the real file untouched and breaks the build with CS0101. After touching `Prague.Codegen`/T4, run `Prague.Generated.Tests`.
+- **Every internal MessagePack call passes `PragueMessagePack.Options`** (or `OptionsFor<T>()` for a top-level key or header value, which keeps integers at v3's full width) — never `MessagePackSerializer.DefaultOptions`. Compliance grep in `context/kafka-serde.md`.
 - **Pooled results must be `Dispose()`d.** Join resolvers enforce exactly-one-Dispose via the `handedOff` guard — see `context/joins.md`.
 - **Frozen-vs-eager differential tests are the safety net.** Sequence assertions build the frozen side with `PreserveEagerOrder = true`; multiset assertions cover the default path. Keep both; some byte-identity tests pass on the default path only because fixtures insert in Id order.
 - **Anything added to a query path is decided at build time, not per row.** Twice a feature taxed plans that never used it; re-measure production shapes A/B after any executor change.
@@ -88,7 +91,7 @@ Topic-first; each file opens with a one-line "Read when". Layer files (`core`/`g
 | Indexes — types, impls, symmetric/key-set, probe APIs | [`context/indexes.md`](context/indexes.md) |
 | Query builder, candidate intersection, OR clause, pooled results | [`context/query.md`](context/query.md) |
 | Prepared / frozen queries — `Prepare()`, `BuildFrozen()`, executors, ordering contract | [`context/query.md`](context/query.md) § Prepared queries, [`context/generated.md`](context/generated.md) § Prepared queries |
-| Frozen work in flight — shipped steps, next tasks, operational notes | [`docs/superpowers/plans/2026-09-11-frozen-queries-handoff.md`](docs/superpowers/plans/2026-09-11-frozen-queries-handoff.md) |
+| Frozen queries design history — steps, decisions, operational notes | [`docs/superpowers/plans/2026-09-11-frozen-queries-handoff.md`](docs/superpowers/plans/2026-09-11-frozen-queries-handoff.md) |
 | Joins — `JoinWith`/`JoinOne`/`JoinMany`, resolver families, paired core, inner/chained, leak-safety | [`context/joins.md`](context/joins.md) |
 | Internal collections (`ValueSet`/`ValueDictionary`/`PooledSet`/`IncrementalIntersecter`) | [`context/collections.md`](context/collections.md) |
 | Source generator, T4, attributes, FK `JoinWith` emission | [`context/generated.md`](context/generated.md) |

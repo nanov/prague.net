@@ -4,6 +4,7 @@ namespace Prague.Samples.HowTo;
 
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Prague.Core;
 using Prague.Kafka;
 using Prague.Samples.Models;
 

@@ -81,20 +81,20 @@ Sorting runs after intersection on the candidate set, not on the full cache. Nar
 
 ## Stats and observability
 
-Each cache exposes `Statistics`. The default constructor wires a no-op collector so the counters cost nothing; pass `collectStatistics: true` to turn them on:
+Each cache exposes `Statistics`. The default constructor wires a no-op collector so the counters cost nothing; pass `collectStatistics: true` to turn them on. Caches registered through `AddPragueCaches` follow `PragueCachesOptions.CollectStatistics`, which is on by default; set it to `false` in `AddPragueCaches`' second argument to drop the counters:
 
 [!code-csharp[](../../../../samples/Prague.Samples/Advanced/PerformanceTuning.cs#statistics)]
 
-`LiveSize` / `LiveKeysSize` / `LiveValuesSize` are read-through (no snapshot). For periodic monitoring call `DataCacheStatisticsMarshall.TakeSnapshot(stats)` and read `stats.Size` / `stats.Indexes[name].KeysSize` / `.ValuesSize`. `KeysSize` is exact; `ValuesSize` is an approximation of the values held under all keys of a `Many` index — alert on trends, not on the exact figure.
+`LiveSize` / `LiveKeysSize` / `LiveValuesSize` are read-through (no snapshot). For periodic monitoring call `DataCacheStatisticsMarshall.TakeSnapshot(stats)` and read `stats.Size` / `stats.Indexes[name].KeysSize` / `.ValuesSize`. `KeysSize` is exact; `ValuesSize` is an approximation of the values held under all keys of a `Many` index — alert on trends, not on the exact figure. `LiveOverwrites` / `Overwrites` count the times a `Unique` index gave a value held by one row to another row; if it keeps growing, the data is not unique.
 
-On the Kafka side, `KafkaCachesStatistics` (injectable) holds one `KafkaCachesConsumerStatistics` per consumer (assigned partitions, broker latency, messages and bytes received, initial-load time) and, under it, one `KafkaDataCacheStatistics` per cache (topic name, size, messages received, fetch-queue depth). `Prague.Kafka.OpenTelemetry` exports these as metrics — register it on the meter provider with `.WithMetrics(m => m.AddPragueKafkaInstrumentation())`. The `GET /prague` endpoint of `Prague.Api` serves the same statistics as JSON. See [Kafka Integration](kafka-integration.md#opentelemetry-metrics).
+On the Kafka side, `KafkaCachesStatistics` (injectable) holds one `KafkaCachesConsumerStatistics` per consumer (assigned partitions, broker latency, messages and bytes received, initial-load time) and, under it, one `KafkaDataCacheStatistics` per cache (topic name, size, messages received, fetch-queue depth). `Prague.Kafka.OpenTelemetry` exports these as metrics — register it on the meter provider with `.WithMetrics(m => m.AddPragueKafkaInstrumentation())`. `KafkaCachesGlobalOptions.KafkaStatisticsEnabled` switches the librdkafka side of these off; it does not touch the cache counters. The `GET /prague` endpoint of `Prague.Api` serves the feed and cache part as JSON (initial-load time, cache and index sizes), not the broker or message counts ([Inspect over HTTP](../how-to/inspect-over-http.md#2-statistics)). See [Kafka Integration](kafka-integration.md#opentelemetry-metrics).
 
 ## Benchmarks
 
 The reference benchmarks live in `benchmarks/Prague.Benchmarks`. Run them as a sanity check on your hardware before drawing conclusions from production numbers:
 
 ```bash
-dotnet run -c Release -f net9.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <category>
+dotnet run -c Release -f net10.0 --project benchmarks/Prague.Benchmarks -- --inProcess --anyCategories <category>
 ```
 
 Run one category at a time with nothing else on the machine; rows in the 5–10 µs range move more than the deltas usually being claimed. Every measured table lives in `benchmarks/Prague.Benchmarks/RESULTS.MD`, and `perf/` holds a regression tripwire against per-machine baselines.

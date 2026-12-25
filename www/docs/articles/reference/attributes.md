@@ -9,6 +9,28 @@ Every attribute lives in the `Prague.Core` namespace and ships in the `Prague.At
 
 Two rules apply to all of them: the annotated type must be `partial` (the generator adds a second declaration to it), and it must be declared at namespace level, not nested in another type.
 
+## `[PragueCacheSource]` and its member attributes
+
+For new caches. [Read and Update Models](../core-concepts/read-and-update-models.md) has the rules and compiled examples.
+
+| Attribute | Purpose |
+| --- | --- |
+| `[PragueCacheSource]` | Marks the row class. `CacheName` (default `{Type}Cache`), `Topic`, `Producible` (default `true`; `false` leaves out the public writes and `ToUpdate()`) |
+| `[PragueCacheKey]` | The key. On a computed tuple property for a key of several members |
+| `[PragueCacheForeignKey<T>]` | Holds the key of a `T` row, or a list of them. Gives joins on both caches |
+| `[PragueCacheUnique]` | No two rows share a value. On a foreign key it makes the join one-to-one |
+| `[PragueCacheIndex]` | An index that exists even if no call needs it; `Range = true` for bounds |
+| `[PragueCacheIgnoreEquality]` | Leaves the member out of `CacheEquals` |
+| `[PragueField(n)]` | The member's place in the message, from 1 |
+| `[PragueIgnore]` | The member is not on the topic |
+| `[PragueUnion<T>(n)]` | On a class with derived classes: the number that names `T` in a message |
+| `[PragueCacheHeader]` | Filled from a Kafka header of the member's name, or of the name you pass. With `[PragueField(n)]` it is in the message too |
+| `[PragueCacheFromTimestamp]` | Filled from the message's timestamp |
+
+With `Prague.Kafka`, each member that holds a value needs `[PragueField(n)]`, `[PragueIgnore]`, `[PragueCacheHeader]` or `[PragueCacheFromTimestamp]` ([CACHE066](diagnostics.md#cache066--what-a-praguecachesource-writes-to-a-topic)). MessagePack attributes are not used.
+
+## `[DataCache]` attributes at a glance
+
 | Attribute | Purpose | Generated members |
 | --- | --- | --- |
 | `[DataCache]` | Marks the entity, optionally names the cache | `XxxCache` with `Cache`, `AddOrUpdate`, `Remove`, `TryGet`, `Query()`, `Prepare()`; `Clone()` and `CacheEquals` on the entity; `AddXxxCache()` for Kafka |
@@ -30,7 +52,6 @@ Two rules apply to all of them: the annotated type must be `partial` (the genera
 | `[DataCacheHeader]` | Property ↔ Kafka header | `Enrich` / `Derich` on the entity |
 | `[DataCacheFromTimestamp]` | Property ← message timestamp | `Enrich` on the entity |
 | `[DataCacheFrom<T>]` | Copy properties from another type (IDE code fix) | Nothing at build time |
-| `[DataCacheJsonSerializables]` | Marker on a `JsonSerializerContext` | Nothing (see the section) |
 
 To read the generated code, set `<PragueCacheShowGeneratedFiles>true</PragueCacheShowGeneratedFiles>` in the project: the files land in `Generated/` next to the project (excluded from compilation). The samples project does the same with `EmitCompilerGeneratedFiles`.
 
@@ -46,7 +67,7 @@ What the generator emits for `Order`:
 - `OrderCacheQueryExtensions` (eager `With…`, `JoinWith…`, `UpdatedAfter`) and `OrderCachePreparedQueryExtensions` (the prepared twins) — one method family per attribute below.
 - On the entity itself: `Clone()` (`ICacheClonable<T>`, deep copy), `CacheEquals(other)`, `CacheEquals(other, forceDeep)`, `CacheGetHashCode()` and the static `CacheEqualityComparer` (`ICacheEquatable<T>`), plus `IDataCacheItem<TKey, T>` and a `__PragueMetadata__` slot for the Kafka timestamp, offset and partition. The bodies live in two per-assembly helpers, `Prague.Core.CacheCloneHelper_{Assembly}` and `CacheEqualityHelper_{Assembly}`.
 - `{RootNamespace}.Serialization.DataCachesResolver`, an `IJsonTypeInfoResolver` that knows `QueryResults<T>` for every entity, and `ConfigureDataCachesJsonOptions(this IServiceCollection)` when ASP.NET Core's `ConfigureHttpJsonOptions` is in the compilation.
-- With `Prague.Kafka` referenced: `KafkaCacheHandlersBuilderExtensions.AddOrderCache()` (plus a `string topicName` and a `Func<IServiceProvider, string>` overload), `AddInternalOrderCache()`, `IEnrichable<Order>` on the entity, `AddOrUpdateAndProduce` / `RemoveAndProduce` extension methods (each with a partition-first overload), `PartitionCount` on the cache and the `CacheMarshall` used by dump and restore. The Kafka surface is generated for leaf types only; an entity with derived `[DataCache]` types gets none.
+- With `Prague.Kafka` referenced: `KafkaCacheHandlersBuilderExtensions.AddOrderCache()` (plus a `string topicName` and a `Func<IServiceProvider, string>` overload) and `AddInternalOrderCache()` on `AddKafka`'s builder, `IEnrichable<Order>` on the entity, `AddOrUpdateAndProduce` / `RemoveAndProduce` extension methods (each with a partition-first overload), `PartitionCount` on the cache and the `CacheMarshall` used by dump and restore. The Kafka surface is generated for leaf types only; an entity with derived `[DataCache]` types gets none. The per-type enrichers and the types generated code compiles against (`Enricher<T>`, `PartitionRouting`, `CacheSerde<T>`) are in namespace `Prague.Kafka.Generated`, hidden from IntelliSense; do not call them.
 
 Rules: the type must be `partial` (CS0260 otherwise), namespace-level (CACHE004) and have exactly one `[DataCacheKey]` (CACHE001). Collections whose element or value type is `object` or `dynamic` cannot be cloned (CACHE005–007). A type with no `[DataCacheKey]` is accepted by the generator, which then assumes a `string` key and calls `document.GetKey()`; unless you implement `IDataCacheItem<TKey, T>` and provide `GetKey()` yourself the build fails with CS1061 — see [Generator Diagnostics](diagnostics.md#common-build-errors-that-are-not-diagnostics).
 
@@ -122,9 +143,9 @@ What is emitted, by declaration:
 | `OneToMany` on a scalar | `CacheKeyValueListIndex` | no — declare `ManyToOne` | yes, `QueryResults<This>` |
 | `ManyToOne` on a `List<TKey>` | `CacheCollectionSymmetricKeyValueListIndex` | yes, `QueryResults<T>` | yes, `QueryResults<This>` |
 
-Every row also gets `With{Prop}(…)` (the FK index is an ordinary index) and an `InnerJoinWith{T}` twin that drops lefts with no match. Each `JoinWith` / `InnerJoinWith` comes in three flavours — no filter, `q => q.With…()` filter, and filter plus a user argument — and, after `Sort` / `SortBounded`, the outer no-filter `JoinWith{T}()` only. A 1:N `JoinWith{T}(b => b.JoinWith{U}())` nests a continuation per right row. Chains go five joins deep; result slots are `Left`, `Right`, `Right2`, …
+Every row also gets `With{Prop}(…)` (the FK index is an ordinary index) and an `InnerJoinWith{T}` twin that drops lefts with no match. Each `JoinWith` / `InnerJoinWith` comes in three flavours — no filter, `q => q.With…()` filter, and filter plus a user argument — and, after `Sort` / `SortBounded`, the outer no-filter `JoinWith{T}()` only. A 1:N `JoinWith{T}(b => b.JoinWith{U}())` nests a continuation per right row. Chains go up to 15 joins deep (the `PragueMaxJoinLevels` MSBuild property lowers it, to generate less); result slots are `Left`, `Right`, `Right2`, …, and each slot is also readable by its table name (`r.Order`, `r.Customer`, `r.OrderLines`).
 
-An explicit `[DataCacheIndex]` on the same property replaces the auto index: `Many` without `Symmetric` is upgraded with a warning (CACHE042), `Unique` or `Range` is an error (CACHE041). Caches built through `DataCacheRegistryBuilder` or `AddKafkaCaches` are wired to each other; standalone `new XxxCache()` instances need `left.AddJoinedCaches(right, …)` once. Details and allocation behaviour: [Joins](../core-concepts/joins.md).
+An explicit `[DataCacheIndex]` on the same property replaces the auto index: `Many` without `Symmetric` is upgraded with a warning (CACHE042), `Unique` or `Range` is an error (CACHE041). Caches built through `DataCacheRegistryBuilder` or `AddPragueCaches` are wired to each other; standalone `new XxxCache()` instances need `left.AddJoinedCaches(right, …)` once. Details and allocation behaviour: [Joins](../core-concepts/joins.md).
 
 ## `[DataCacheForeignKey<T, TSelector>]`
 
@@ -168,7 +189,7 @@ Targets a property — the group key. `TIndex` is a `public`, namespace-level `p
 Emits:
 
 - the `TIndex` partial: `Index` (a `LastUpdatedIndex<TGroupKey>`), `TryGetMin` / `TryGetMax` with and without the key, `TryGetMax(ReadOnlySpan<TGroupKey>, out long)`, `GetEntitiesCount(key)`;
-- `XxxCache.AddGlobalIndexes(TIndex …)` on every cache that feeds it, called by the registry and by `AddKafkaCaches`, which also register the index as a singleton (`registry.GetGlobalIndex<TIndex>()`, or inject `TIndex`);
+- `XxxCache.AddGlobalIndexes(TIndex …)` on every cache that feeds it, called by the registry and by `AddPragueCaches`, which also register the index as a singleton (`registry.GetGlobalIndex<TIndex>()`, or inject `TIndex`);
 - when the group key is the cache's own key: `UpdatedAfter(long)`, `UpdatedAfter(DateTimeOffset)` and both with `out long max` on the eager builder, and on the prepared builder `UpdatedAfter` for `long`, `DateTime`, `DateTimeOffset`, `(after, untilInclusive)` windows and `Func<TArgs, long>` forms. If both a plain and a filtered index sit on the key, `UpdatedAfter` binds to the plain one.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#global-last-update-index)]
@@ -213,7 +234,7 @@ One cache reads one compacted topic, usually with one partition; see [Multi-Part
 
 ## `[DataCacheHeader]`
 
-Targets a settable property; only has an effect when `Prague.Kafka` is referenced. Constructor `()` uses the property name as the header name, `(string headerName)` sets it. The generator adds `IEnrichable<T>` to the entity: `GetEnricher()` returns the consume-side enricher that fills every `[DataCacheHeader]` property from the message headers, and `Derich(entity, Headers)` / `Derich(entity, ref KafkaHeaders)` write them back when producing (`AddOrUpdateAndProduce`, dump and restore). `int`, `int?`, `long` and `long?` are MessagePack-encoded (the legacy raw 4- and 8-byte forms are still accepted on read), `string` is UTF-8, `Guid` is its 16 bytes, anything else goes through MessagePack with `PragueMessagePack.Options`.
+Targets a settable property; only has an effect when `Prague.Kafka` is referenced. Constructor `()` uses the property name as the header name, `(string headerName)` sets it. The generator adds `IEnrichable<T>` to the entity: `GetEnricher()` returns the consume-side enricher that fills every `[DataCacheHeader]` property from the message headers, and `Derich(entity, Headers)` / `Derich(entity, ref KafkaHeaders)` write them back when producing (`AddOrUpdateAndProduce`, dump and restore). `int`, `int?`, `long` and `long?` are MessagePack-encoded at full width, as MessagePack 3 wrote them (the legacy raw 4- and 8-byte forms are still accepted on read), `string` is UTF-8, `Guid` is its 16 bytes, anything else goes through MessagePack with `PragueMessagePack.Options`.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#header-and-timestamp)]
 
@@ -231,11 +252,9 @@ Targets the class. Constructors `()` and `(string sourceHash)`; named `Exclude` 
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#datacache-from-usage)]
 
-## `[DataCacheJsonSerializables]`
+## JSON for query results
 
-Targets a `partial` `JsonSerializerContext`. The generator recognises the attribute as a target but emits nothing for it today; the context still needs its own `[JsonSerializable]` attributes or the System.Text.Json generator reports CS0534. What you get instead, for every project with a `[DataCache]` type, is `{RootNamespace}.Serialization.DataCachesResolver`, an `IJsonTypeInfoResolver` that answers for `QueryResults<T>` of each cache type and returns `null` for anything else, and `services.ConfigureDataCachesJsonOptions()` when ASP.NET Core is referenced.
-
-[!code-csharp[](../../../../samples/Prague.Samples/Reference/ReferenceModels.cs#json-serializables)]
+Every project with a `[DataCache]` type gets `{RootNamespace}.Serialization.DataCachesResolver`, an `IJsonTypeInfoResolver` that answers for `QueryResults<T>` of each cache type and returns `null` for anything else, and `services.ConfigureDataCachesJsonOptions()` when ASP.NET Core is referenced.
 
 [!code-csharp[](../../../../samples/Prague.Samples/Reference/Attributes.cs#json-resolver)]
 

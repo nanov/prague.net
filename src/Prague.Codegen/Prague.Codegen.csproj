@@ -33,4 +33,8 @@
     <None Include="buildTransitive\Prague.Codegen.props" Pack="true" PackagePath="buildTransitive\"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prague.Generated.Tests"/>
+  </ItemGroup>
+
 </Project>

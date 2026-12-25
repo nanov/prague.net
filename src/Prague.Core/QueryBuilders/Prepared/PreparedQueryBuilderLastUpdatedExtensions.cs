@@ -22,7 +22,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTime updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -40,7 +40,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTime updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -57,7 +57,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTimeOffset updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -75,7 +75,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTimeOffset updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -92,7 +92,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			long updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -110,7 +110,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			long updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -127,7 +127,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			Func<TArgs, long> updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -145,7 +145,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			Func<TArgs, long> updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -162,7 +162,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTime updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -180,7 +180,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTime updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -197,7 +197,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTimeOffset updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -215,7 +215,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			DateTimeOffset updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -232,7 +232,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			long updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -250,7 +250,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			long updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -267,7 +267,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			Func<TArgs, long> updatedAfter)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
@@ -285,7 +285,7 @@ public static class PreparedQueryBuilderLastUpdatedExtensions {
 			Func<TArgs, long> updatedUntilInclusive)
 		where TDiscriminator : struct, IIndexNarrower
 		where TKey : notnull, IEquatable<TKey>
-		where TValue : ICacheEquatable<TValue>, ICacheClonable<TValue>
+		where TValue : ICacheEquatable<TValue>
 		where TChain : struct, INarrowerChain<TKey, TValue, TArgs>
 		where TResolverChain : struct, IResolvers
 		where TArgs : struct
