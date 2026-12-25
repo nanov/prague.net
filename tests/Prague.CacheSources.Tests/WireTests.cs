@@ -89,4 +89,12 @@ public class PlainLine {
 	[Key(0)] public string Sku { get; set; } = "";
 	[Key(1)] public int Quantity { get; set; }
 	[Key(2)] public List<List<int>> Slots { get; set; } = [];
+
+	/// <summary>Why a topic written by a class without numbers has to be written again: the upgrade guide says so.</summary>
+	[Test]
+	public void ARecordWithNames_IsNotReadByNumber() {
+		var named = MessagePackSerializer.Serialize(new Dictionary<string, object> { ["Id"] = 1, ["TeamId"] = 2 }, PragueMessagePack.Options);
+
+		Assert.That(() => MessagePackSerializer.Deserialize<Player>(named, PragueMessagePack.Options), Throws.InstanceOf<MessagePackSerializationException>());
+	}
 }

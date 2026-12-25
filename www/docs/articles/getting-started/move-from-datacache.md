@@ -1,6 +1,6 @@
 ---
 title: Move from DataCache
-description: Replace [DataCache] with [PragueCacheSource] - the attribute table, the code that changes, the wire format that does not, and the features that have no replacement yet.
+description: Replace [DataCache] with [PragueCacheSource] - the attribute table, the code that changes, what happens to existing topics, and the features that have no replacement yet.
 ---
 
 # Move from DataCache
@@ -34,7 +34,12 @@ You can move a project one cache at a time, but a foreign key joins caches of th
 | `ExecuteClone()`, `ExecutePooledClone()` | `Execute()`, `ExecutePooled()`: rows cannot be changed, so there is nothing to protect |
 | foreign key declared one-to-many or many-to-one | read from the model: unique means one row, otherwise a list |
 
-The bytes on the topic stay the same, so producers and consumers can move at different times. Keep your MessagePack attributes and property names.
+## Topics
+
+A `[PragueCacheSource]` row is stored by number: `[MessagePackObject]` on the class and `[Key(n)]` on each member, or the build fails with [CACHE066](../reference/diagnostics.md#cache066--a-praguecachesource-is-written-by-number). What that means for a topic you already have depends on the old class:
+
+- **It already has `[Key(0)]`, `[Key(1)]` and so on.** Keep the numbers. The bytes stay the same, and producers and consumers can move at different times.
+- **It has no MessagePack attributes, or `[MessagePackObject(true)]`.** Its records hold names, which the new class cannot read: the consumer would skip every one. Write the rows to a new topic with the new class, move the consumers there, then remove the old topic. Until you can do that, stay on `[DataCache]`.
 
 ## Not available yet
 

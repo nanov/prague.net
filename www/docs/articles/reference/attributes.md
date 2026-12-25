@@ -24,6 +24,8 @@ For new caches. [Read and Update Models](../core-concepts/read-and-update-models
 | `[PragueCacheHeader]` | Filled from a Kafka header of the member's name, or of the name you pass |
 | `[PragueCacheFromTimestamp]` | Filled from the message's timestamp |
 
+With `Prague.Kafka`, the class also needs MessagePack's `[MessagePackObject]`, and each member `[Key(n)]` or `[IgnoreMember]` ([CACHE066](diagnostics.md#cache066--a-praguecachesource-is-written-by-number)).
+
 ## `[DataCache]` attributes at a glance
 
 | Attribute | Purpose | Generated members |

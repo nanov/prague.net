@@ -50,13 +50,18 @@ Consumer projects: `using Prague.Core;` for everything (attributes, cache types,
 --------------------------------------------------------------------------------
 Rows cannot be changed at any depth. Example:
   [PragueCacheSource(Topic = "shop.orders")]       // also CacheName = "...", Producible = false (read-only)
+  [MessagePackObject]                              // using MessagePack;
   public partial class Order {
-    [PragueCacheKey] public long Id { get; init; }
-    [PragueCacheForeignKey<User>] public long BuyerId { get; init; }
-    [PragueCacheForeignKey<User>] public long SellerId { get; init; }
-    public PragueList<Line> Lines { get; init; }
+    [PragueCacheKey, Key(0)] public long Id { get; init; }
+    [PragueCacheForeignKey<User>, Key(1)] public long BuyerId { get; init; }
+    [PragueCacheForeignKey<User>, Key(2)] public long SellerId { get; init; }
+    [Key(3)] public PragueList<Line> Lines { get; init; }
   }
-  public partial class Line { public int Quantity { get; init; } }    // held classes: no attribute
+  [MessagePackObject]                              // held classes: no [PragueCacheSource]
+  public partial class Line { [Key(0)] public int Quantity { get; init; } }
+Wire (compile error CACHE066, only with Prague.Kafka): [MessagePackObject] on the class and on every class/struct it holds, an
+  integer [Key(n)] on each member; [IgnoreMember] on headers, timestamp and computed members. Never [MessagePackObject(true)] or
+  string keys. A topic written by a [DataCache] class without [Key(n)] holds names: it needs a new topic, not just numbers.
 Rules (compile errors CACHE059-065): partial; init or get-only properties; PragueList<T>/PragueArray<T>, never
   List<T>, T[], maps, sets, object or interfaces (nor inside a struct or tuple); no non-public stored properties; one non-nullable key (composite: a computed tuple property);
   not sealed and no `required` unless Producible = false; never mix with [DataCache...] attributes.

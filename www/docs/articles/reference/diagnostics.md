@@ -595,7 +595,7 @@ Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCach
 Fires when no member or more than one has `[PragueCacheKey]`, or when the key is nullable or does not implement `IEquatable<T>`. A key that is a list, array or memory, or a tuple or record with such a part, is refused as well: two of them with the same content are not equal, so no lookup would find the row. For a key of several members, mark one computed property:
 
 ```csharp
-[PragueCacheKey] public (int Hall, int Number) Key => (Hall, Number);
+[PragueCacheKey, IgnoreMember] public (int Hall, int Number) Key => (Hall, Number);
 ```
 
 ## CACHE064 — PragueCacheSource needs C# 14
@@ -605,6 +605,28 @@ Fires when the project sets a lower `LangVersion`. Remove the setting or raise i
 ## CACHE065 — An attribute this member cannot have
 
 Fires for a range index on a list or on a type without an order, a header or timestamp member without a setter, a timestamp of another type than `DateTime`, `DateTimeOffset` or `long`, a unique index on a type that does not implement `IEquatable<T>`, such as an enum, and an index on the key or on a foreign key, which have one.
+
+## CACHE066 — A PragueCacheSource is written by number
+
+Fires in a project that references `Prague.Kafka`, for a row class, a class or struct it holds, or the type of its key, when:
+
+- it has no `[MessagePackObject]`, or has `[MessagePackObject(true)]`
+- a public member has neither `[Key(n)]` nor `[IgnoreMember]`
+- a member's `[Key]` is a name
+
+Stored by name, every record repeats the names of its members and takes longer to read.
+
+```csharp
+[PragueCacheSource]
+[MessagePackObject]
+public partial class Order {
+    [PragueCacheKey, Key(0)] public int Id { get; init; }
+    [Key(1)] public string Name { get; init; } = "";
+    [IgnoreMember] public bool IsNamed => Name != "";
+}
+```
+
+If the topic already holds records with names, see [Move from DataCache](../getting-started/move-from-datacache.md#topics) first. A type with a `[MessagePackFormatter]` of its own is not checked.
 
 ## CACHE070 — DataCache is replaced by PragueCacheSource
 

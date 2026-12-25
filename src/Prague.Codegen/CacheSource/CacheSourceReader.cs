@@ -33,7 +33,11 @@ internal sealed class CacheSourceReader {
 	private static readonly DiagnosticDescriptor BadMember = new("CACHE065", "An attribute this member cannot have",
 		"'{0}' has [{1}], but {2}", Category, DiagnosticSeverity.Error, true);
 
+	private static readonly DiagnosticDescriptor ByName = new("CACHE066", "A PragueCacheSource is written by number",
+		"'{0}' {1}", Category, DiagnosticSeverity.Error, true);
+
 	private readonly Compilation _compilation;
+	private readonly WireRules? _wire;
 	private readonly CancellationToken _ct;
 	private readonly Dictionary<ISymbol, SourceRow> _rows = new(SymbolEqualityComparer.Default);
 	private readonly HashSet<ISymbol> _rejected = new(SymbolEqualityComparer.Default);
@@ -42,6 +46,7 @@ internal sealed class CacheSourceReader {
 
 	private CacheSourceReader(Compilation compilation, CancellationToken ct) {
 		_compilation = compilation;
+		_wire = WireRules.For(compilation);
 		_ct = ct;
 	}
 
@@ -105,6 +110,7 @@ internal sealed class CacheSourceReader {
 			_rejected.Add(type);
 			return;
 		}
+		CheckKeyWire(keys[0].Type);
 		Caches.Add(new SourceCache(row, keys[0], attribute));
 	}
 
@@ -145,6 +151,7 @@ internal sealed class CacheSourceReader {
 		}
 		if (!CanComplete(known, editable))
 			_rejected.Add(type);
+		CheckWire(type);
 		CheckHidden(type, root, path);
 		foreach (var member in known.Members) {
 			var at = $"{path}.{member.Name}";
@@ -158,6 +165,28 @@ internal sealed class CacheSourceReader {
 		foreach (var subclass in SubclassesOf(type))
 			AddRow(subclass, root, path + " -> " + subclass.Name, editable, reachedAt);
 		return known;
+	}
+
+	/// <summary>
+	///   Reports what a topic would hold by name. The cache is generated all the same, so this is the only error. A type of
+	///   another project is not this one's to change.
+	/// </summary>
+	private void CheckWire(INamedTypeSymbol type) {
+		if (_wire is null || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly))
+			return;
+		foreach (var (at, name, why) in _wire.Problems(type))
+			Report(ByName, at.Locations.Any(static l => l.IsInSource) ? at : type, name, why);
+	}
+
+	/// <summary>The key is the message's key, also when it is computed and so never read as a member.</summary>
+	private void CheckKeyWire(ITypeSymbol key) {
+		if (key is not INamedTypeSymbol named || named.TypeKind == TypeKind.Enum)
+			return;
+		if (named.IsTupleType)
+			foreach (var element in named.TupleElements)
+				CheckKeyWire(element.Type);
+		else
+			CheckWire(named);
 	}
 
 	/// <summary>What is not a public property: a field other code can assign, and a property that no copy, comparison or update would know.</summary>
@@ -278,10 +307,12 @@ internal sealed class CacheSourceReader {
 						CheckType(argument, member, root, path, editable, inStruct: true);
 				else if (named.IsGenericType || !named.AllInterfaces.Any(i => i is { Name: "IEquatable", TypeArguments.Length: 1 } && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], named)))
 					ReportMutable(member, root, path, $"is {Article(name)} {name}, which points to data that can change or is compared by reference. Use PragueArray<T>, or a class of the model.");
-			} else
+			} else {
+				CheckWire(named);
 				foreach (var field in named.GetMembers().OfType<IFieldSymbol>())
 					if (!field.IsStatic && !SymbolEqualityComparer.Default.Equals(field.Type, named))
 						CheckType(field.Type, member, root, $"{path}.{(field.AssociatedSymbol ?? field).Name}", editable, inStruct: true);
+			}
 			return;
 		}
 		if (system) {

@@ -1,22 +1,29 @@
 # `[PragueCacheSource]`: rows that cannot be changed
 
 ```csharp
+using MessagePack;
+
 [PragueCacheSource(Topic = "shop.orders")]
+[MessagePackObject]
 public partial class Order {
-	[PragueCacheKey] public long Id { get; init; }
-	[PragueCacheForeignKey<User>] public long BuyerId { get; init; }
-	[PragueCacheUnique] public string Number { get; init; } = "";
-	public PragueList<Line> Lines { get; init; }
-	[PragueCacheIgnoreEquality] public long Version { get; init; }
+	[PragueCacheKey, Key(0)] public long Id { get; init; }
+	[PragueCacheForeignKey<User>, Key(1)] public long BuyerId { get; init; }
+	[PragueCacheUnique, Key(2)] public string Number { get; init; } = "";
+	[Key(3)] public PragueList<Line> Lines { get; init; }
+	[PragueCacheIgnoreEquality, Key(4)] public long Version { get; init; }
+	[PragueCacheHeader("trace-id"), IgnoreMember] public string? TraceId { get; init; }
 }
-public partial class Line { public int Quantity { get; init; } }   // no attribute on held classes
+[MessagePackObject]
+public partial class Line { [Key(0)] public int Quantity { get; init; } }   // held classes: no [PragueCacheSource]
 ```
 
 ## Rules
 
 - `partial`, C# 14, `init` or get-only properties, at every depth.
+- `[MessagePackObject]` and an integer `[Key(n)]` on every member, held classes and structs too (CACHE066). Never `[MessagePackObject(true)]` or a string key. `[IgnoreMember]` on headers, the timestamp and computed members. Never change or reuse a number; a new member takes the next. Not needed without `Prague.Kafka`.
+- Moving a `[DataCache]` class whose topic holds property names (no `[Key(n)]` on it): the new class cannot read those records. Do not add numbers and keep the topic; rows have to be written to a new topic. Ask before doing this.
 - `PragueList<T>` for `List<T>`, `PragueArray<T>` for `T[]`. Same bytes on the wire. No dictionaries, sets, `object` or interfaces.
-- One non-nullable key. Composite: `[PragueCacheKey] public (int A, int B) Key => (A, B);`
+- One non-nullable key. Composite: `[PragueCacheKey, IgnoreMember] public (int A, int B) Key => (A, B);`
 - Not sealed, no `required`, unless `Producible = false` (a topic this service only reads: no public writes, no `ToUpdate()`).
 - Do not declare a relation type: `[PragueCacheUnique]` on the foreign key makes the join one-to-one, otherwise the other side gets a list.
 - Do not add `[PragueCacheIndex]` by default. `WithX` calls register the indexes they need. Add it for queries built where the generator cannot see them.

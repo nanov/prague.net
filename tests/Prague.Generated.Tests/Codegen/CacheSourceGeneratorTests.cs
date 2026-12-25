@@ -79,6 +79,47 @@ public class CacheSourceGeneratorTests {
 		Assert.That(reported.All(static d => d.Location.IsInSource), Is.True);
 	}
 
+	/// <summary>Rows, and the types they hold, that a topic would keep by name.</summary>
+	private static IEnumerable<TestCaseData> ByName() {
+		static TestCaseData Case(string name, string model, params string[] says) => new TestCaseData(model, says).SetName(name);
+		const string row = "[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, Key(0)] public int Id { get; init; } ";
+		yield return Case("NoAttribute", "[PragueCacheSource] public partial class Row { [PragueCacheKey] public int Id { get; init; } public int A { get; init; } }", "'Row' is written to a topic");
+		yield return Case("NamesForAll", "[PragueCacheSource, MessagePackObject(true)] public partial class Row { [PragueCacheKey] public int Id { get; init; } }", "'Row' has [MessagePackObject(true)]");
+		yield return Case("NamesForAll_Named", "[PragueCacheSource, MessagePackObject(keyAsPropertyName: true)] public partial class Row { [PragueCacheKey] public int Id { get; init; } }", "'Row' has [MessagePackObject(true)]");
+		yield return Case("AMemberWithoutANumber", row + "public int A { get; init; } public int B => 1; }", "'Row.A' needs a number", "'Row.B' needs a number");
+		yield return Case("ANameAsKey", row + "[Key(\"a\")] public int A { get; init; } }", "'Row.A' has a name");
+		yield return Case("AHeldClass", row + "[Key(1)] public PragueList<Part> A { get; init; } } public partial class Part { public int B { get; init; } }", "'Part' is written");
+		yield return Case("AHeldStruct", row + "[Key(1)] public Part? A { get; init; } } public readonly record struct Part(int B);", "'Part' is written");
+		yield return Case("ADerivedClass", row + "[Key(1)] public Part? A { get; init; } } public abstract partial class Part { [Key(0)] public int B { get; init; } } public partial class Bolt : Part { [Key(1)] public int C { get; init; } }", "'Bolt' is written");
+		yield return Case("AMemberOfABaseClass", "public abstract class Base { public int A { get; init; } } [PragueCacheSource, MessagePackObject] public partial class Row : Base { [PragueCacheKey, Key(0)] public int Id { get; init; } }", "'Row.A' needs a number");
+		yield return Case("AComputedKey", "[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, IgnoreMember] public Code Id => new(A); [Key(0)] public int A { get; init; } } public readonly record struct Code(int A);", "'Code' is written");
+	}
+
+	[TestCaseSource(nameof(ByName))]
+	public void AMemberStoredByName_IsTheOnlyError(string model, string[] says) {
+		var output = Run("using System; using MessagePack; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
+
+		Assert.That(reported.Select(static d => (d.Id, d.Severity)), Is.All.EqualTo(("CACHE066", DiagnosticSeverity.Error)));
+		Assert.That(reported.Select(static d => d.GetMessage()), Has.Exactly(says.Length).Items);
+		Assert.That(reported.Zip(says).All(static p => p.First.GetMessage().StartsWith(p.Second, StringComparison.Ordinal)), Is.True, string.Join('\n', reported.Select(static d => d.GetMessage())));
+		Assert.That(reported.All(static d => d.Location.IsInSource), Is.True);
+		Assert.That(output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+	}
+
+	[TestCase("[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, IgnoreMember] public (int, Code) Id => (A, B); [Key(0)] public int A { get; init; } [Key(1)] public Code B { get; init; } [PragueCacheHeader, IgnoreMember] public string? C { get; init; } } [MessagePackObject] public readonly record struct Code([property: Key(0)] int A);")]
+	[TestCase("public abstract class Base { [Key(1)] public virtual int A { get; init; } } [PragueCacheSource, MessagePackObject] public partial class Row : Base { [PragueCacheKey, Key(0)] public int Id { get; init; } public override int A { get; init; } }")]
+	[TestCase("[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, Key(0)] public int Id { get; init; } [Key(1)] public DayOfWeek A { get; init; } [Key(2)] public (int, Guid) B { get; init; } [Key(3)] public Uri? C { get; init; } }")]
+	public void ANumberedModel_IsFine(string model) {
+		Run("using System; using MessagePack; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
+		Assert.That(reported, Is.Empty, string.Join('\n', reported.Select(static d => d.GetMessage())));
+	}
+
+	[Test]
+	public void WithoutKafka_NothingNeedsANumber() {
+		Run(Row(Key), out var reported, wire: true, kafka: false);
+		Assert.That(reported, Is.Empty);
+	}
+
 	[Test]
 	public void AnOlderLanguageVersion_IsReported() {
 		Run(Row(Key), out var reported, LanguageVersion.CSharp13);
@@ -165,20 +206,22 @@ public class CacheSourceGeneratorTests {
 		Assert.That(steps.SelectMany(static s => s.Outputs).Select(static o => o.Reason), Is.All.AnyOf(IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged));
 	}
 
-	private static CSharpCompilation Compile(string source, CSharpParseOptions parse) {
+	private static CSharpCompilation Compile(string source, CSharpParseOptions parse, bool kafka = true) {
 		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
 			.Where(static p => !Path.GetFileName(p).StartsWith("Prague.Generated.Tests", StringComparison.Ordinal))
+			.Where(p => kafka || Path.GetFileName(p) != "Prague.Kafka.dll")
 			.Select(static p => (MetadataReference)MetadataReference.CreateFromFile(p));
 		return CSharpCompilation.Create("Sample.Sources",
 			[CSharpSyntaxTree.ParseText("global using System; global using System.Linq;", parse, "/repo/Usings.cs"), CSharpSyntaxTree.ParseText(source, parse, "/repo/Sample.cs")],
 			references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 	}
 
-	private static Compilation Run(string source, out Diagnostic[] reported, LanguageVersion version = LanguageVersion.Preview, params MetadataReference[] more) {
+	private static Compilation Run(string source, out Diagnostic[] reported, LanguageVersion version = LanguageVersion.Preview, bool wire = false, bool kafka = true, params MetadataReference[] more) {
 		var parse = new CSharpParseOptions(version);
 		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: parse)
-			.RunGeneratorsAndUpdateCompilation(Compile(source, parse).WithAssemblyName("Sample" + source.Length).AddReferences(more), out var output, out var diagnostics);
-		reported = diagnostics.ToArray();
+			.RunGeneratorsAndUpdateCompilation(Compile(source, parse, kafka).WithAssemblyName("Sample" + source.Length).AddReferences(more), out var output, out var diagnostics);
+		// The models here leave out the numbers, except in the tests of that rule.
+		reported = diagnostics.Where(d => wire || d.Id != "CACHE066").ToArray();
 		return output;
 	}
 

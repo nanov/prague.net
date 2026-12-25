@@ -19,8 +19,9 @@ The rules, each checked at build time:
 
 - The class is `partial` and its properties are `init` or get-only.
 - Collections are `PragueList<T>` and `PragueArray<T>`. On the wire they are a `List<T>` and a `T[]`.
-- Classes a row holds follow the same rules and need no attribute. A class with derived classes works too.
-- A key of several members is one computed property that returns a tuple.
+- Each class has `[MessagePackObject]` and each member a number, `[Key(0)]`, `[Key(1)]` and so on. The number is the member's place on the topic, so never change or reuse one; a new member takes the next. `[IgnoreMember]` leaves a member off the topic: a header, the timestamp, a computed property. A project without `Prague.Kafka` needs none of this.
+- Classes a row holds follow the same rules but need no `[PragueCacheSource]`. A class with derived classes works too.
+- A key of several members is one computed property that returns a tuple, with `[IgnoreMember]`.
 - The project uses C# 14, the default for .NET 10.
 
 The generator writes `PurchaseCache` and, for each class, its update class: `PurchaseUpdate`, `PurchaseLineUpdate`.

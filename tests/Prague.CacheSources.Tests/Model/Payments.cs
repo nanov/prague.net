@@ -22,7 +22,8 @@ public partial class Wire : Receipt {
 }
 
 [PragueCacheSource]
+[MessagePackObject]
 public partial record Label {
-	[PragueCacheKey] public int Id { get; init; }
-	public PragueList<string> Tags { get; init; }
+	[PragueCacheKey, Key(0)] public int Id { get; init; }
+	[Key(1)] public PragueList<string> Tags { get; init; }
 }
