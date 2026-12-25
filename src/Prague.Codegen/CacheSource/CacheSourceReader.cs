@@ -33,11 +33,11 @@ internal sealed class CacheSourceReader {
 	private static readonly DiagnosticDescriptor BadMember = new("CACHE065", "An attribute this member cannot have",
 		"'{0}' has [{1}], but {2}", Category, DiagnosticSeverity.Error, true);
 
-	private static readonly DiagnosticDescriptor ByName = new("CACHE066", "A PragueCacheSource is written by number",
+	private static readonly DiagnosticDescriptor BadWire = new("CACHE066", "What a PragueCacheSource writes to a topic",
 		"'{0}' {1}", Category, DiagnosticSeverity.Error, true);
 
 	private readonly Compilation _compilation;
-	private readonly WireRules? _wire;
+	private readonly List<(INamedTypeSymbol Type, ISymbol Holder)> _held = new();
 	private readonly CancellationToken _ct;
 	private readonly Dictionary<ISymbol, SourceRow> _rows = new(SymbolEqualityComparer.Default);
 	private readonly HashSet<ISymbol> _rejected = new(SymbolEqualityComparer.Default);
@@ -46,13 +46,15 @@ internal sealed class CacheSourceReader {
 
 	private CacheSourceReader(Compilation compilation, CancellationToken ct) {
 		_compilation = compilation;
-		_wire = WireRules.For(compilation);
 		_ct = ct;
 	}
 
 	public List<SourceCache> Caches { get; } = new();
 	public IEnumerable<SourceRow> Rows => _rows.Values.Where(r => !_rejected.Contains(r.Type));
 	public List<Diagnostic> Diagnostics { get; } = new();
+
+	/// <summary>The types whose bytes this run writes the code for; empty without Prague.Kafka.</summary>
+	public List<WireType> Wire { get; } = new();
 
 	public static CacheSourceReader Read(Compilation compilation, IEnumerable<string> types, CancellationToken ct) {
 		var reader = new CacheSourceReader(compilation, ct);
@@ -65,6 +67,8 @@ internal sealed class CacheSourceReader {
 		reader.LinkBases();
 		reader.NameUpdates();
 		reader.AddJoins();
+		if (compilation.GetTypeByMetadataName("Prague.Kafka.IKafkaCache") is not null)
+			reader.ReadWire();
 		return reader;
 	}
 
@@ -110,7 +114,7 @@ internal sealed class CacheSourceReader {
 			_rejected.Add(type);
 			return;
 		}
-		CheckKeyWire(keys[0].Type);
+		HoldKey(keys[0].Type, keys[0].Property);
 		Caches.Add(new SourceCache(row, keys[0], attribute));
 	}
 
@@ -151,7 +155,6 @@ internal sealed class CacheSourceReader {
 		}
 		if (!CanComplete(known, editable))
 			_rejected.Add(type);
-		CheckWire(type);
 		CheckHidden(type, root, path);
 		foreach (var member in known.Members) {
 			var at = $"{path}.{member.Name}";
@@ -167,27 +170,29 @@ internal sealed class CacheSourceReader {
 		return known;
 	}
 
-	/// <summary>
-	///   Reports what a topic would hold by name. The cache is generated all the same, so this is the only error. A type of
-	///   another project is not this one's to change.
-	/// </summary>
-	private void CheckWire(INamedTypeSymbol type) {
-		if (_wire is null || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly))
-			return;
-		foreach (var (at, name, why) in _wire.Problems(type))
-			Report(ByName, at.Locations.Any(static l => l.IsInSource) ? at : type, name, why);
+	/// <summary>Reads what the rows, the types they hold and the types of their keys are on a topic, once all of them are known.</summary>
+	private void ReadWire() {
+		var wire = new WireModel(_compilation, (at, name, why) => Report(BadWire, at, name, why));
+		wire.AddRows(Rows.ToList());
+		foreach (var (type, holder) in _held)
+			if (!_rejected.Contains(holder.ContainingType))
+				wire.Add(type, holder);
+		Wire.AddRange(wire.Types.OrderBy(static t => t.FullName, StringComparer.Ordinal));
 	}
 
 	/// <summary>The key is the message's key, also when it is computed and so never read as a member.</summary>
-	private void CheckKeyWire(ITypeSymbol key) {
-		if (key is not INamedTypeSymbol named || named.TypeKind == TypeKind.Enum)
+	private void HoldKey(ITypeSymbol key, ISymbol member) {
+		if (key is not INamedTypeSymbol named || key.TypeKind == TypeKind.Enum || key.SpecialType != SpecialType.None)
 			return;
 		if (named.IsTupleType)
 			foreach (var element in named.TupleElements)
-				CheckKeyWire(element.Type);
-		else
-			CheckWire(named);
+				HoldKey(element.Type, member);
+		else if (!IsSystem(named))
+			_held.Add((named, member));
 	}
+
+	private static bool IsSystem(INamedTypeSymbol type)
+		=> type.ContainingNamespace?.ToDisplayString() is { } ns && (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal));
 
 	/// <summary>What is not a public property: a field other code can assign, and a property that no copy, comparison or update would know.</summary>
 	private void CheckHidden(INamedTypeSymbol type, string root, string path) {
@@ -295,7 +300,7 @@ internal sealed class CacheSourceReader {
 			ReportMutable(member, root, path, $"is {Article(name)} {name}, which could hold anything. Use a class of the model.");
 			return;
 		}
-		var system = named.ContainingNamespace?.ToDisplayString() is { } ns && (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal));
+		var system = IsSystem(named);
 		if (named.TypeKind == TypeKind.Struct) {
 			// A struct is a copy, whatever its setters. What it points to is not.
 			if (named.IsTupleType)
@@ -308,7 +313,7 @@ internal sealed class CacheSourceReader {
 				else if (named.IsGenericType || !named.AllInterfaces.Any(i => i is { Name: "IEquatable", TypeArguments.Length: 1 } && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], named)))
 					ReportMutable(member, root, path, $"is {Article(name)} {name}, which points to data that can change or is compared by reference. Use PragueArray<T>, or a class of the model.");
 			} else {
-				CheckWire(named);
+				_held.Add((named, member));
 				foreach (var field in named.GetMembers().OfType<IFieldSymbol>())
 					if (!field.IsStatic && !SymbolEqualityComparer.Default.Equals(field.Type, named))
 						CheckType(field.Type, member, root, $"{path}.{(field.AssociatedSymbol ?? field).Name}", editable, inStruct: true);
@@ -329,8 +334,10 @@ internal sealed class CacheSourceReader {
 			_rejected.Add(member.ContainingType);
 			return;
 		}
-		if (CacheSourceNames.IsCacheEquatable(named))
-			return; // a row of a referenced project, or one that brings its own comparison
+		if (CacheSourceNames.IsCacheEquatable(named)) {
+			_held.Add((named, member)); // a row of a referenced project, or one that brings its own comparison
+			return;
+		}
 		if (!SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, _compilation.Assembly)) {
 			ReportMutable(member, root, path, $"is {Article(name)} {name} from {named.ContainingAssembly.Name}, which Prague cannot complete. Declare the class in this project, or implement ICacheEquatable<{name}> in it.");
 			return;

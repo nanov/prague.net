@@ -82,13 +82,6 @@ public class WireTests {
 		var read = MessagePackSerializer.Deserialize<Seat>(MessagePackSerializer.Serialize(row, s_options), s_options)!;
 		Assert.That(read.CacheEquals(row), Is.True);
 	}
-}
-
-[MessagePackObject]
-public class PlainLine {
-	[Key(0)] public string Sku { get; set; } = "";
-	[Key(1)] public int Quantity { get; set; }
-	[Key(2)] public List<List<int>> Slots { get; set; } = [];
 
 	/// <summary>Why a topic written by a class without numbers has to be written again: the upgrade guide says so.</summary>
 	[Test]
@@ -97,4 +90,11 @@ public class PlainLine {
 
 		Assert.That(() => MessagePackSerializer.Deserialize<Player>(named, PragueMessagePack.Options), Throws.InstanceOf<MessagePackSerializationException>());
 	}
+}
+
+[MessagePackObject]
+public class PlainLine {
+	[Key(0)] public string Sku { get; set; } = "";
+	[Key(1)] public int Quantity { get; set; }
+	[Key(2)] public List<List<int>> Slots { get; set; } = [];
 }

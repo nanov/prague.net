@@ -595,7 +595,7 @@ Fires when `[PragueCacheForeignKey<T>]` names a class that is not a `[PragueCach
 Fires when no member or more than one has `[PragueCacheKey]`, or when the key is nullable or does not implement `IEquatable<T>`. A key that is a list, array or memory, or a tuple or record with such a part, is refused as well: two of them with the same content are not equal, so no lookup would find the row. For a key of several members, mark one computed property:
 
 ```csharp
-[PragueCacheKey, IgnoreMember] public (int Hall, int Number) Key => (Hall, Number);
+[PragueCacheKey] public (int Hall, int Number) Key => (Hall, Number);
 ```
 
 ## CACHE064 — PragueCacheSource needs C# 14
@@ -606,27 +606,28 @@ Fires when the project sets a lower `LangVersion`. Remove the setting or raise i
 
 Fires for a range index on a list or on a type without an order, a header or timestamp member without a setter, a timestamp of another type than `DateTime`, `DateTimeOffset` or `long`, a unique index on a type that does not implement `IEquatable<T>`, such as an enum, and an index on the key or on a foreign key, which have one.
 
-## CACHE066 — A PragueCacheSource is written by number
+## CACHE066 — What a PragueCacheSource writes to a topic
 
 Fires in a project that references `Prague.Kafka`, for a row class, a class or struct it holds, or the type of its key, when:
 
-- it has no `[MessagePackObject]`, or has `[MessagePackObject(true)]`
-- a public member has neither `[Key(n)]` nor `[IgnoreMember]`
-- a member's `[Key]` is a name
-
-Stored by name, every record repeats the names of its members and takes longer to read.
+- a member that holds a value has none of `[PragueField(n)]`, `[PragueIgnore]`, `[PragueCacheHeader]` and `[PragueCacheFromTimestamp]`
+- two members have the same number, a number is not between 1 and 65535, or a numbered member cannot be set
+- it has MessagePack attributes: `[Key(0)]` becomes `[PragueField(1)]`, `[UnionTag(typeof(Card), 0)]` becomes `[PragueUnion<Card>(0)]`, the others are removed
+- a class with derived classes lacks `[PragueUnion<T>(n)]` for one that can be stored, itself included if it is not abstract
+- a struct has a non-public field, or a type is private or generic
+- the type is a class of another project that has no numbers, or that project does not reference `Prague.Kafka`
 
 ```csharp
 [PragueCacheSource]
-[MessagePackObject]
 public partial class Order {
-    [PragueCacheKey, Key(0)] public int Id { get; init; }
-    [Key(1)] public string Name { get; init; } = "";
-    [IgnoreMember] public bool IsNamed => Name != "";
+    [PragueCacheKey, PragueField(1)] public int Id { get; init; }
+    [PragueField(2)] public string Name { get; init; } = "";
+    [PragueIgnore] public int Attempts { get; init; }
+    public bool IsNamed => Name != "";
 }
 ```
 
-If the topic already holds records with names, see [Move from DataCache](../getting-started/move-from-datacache.md#topics) first. A type with a `[MessagePackFormatter]` of its own is not checked.
+If the topic already holds records, see [Move from DataCache](../getting-started/move-from-datacache.md#topics) first. A type with a `[MessagePackFormatter]` of its own is not checked. Members are described in [Read and update models](../core-concepts/read-and-update-models.md#on-the-topic).
 
 ## CACHE070 — DataCache is replaced by PragueCacheSource
 

@@ -79,24 +79,30 @@ public class CacheSourceGeneratorTests {
 		Assert.That(reported.All(static d => d.Location.IsInSource), Is.True);
 	}
 
-	/// <summary>Rows, and the types they hold, that a topic would keep by name.</summary>
-	private static IEnumerable<TestCaseData> ByName() {
+	/// <summary>Models a topic would lose something of, or could not name.</summary>
+	private static IEnumerable<TestCaseData> OffTheTopic() {
 		static TestCaseData Case(string name, string model, params string[] says) => new TestCaseData(model, says).SetName(name);
-		const string row = "[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, Key(0)] public int Id { get; init; } ";
-		yield return Case("NoAttribute", "[PragueCacheSource] public partial class Row { [PragueCacheKey] public int Id { get; init; } public int A { get; init; } }", "'Row' is written to a topic");
-		yield return Case("NamesForAll", "[PragueCacheSource, MessagePackObject(true)] public partial class Row { [PragueCacheKey] public int Id { get; init; } }", "'Row' has [MessagePackObject(true)]");
-		yield return Case("NamesForAll_Named", "[PragueCacheSource, MessagePackObject(keyAsPropertyName: true)] public partial class Row { [PragueCacheKey] public int Id { get; init; } }", "'Row' has [MessagePackObject(true)]");
-		yield return Case("AMemberWithoutANumber", row + "public int A { get; init; } public int B => 1; }", "'Row.A' needs a number", "'Row.B' needs a number");
-		yield return Case("ANameAsKey", row + "[Key(\"a\")] public int A { get; init; } }", "'Row.A' has a name");
-		yield return Case("AHeldClass", row + "[Key(1)] public PragueList<Part> A { get; init; } } public partial class Part { public int B { get; init; } }", "'Part' is written");
-		yield return Case("AHeldStruct", row + "[Key(1)] public Part? A { get; init; } } public readonly record struct Part(int B);", "'Part' is written");
-		yield return Case("ADerivedClass", row + "[Key(1)] public Part? A { get; init; } } public abstract partial class Part { [Key(0)] public int B { get; init; } } public partial class Bolt : Part { [Key(1)] public int C { get; init; } }", "'Bolt' is written");
-		yield return Case("AMemberOfABaseClass", "public abstract class Base { public int A { get; init; } } [PragueCacheSource, MessagePackObject] public partial class Row : Base { [PragueCacheKey, Key(0)] public int Id { get; init; } }", "'Row.A' needs a number");
-		yield return Case("AComputedKey", "[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, IgnoreMember] public Code Id => new(A); [Key(0)] public int A { get; init; } } public readonly record struct Code(int A);", "'Code' is written");
+		static string Row(string members, string more = "") => $"[PragueCacheSource] public partial class Row {{ [PragueCacheKey, PragueField(1)] public int Id {{ get; init; }} {members} }} {more}";
+		yield return Case("NoNumber", Row("public int A { get; init; } public int B => 1;"), "'Row.A' needs a number");
+		yield return Case("NoNumberInAHeldClass", Row("[PragueField(2)] public PragueList<Part> A { get; init; }", "public partial class Part { public int B { get; init; } }"), "'Part.B' needs a number");
+		yield return Case("NoNumberInAHeldStruct", Row("[PragueField(2)] public Part? A { get; init; }", "public readonly record struct Part(int B);"), "'Part.B' needs a number");
+		yield return Case("NoNumberInABaseClass", "public abstract class Base { public int A { get; init; } } [PragueCacheSource] public partial class Row : Base { [PragueCacheKey, PragueField(1)] public int Id { get; init; } }", "'Row.A' needs a number");
+		yield return Case("NoNumberInAComputedKey", "[PragueCacheSource] public partial class Row { [PragueCacheKey] public (int, Code) Id => (A, new(A)); [PragueField(1)] public int A { get; init; } } public readonly record struct Code(int A);", "'Code.A' needs a number");
+		yield return Case("OneNumberTwice", Row("[PragueField(1)] public int A { get; init; }"), "'Row.A' has the number 1, which is Id's");
+		yield return Case("NumberZero", Row("[PragueField(0)] public int A { get; init; }"), "'Row.A' has the number 0. Numbers go from 1");
+		yield return Case("NumberedAndIgnored", Row("[PragueField(2), PragueIgnore] public int A { get; init; }"), "'Row.A' has both");
+		yield return Case("NoSetter", Row("[PragueField(2)] public int A { get; }"), "'Row.A' cannot be set");
+		yield return Case("AStructWithAHiddenField", Row("[PragueField(2)] public Part A { get; init; }", "public struct Part { private int _b; public readonly int B => _b; public void Set(int b) => _b = b; }"), "'Part._b' is not public");
+		yield return Case("AMessagePackClass", "[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, Key(0)] public int Id { get; init; } }", "'Row' has MessagePack attributes");
+		yield return Case("AMessagePackKey", Row("[Key(1)] public int A { get; init; }"), "'Row.A' has [Key]");
+		yield return Case("ADerivedClassWithoutANumber", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0)] public abstract partial class Part; public partial class Nut : Part; public partial class Bolt : Part;"), "'Part' can hold a Bolt");
+		yield return Case("ABaseClassThatIsNoneOfItsOwn", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0)] public partial class Part; public partial class Nut : Part;"), "'Part' can hold a Part");
+		yield return Case("TwoDerivedClassesOfOneNumber", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0), PragueUnion<Bolt>(0)] public abstract partial class Part; public partial class Nut : Part; public partial class Bolt : Part;"), "'Part' has the number 0 on more than one");
+		yield return Case("AClassThatIsNotDerived", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0), PragueUnion<string>(1)] public abstract partial class Part; public partial class Nut : Part;"), "'Part' has [PragueUnion<String>]");
 	}
 
-	[TestCaseSource(nameof(ByName))]
-	public void AMemberStoredByName_IsTheOnlyError(string model, string[] says) {
+	[TestCaseSource(nameof(OffTheTopic))]
+	public void AMistakeOnTheTopic_IsTheOnlyError(string model, string[] says) {
 		var output = Run("using System; using MessagePack; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
 
 		Assert.That(reported.Select(static d => (d.Id, d.Severity)), Is.All.EqualTo(("CACHE066", DiagnosticSeverity.Error)));
@@ -106,12 +112,29 @@ public class CacheSourceGeneratorTests {
 		Assert.That(output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
 	}
 
-	[TestCase("[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, IgnoreMember] public (int, Code) Id => (A, B); [Key(0)] public int A { get; init; } [Key(1)] public Code B { get; init; } [PragueCacheHeader, IgnoreMember] public string? C { get; init; } } [MessagePackObject] public readonly record struct Code([property: Key(0)] int A);")]
-	[TestCase("public abstract class Base { [Key(1)] public virtual int A { get; init; } } [PragueCacheSource, MessagePackObject] public partial class Row : Base { [PragueCacheKey, Key(0)] public int Id { get; init; } public override int A { get; init; } }")]
-	[TestCase("[PragueCacheSource, MessagePackObject] public partial class Row { [PragueCacheKey, Key(0)] public int Id { get; init; } [Key(1)] public DayOfWeek A { get; init; } [Key(2)] public (int, Guid) B { get; init; } [Key(3)] public Uri? C { get; init; } }")]
+	[TestCase("[PragueCacheSource] public partial class Row { [PragueCacheKey] public (int, Code) Id => (A, B); [PragueField(1)] public int A { get; init; } [PragueField(2)] public Code B { get; init; } [PragueCacheHeader] public string? C { get; init; } [PragueCacheHeader, PragueField(3)] public string? D { get; init; } [PragueCacheFromTimestamp] public long E { get; init; } [PragueIgnore] public int F { get; init; } } public readonly record struct Code([property: PragueField(1)] int A);")]
+	[TestCase("public abstract class Base { [PragueField(2)] public virtual int A { get; init; } } [PragueCacheSource] public partial class Row : Base { [PragueCacheKey, PragueField(1)] public int Id { get; init; } public override int A { get; init; } }")]
+	[TestCase("[PragueCacheSource] public partial class @class { [PragueCacheKey, PragueField(1)] public int @int { get; init; } [PragueField(900)] public DayOfWeek row { get; init; } [PragueField(901)] public (int, Guid) value { get; init; } [PragueField(902)] public Uri? buffer { get; init; } [PragueField(903)] public string read { get; init; } = \"\"; }")]
+	[TestCase("[PragueCacheSource] public partial record Row { private Row() { } public Row(int id) => Id = id; [PragueCacheKey, PragueField(1)] public int Id { get; init; } }")]
 	public void ANumberedModel_IsFine(string model) {
-		Run("using System; using MessagePack; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
+		var output = Run("using System; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
 		Assert.That(reported, Is.Empty, string.Join('\n', reported.Select(static d => d.GetMessage())));
+		Assert.That(output.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning && !d.Id.StartsWith("CS89", StringComparison.Ordinal)), Is.Empty);
+	}
+
+	/// <summary>A struct of another project is written by the project that holds it, a row by its own.</summary>
+	[TestCase("", true, "Row.Part' holds Part of Library")]
+	[TestCase("[PragueField(1)] ", false, "Row.Part' holds Part of Library")]
+	[TestCase("[PragueField(1)] ", true, null)]
+	public void ATypeOfAReferencedProject(string number, bool kafka, string? says) {
+		var library = Run($"using Prague.Core; namespace Lib; public struct Point {{ [PragueField(1)] public int X {{ get; init; }} }} public partial class Part {{ {number}public int B {{ get; init; }} }} [PragueCacheSource] public partial class Owner {{ [PragueCacheKey, PragueField(1)] public int Id {{ get; init; }} [PragueField(2)] public Part? Part {{ get; init; }} }}",
+			out _, kafka: kafka);
+		var output = Run("using Prague.Core; using Lib; namespace App; [PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueField(2)] public Part? Part { get; init; } [PragueField(3)] public Point Point { get; init; } }",
+			out var reported, wire: true, more: ((CSharpCompilation)library).WithAssemblyName("Library").ToMetadataReference());
+
+		Assert.That(reported.Select(static d => d.GetMessage()), says is null ? Is.Empty : Has.One.Contains(says));
+		Assert.That(output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+		Assert.That(output.SyntaxTrees.Single(static t => Path.GetFileName(t.FilePath) == "PragueWire.g.cs").ToString(), Does.Contain("typeof(global::Lib.Point)").And.Not.Contain("typeof(global::Lib.Part)"));
 	}
 
 	[Test]

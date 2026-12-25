@@ -19,12 +19,44 @@ The rules, each checked at build time:
 
 - The class is `partial` and its properties are `init` or get-only.
 - Collections are `PragueList<T>` and `PragueArray<T>`. On the wire they are a `List<T>` and a `T[]`.
-- Each class has `[MessagePackObject]` and each member a number, `[Key(0)]`, `[Key(1)]` and so on. The number is the member's place on the topic, so never change or reuse one; a new member takes the next. `[IgnoreMember]` leaves a member off the topic: a header, the timestamp, a computed property. A project without `Prague.Kafka` needs none of this.
+- With `Prague.Kafka`, each member says where it is [on the topic](#on-the-topic).
 - Classes a row holds follow the same rules but need no `[PragueCacheSource]`. A class with derived classes works too.
-- A key of several members is one computed property that returns a tuple, with `[IgnoreMember]`.
+- A key of several members is one computed property that returns a tuple.
 - The project uses C# 14, the default for .NET 10.
 
 The generator writes `PurchaseCache` and, for each class, its update class: `PurchaseUpdate`, `PurchaseLineUpdate`.
+
+## On the topic
+
+Every member that holds a value says how it travels. Forget one and the build fails with [CACHE066](../reference/diagnostics.md#cache066--what-a-praguecachesource-writes-to-a-topic). A project without `Prague.Kafka` needs none of this.
+
+| The member is | Write |
+|---|---|
+| in the message | `[PragueField(2)]` |
+| in a Kafka header | `[PragueCacheHeader("x-tier")]` |
+| in both | `[PragueCacheHeader("x-region"), PragueField(3)]` |
+| the message's timestamp | `[PragueCacheFromTimestamp]` |
+| not on the topic | `[PragueIgnore]` |
+| computed | nothing |
+
+Numbers start at 1, as in a `.prague` schema. Never change or reuse one, because the topic holds the old records; a new member takes the next. A member in both places is read from the header, and from the message if the header is missing.
+
+Prague generates the code that reads and writes the messages, so the classes need no MessagePack attributes. A member that an older message lacks keeps the value its declaration gives it, such as `= ""`.
+
+If a member's class has derived classes, number those on the base class. The message holds the number of the class that was written:
+
+```csharp
+[PragueUnion<Card>(0), PragueUnion<Transfer>(1)]
+public abstract partial class Payment {
+    [PragueField(1)] public decimal Amount { get; init; }
+}
+
+public partial class Card : Payment {
+    [PragueField(2)] public string Last4 { get; init; } = "";
+}
+```
+
+The bytes are those of a `[MessagePackObject]` class whose `[Key]` is the number less one, so services that use such a class can read and write the same topic.
 
 ## Edit and write
 

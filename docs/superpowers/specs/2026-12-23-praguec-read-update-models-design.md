@@ -441,7 +441,7 @@ The second row is what this section adds:
 - **Portable or not.** A schema cannot say everything C# can: no inheritance (unions instead), no `map` yet, no computed members,
   no hand-written key types. A type that is exported and uses one of these gets a diagnostic on the member. Types that are
   not exported are not checked.
-- **Same bytes.** The schema has to describe what the C# type really writes: field numbers from `[Key(n)]`, Prague's own
+- **Same bytes.** The schema has to describe what the C# type really writes: field numbers from `[PragueField(n)]`, Prague's own
   `DateTime` encoding, full-width integer keys. A test writes with C# and reads with praguec's output, and the reverse.
 - **Changes.** With the file in source control, a change that breaks other languages shows up in review, and a check can
   compare it with the previous version.

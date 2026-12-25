@@ -21,10 +21,13 @@ For new caches. [Read and Update Models](../core-concepts/read-and-update-models
 | `[PragueCacheUnique]` | No two rows share a value. On a foreign key it makes the join one-to-one |
 | `[PragueCacheIndex]` | An index that exists even if no call needs it; `Range = true` for bounds |
 | `[PragueCacheIgnoreEquality]` | Leaves the member out of `CacheEquals` |
-| `[PragueCacheHeader]` | Filled from a Kafka header of the member's name, or of the name you pass |
+| `[PragueField(n)]` | The member's place in the message, from 1 |
+| `[PragueIgnore]` | The member is not on the topic |
+| `[PragueUnion<T>(n)]` | On a class with derived classes: the number that names `T` in a message |
+| `[PragueCacheHeader]` | Filled from a Kafka header of the member's name, or of the name you pass. With `[PragueField(n)]` it is in the message too |
 | `[PragueCacheFromTimestamp]` | Filled from the message's timestamp |
 
-With `Prague.Kafka`, the class also needs MessagePack's `[MessagePackObject]`, and each member `[Key(n)]` or `[IgnoreMember]` ([CACHE066](diagnostics.md#cache066--a-praguecachesource-is-written-by-number)).
+With `Prague.Kafka`, each member that holds a value needs `[PragueField(n)]`, `[PragueIgnore]`, `[PragueCacheHeader]` or `[PragueCacheFromTimestamp]` ([CACHE066](diagnostics.md#cache066--what-a-praguecachesource-writes-to-a-topic)). MessagePack attributes are not used.
 
 ## `[DataCache]` attributes at a glance
 

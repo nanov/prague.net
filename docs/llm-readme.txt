@@ -50,18 +50,19 @@ Consumer projects: `using Prague.Core;` for everything (attributes, cache types,
 --------------------------------------------------------------------------------
 Rows cannot be changed at any depth. Example:
   [PragueCacheSource(Topic = "shop.orders")]       // also CacheName = "...", Producible = false (read-only)
-  [MessagePackObject]                              // using MessagePack;
   public partial class Order {
-    [PragueCacheKey, Key(0)] public long Id { get; init; }
-    [PragueCacheForeignKey<User>, Key(1)] public long BuyerId { get; init; }
-    [PragueCacheForeignKey<User>, Key(2)] public long SellerId { get; init; }
-    [Key(3)] public PragueList<Line> Lines { get; init; }
+    [PragueCacheKey, PragueField(1)] public long Id { get; init; }
+    [PragueCacheForeignKey<User>, PragueField(2)] public long BuyerId { get; init; }
+    [PragueCacheForeignKey<User>, PragueField(3)] public long SellerId { get; init; }
+    [PragueField(4)] public PragueList<Line> Lines { get; init; }
   }
-  [MessagePackObject]                              // held classes: no [PragueCacheSource]
-  public partial class Line { [Key(0)] public int Quantity { get; init; } }
-Wire (compile error CACHE066, only with Prague.Kafka): [MessagePackObject] on the class and on every class/struct it holds, an
-  integer [Key(n)] on each member; [IgnoreMember] on headers, timestamp and computed members. Never [MessagePackObject(true)] or
-  string keys. A topic written by a [DataCache] class without [Key(n)] holds names: it needs a new topic, not just numbers.
+  public partial class Line { [PragueField(1)] public int Quantity { get; init; } }   // held classes: no [PragueCacheSource]
+On the topic (compile error CACHE066, only with Prague.Kafka): every member that holds a value, in held classes/structs too, has one of
+  [PragueField(n)] in the message, n from 1, never changed or reused; [PragueCacheHeader("name")] header only, add [PragueField(n)] for both;
+  [PragueCacheFromTimestamp]; [PragueIgnore] not on the topic. Computed members need nothing.
+  Base class with derived classes: [PragueUnion<Card>(0), PragueUnion<Transfer>(1)] on the base, one per non-abstract class.
+  No MessagePack attributes; Prague generates that code. Converting: [Key(0)] -> [PragueField(1)] (add one), same bytes.
+  A topic written by a [DataCache] class without [Key(n)] holds names: it needs a new topic, not just numbers.
 Rules (compile errors CACHE059-065): partial; init or get-only properties; PragueList<T>/PragueArray<T>, never
   List<T>, T[], maps, sets, object or interfaces (nor inside a struct or tuple); no non-public stored properties; one non-nullable key (composite: a computed tuple property);
   not sealed and no `required` unless Producible = false; never mix with [DataCache...] attributes.

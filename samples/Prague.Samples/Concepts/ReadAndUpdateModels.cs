@@ -1,59 +1,54 @@
 // docs: every code block of www/docs/articles/core-concepts/read-and-update-models.md
 namespace Prague.Samples.Concepts.ReadAndUpdate;
 
-using MessagePack;
 using NUnit.Framework;
 using Prague.Core;
 
 #region models-declare
 [PragueCacheSource(Topic = "shop.accounts")]
-[MessagePackObject]
 public partial class Account {
-	[PragueCacheKey, Key(0)]          // Key(n) is the member's place on the topic: never reuse or change a number
+	[PragueCacheKey, PragueField(1)]          // the member's place on the topic: never reuse or change a number
 	public long Id { get; init; }
 
-	[Key(1)]
+	[PragueField(2)]
 	public string Name { get; init; } = "";
 }
 
 [PragueCacheSource(Topic = "shop.purchases")]
-[MessagePackObject]
 public partial class Purchase {
-	[PragueCacheKey, Key(0)]
+	[PragueCacheKey, PragueField(1)]
 	public long Id { get; init; }
 
-	[PragueCacheForeignKey<Account>, Key(1)]
+	[PragueCacheForeignKey<Account>, PragueField(2)]
 	public long BuyerId { get; init; }
 
-	[PragueCacheForeignKey<Account>, Key(2)]
+	[PragueCacheForeignKey<Account>, PragueField(3)]
 	public long SellerId { get; init; }
 
-	[Key(3)]
+	[PragueField(4)]
 	public decimal Total { get; init; }
 
-	[Key(4)]
+	[PragueField(5)]
 	public PragueList<PurchaseLine> Lines { get; init; }   // List<T> on the wire
 
-	[Key(5)]
+	[PragueField(6)]
 	public Destination? ShipTo { get; init; }
 
-	[PragueCacheIgnoreEquality, Key(6)]
+	[PragueCacheIgnoreEquality, PragueField(7)]
 	public long Revision { get; init; }
 }
 
 // Classes a row holds are rows too: partial, init-only and numbered. They need no [PragueCacheSource].
-[MessagePackObject]
 public partial class PurchaseLine {
-	[Key(0)]
+	[PragueField(1)]
 	public string Sku { get; init; } = "";
 
-	[Key(1)]
+	[PragueField(2)]
 	public int Quantity { get; init; }
 }
 
-[MessagePackObject]
 public partial class Destination {
-	[Key(0)]
+	[PragueField(1)]
 	public string City { get; init; } = "";
 }
 #endregion
@@ -61,12 +56,11 @@ public partial class Destination {
 #region models-read-only
 // Another team's topic: this service reads it, so the cache has no public writes and the rows no ToUpdate().
 [PragueCacheSource(Topic = "rates", Producible = false)]
-[MessagePackObject]
 public sealed partial class Rate {
-	[PragueCacheKey, Key(0)]
+	[PragueCacheKey, PragueField(1)]
 	public required string Currency { get; init; }
 
-	[Key(1)]
+	[PragueField(2)]
 	public decimal PerEuro { get; init; }
 }
 #endregion

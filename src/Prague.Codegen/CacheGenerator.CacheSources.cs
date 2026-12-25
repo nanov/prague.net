@@ -92,6 +92,8 @@ public partial class CacheGenerator {
 			if (cache is not null)
 				files.Add((hint + ".Cache.g.cs", CacheEmitter.Emit(cache, context, CacheFilter.Of(cache, reader))));
 		}
+		if (reader.Wire.Count > 0)
+			files.Add(("PragueWire.g.cs", WireEmitter.Emit(reader.Wire)));
 		return new SourceOutput { Files = files.ToImmutable(), Diagnostics = reader.Diagnostics.ToImmutableArray() };
 	}
 

@@ -13,7 +13,6 @@ internal sealed class CacheSourceContext {
 		_cached = new HashSet<SourceRow>(caches.Select(static c => c.Row));
 		_rows = rows.ToDictionary(static r => (ISymbol)r.Type, SymbolEqualityComparer.Default);
 		HasKafka = compilation.GetTypeByMetadataName("Prague.Kafka.IKafkaCache") is not null;
-		HasMessagePack = compilation.GetTypeByMetadataName("MessagePack.IgnoreMemberAttribute") is not null;
 	}
 
 	/// <summary>The topmost class of a row's hierarchy that is a cache's row, where all of it keeps its metadata; null without one.</summary>
@@ -26,7 +25,6 @@ internal sealed class CacheSourceContext {
 	}
 
 	public bool HasKafka { get; }
-	public bool HasMessagePack { get; }
 
 	public ValueShape ShapeOf(ITypeSymbol type) {
 		type = CacheSourceNames.Unwrap(type);
@@ -343,8 +341,6 @@ internal sealed class RowEmitter {
 	private void WriteMetadata() {
 		_b.AppendLine($"    private{(_row.Type.IsSealed ? "" : " protected")} global::Prague.Core.PersistenceInfo __pragueMetadata;\n");
 		_b.AppendLine("    /// <summary>Where the row came from: its message's timestamp, offset and partition.</summary>");
-		if (_context.HasMessagePack)
-			_b.AppendLine("    [global::MessagePack.IgnoreMember]");
 		_b.AppendLine("""
 		    [global::System.Text.Json.Serialization.JsonIgnore]
 		    public global::Prague.Core.PersistenceInfo __PragueMetadata__ => __pragueMetadata;
