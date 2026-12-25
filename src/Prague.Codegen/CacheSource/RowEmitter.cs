@@ -271,7 +271,7 @@ internal sealed class RowEmitter {
 		switch (_context.ShapeOf(type)) {
 			case ValueShape.Row:
 				// Null even where the type says otherwise: a message can leave the member out.
-				return $"({a} is null ? {z} is null : {a}.CacheEquals({z}, {deep}))";
+				return $"({a} is null ? {z} is null : {AsEquatable(type, a, "CacheEquals", 2)}!.CacheEquals({z}, {deep}))";
 			case ValueShape.List or ValueShape.Array when !CacheSourceNames.IsOptional(type):
 				return Span(CacheSourceNames.ElementOf(type), a, z, name, deep);
 			case ValueShape.List or ValueShape.Array:
@@ -279,6 +279,20 @@ internal sealed class RowEmitter {
 			default:
 				return HasValueOperator(CacheSourceNames.Unwrap(type)) ? $"{a} == {z}" : $"EqualityComparer<{CacheSourceNames.Nullable(type)}>.Default.Equals({a}, {z})";
 		}
+	}
+
+	/// <summary>
+	///   <paramref name="value" />, as the interface when its class does not show the method: a hand-written one can leave the
+	///   deep comparison to the interface's default.
+	/// </summary>
+	private static string AsEquatable(ITypeSymbol type, string value, string method, int parameters) {
+		type = CacheSourceNames.Unwrap(type);
+		if (!CacheSourceNames.IsCacheEquatable(type))
+			return value; // this run writes its methods
+		for (var at = type; at is not null; at = at.BaseType)
+			if (at.GetMembers(method).OfType<IMethodSymbol>().Any(m => m.Parameters.Length == parameters && m.DeclaredAccessibility == Accessibility.Public))
+				return value;
+		return $"((global::Prague.Core.ICacheEquatable<{CacheSourceNames.Full(type)}>?){value})";
 	}
 
 	/// <summary>Its <c>==</c> is the equality of its value. A <c>double</c>'s says NaN differs from itself.</summary>
@@ -319,7 +333,7 @@ internal sealed class RowEmitter {
 			return;
 		}
 		if (shape == ValueShape.Row) {
-			_b.AppendLine($"{indent}hash.Add({value}?.CacheGetHashCode() ?? 0);");
+			_b.AppendLine($"{indent}hash.Add({AsEquatable(type, value, "CacheGetHashCode", 0)}?.CacheGetHashCode() ?? 0);");
 			return;
 		}
 		if (CacheSourceNames.IsOptional(type))
@@ -441,7 +455,10 @@ internal sealed class RowEmitter {
 	///   The member's own setter, reached past <c>init</c>. It takes the class that declares the member: a base class's setter
 	///   is not found on a derived one.
 	/// </summary>
-	public static string Setter(SourceMember member, string indent)
-		=> $"\n{indent}[UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"{member.Property.SetMethod!.MetadataName}\")]\n"
-		   + $"{indent}private static extern void {SetterName(member)}({CacheSourceNames.Full(member.Property.ContainingType)} row, {member.TypeName} value);\n";
+	public static string Setter(SourceMember member, string indent) {
+		var accessor = CacheSourceNames.SetterAccessor(member.Property, SetterName(member), SetterName(member) + "Of", out var holder);
+		return "\n" + Indented(accessor) + (holder == "" ? "" : Indented("private " + holder));
+
+		string Indented(string text) => string.Concat(text.Split('\n').Where(static l => l != "").Select(l => indent + l + "\n"));
+	}
 }

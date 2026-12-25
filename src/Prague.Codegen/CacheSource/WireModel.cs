@@ -9,6 +9,7 @@ internal sealed class WireSlot {
 		Number = number;
 		Type = member is IPropertySymbol property ? property.Type : ((IFieldSymbol)member).Type;
 		TypeName = CacheSourceNames.Nullable(Type);
+		Setter = member is IPropertySymbol { SetMethod: not null } settable ? settable : null;
 	}
 
 	public ISymbol Member { get; }
@@ -19,15 +20,22 @@ internal sealed class WireSlot {
 	public string Escaped => CacheSourceNames.Escape(Member.Name);
 
 	/// <summary>False for a computed member: it is written for other readers and skipped here.</summary>
-	public bool IsRead => Member is IFieldSymbol or IPropertySymbol { SetMethod: not null };
+	public bool IsRead => Member is IFieldSymbol || Setter is not null;
+
+	/// <summary>The member, when it is a property with a setter of any kind.</summary>
+	public IPropertySymbol? Setter { get; }
 }
 
 /// <summary>A class or struct whose bytes this run writes the code for.</summary>
 internal sealed class WireType {
-	public WireType(INamedTypeSymbol type) {
+	/// <param name="type">The type.</param>
+	/// <param name="index">Its own number: <c>A.B_C</c> and <c>A_B.C</c> read the same without the dots.</param>
+	public WireType(INamedTypeSymbol type, int index) {
 		Type = type;
 		FullName = CacheSourceNames.Full(type);
-		FormatterName = FullName.Replace("global::", "").Replace("@", "").Replace('.', '_') + "Formatter";
+		var name = $"{FullName.Replace("global::", "").Replace("@", "").Replace('.', '_')}_{index}";
+		FormatterName = name + "Formatter";
+		UnionName = name + "UnionFormatter";
 	}
 
 	public INamedTypeSymbol Type { get; }
@@ -40,7 +48,7 @@ internal sealed class WireType {
 	/// <summary>The classes a value can be of, for a class others derive from; else empty.</summary>
 	public List<(int Number, WireType Type)> Arms { get; } = new();
 
-	public string UnionName => FormatterName.Substring(0, FormatterName.Length - "Formatter".Length) + "UnionFormatter";
+	public string UnionName { get; }
 }
 
 /// <summary>
@@ -54,46 +62,68 @@ internal sealed class WireModel {
 	private const int MaxNumber = 65535;
 
 	private readonly Compilation _compilation;
+	private readonly Func<INamedTypeSymbol, IEnumerable<INamedTypeSymbol>> _subclassesOf;
 	private readonly Action<ISymbol, string, string> _report;
 	private readonly Dictionary<ISymbol, WireType> _types = new(SymbolEqualityComparer.Default);
 	private readonly HashSet<ISymbol> _wrong = new(SymbolEqualityComparer.Default);
 
-	public WireModel(Compilation compilation, Action<ISymbol, string, string> report) {
+	/// <param name="compilation">The project.</param>
+	/// <param name="subclassesOf">The classes of this project declared directly under one.</param>
+	/// <param name="report">Takes where, whose and what is wrong.</param>
+	public WireModel(Compilation compilation, Func<INamedTypeSymbol, IEnumerable<INamedTypeSymbol>> subclassesOf,
+		Action<ISymbol, string, string> report) {
 		_compilation = compilation;
+		_subclassesOf = subclassesOf;
 		_report = report;
 	}
 
 	/// <summary>What can be written as it stands.</summary>
 	public IEnumerable<WireType> Types => _types.Values.Where(t => !_wrong.Contains(t.Type) && t.Arms.All(a => !_wrong.Contains(a.Type.Type)));
 
-	/// <summary>Adds the classes of a hierarchy after each of them is known by itself.</summary>
-	public void AddRows(IReadOnlyCollection<SourceRow> rows) {
-		foreach (var row in rows)
-			Add(row.Type, row.Type);
-		foreach (var row in rows)
-			if (row.Subclasses.Count > 0 && _types.TryGetValue(row.Type, out var type))
-				AddArms(row, type);
+	/// <summary>
+	///   Adds a type and everything it holds, reporting a mistake of another project's type at <paramref name="holder" />. A type
+	///   left out would not fail: MessagePack writes it by reflection, by name.
+	/// </summary>
+	public void Add(ITypeSymbol type, ISymbol holder) {
+		if (type is IArrayTypeSymbol array)
+			Add(array.ElementType, holder);
+		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named)
+			return;
+		if (named.IsTupleType)
+			foreach (var element in named.TupleElements)
+				Add(element.Type, holder);
+		else if (CacheSourceNames.IsSystem(named) || named.IsGenericType && named.ContainingAssembly?.Name == "Prague.Primitives")
+			foreach (var argument in named.TypeArguments) // a nullable, a pair, a PragueList
+				Add(argument, holder);
+		else if (named.TypeKind != TypeKind.Interface)
+			AddModel(named, holder);
 	}
 
-	/// <summary>Adds a type, reporting a mistake of another project's type at <paramref name="holder" />.</summary>
-	public void Add(INamedTypeSymbol type, ISymbol holder) {
+	private void AddModel(INamedTypeSymbol type, ISymbol holder) {
 		if (_types.ContainsKey(type) || _wrong.Contains(type) || Has(type, "MessagePackFormatterAttribute"))
 			return; // the last: it writes itself
 		var own = SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _compilation.Assembly);
 		if (!own) {
-			if (Has(type, "MessagePackObjectAttribute"))
-				return; // written by that project's own rules, praguec's output for one
+			if (Has(type, "MessagePackObjectAttribute") || !References(type, "Prague.Attributes") && !References(type, "Prague.Primitives"))
+				return; // written by that project's own rules, praguec's output for one, or by a formatter the service adds
 			if (type.TypeKind == TypeKind.Class) {
 				// A row is written by the project that completes it.
-				if (!Members(type).Any(static m => Find(m, Field) is not null) || !type.ContainingModule.ReferencedAssemblies.Any(static a => a.Name == "Prague.Kafka"))
+				if (!References(type, "Prague.Kafka") || !Members(type).Any(static m => Find(m, Field) is not null) && !Unions(type).Any())
 					Wrong(type, holder, $"holds {type.Name} of {type.ContainingAssembly.Name}, which has no numbers for a topic. Add [PragueField(1)], [PragueField(2)] and so on there, in a project that references Prague.Kafka.");
 				return;
 			}
 		}
-		var result = new WireType(type);
+		var result = new WireType(type, _types.Count);
 		_types[type] = result;
 		result.Slots = ReadSlots(type, own ? null : holder);
+		foreach (var slot in result.Slots)
+			Add(slot.Type, own ? slot.Member : holder);
+		if (own && type.TypeKind == TypeKind.Class)
+			AddArms(result);
 	}
+
+	private static bool References(INamedTypeSymbol type, string assembly)
+		=> type.ContainingModule.ReferencedAssemblies.Any(a => a.Name == assembly);
 
 	private List<WireSlot> ReadSlots(INamedTypeSymbol type, ISymbol? holder) {
 		var slots = new List<WireSlot>();
@@ -114,10 +144,15 @@ internal sealed class WireModel {
 			}
 			var field = Find(member, Field);
 			var ignored = Find(member, Ignore) is not null;
-			var enriched = member is IPropertySymbol && (Find(member, CacheSourceNames.Header) ?? Find(member, CacheSourceNames.FromTimestamp)) is not null;
+			// Asked of the member itself, as the code that reads the headers does.
+			var enriched = (CacheGenerator.FindAttribute(member, CacheSourceNames.Header) ?? CacheGenerator.FindAttribute(member, CacheSourceNames.FromTimestamp)) is not null;
 			if (field is null) {
-				if (IsStored(member) && !ignored && !enriched)
+				if (!IsStored(member) || ignored)
+					continue;
+				if (!enriched)
 					Bad(member, "needs a number, such as [PragueField(1)], or [PragueIgnore] to stay off the topic.");
+				else if (!type.IsAbstract && !IsEnriched(type, member))
+					Bad(member, "is not a member of a cache's own row, the only class filled from headers and the timestamp. Give it a number, such as [PragueField(1)].");
 				continue;
 			}
 			var number = field.ConstructorArguments.FirstOrDefault().Value as int? ?? 0;
@@ -127,44 +162,88 @@ internal sealed class WireModel {
 				Bad(member, $"has the number {number}. Numbers go from 1 to {MaxNumber}.");
 			else if (slots.FirstOrDefault(s => s.Number == number) is { } taken)
 				Bad(member, $"has the number {number}, which is {taken.Name}'s.");
-			else if (member is IFieldSymbol { IsReadOnly: true } || member is IPropertySymbol { SetMethod: null } && IsStored(member))
-				Bad(member, "cannot be set when a message is read. Make it a property with init.");
-			else
-				slots.Add(new WireSlot(member, number));
+			else if (member is IPropertySymbol { SetMethod: null } getter && Overridden(getter).Any(static p => p.SetMethod is not null))
+				Bad(member, "overrides a property that is set, with only a getter, so a copy would lose its value. Give it init too.");
+			else {
+				var slot = new WireSlot(member, number);
+				// A private setter in another project's class cannot be told from none.
+				var foreignClass = type.TypeKind == TypeKind.Class && !SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, _compilation.Assembly);
+				if (member is IFieldSymbol { IsReadOnly: true } || !slot.IsRead && (IsStored(member) || foreignClass))
+					Bad(member, "cannot be set when a message is read. Make it a property with init.");
+				else if (slot.Setter is { ContainingType: { IsGenericType: true, ContainingType.IsGenericType: true } })
+					Bad(member, "is declared in a generic class inside another. Move that class out.");
+				else
+					slots.Add(slot);
+			}
 		}
 		if (type.TypeKind == TypeKind.Struct)
-			foreach (var hidden in type.GetMembers().OfType<IFieldSymbol>())
-				if (hidden is { IsStatic: false, AssociatedSymbol: null or IPropertySymbol { DeclaredAccessibility: not Accessibility.Public } }
-				    && hidden.DeclaredAccessibility != Accessibility.Public && Find(hidden.AssociatedSymbol ?? hidden, Ignore) is null)
-					Bad(hidden.AssociatedSymbol ?? hidden, "is not public, so a topic would lose it. Make it a public property with a number, or add [PragueIgnore].");
+			foreach (var hidden in type.GetMembers().OfType<IFieldSymbol>()) {
+				if (hidden.IsStatic || hidden.DeclaredAccessibility == Accessibility.Public)
+					continue;
+				ISymbol at = type.GetMembers().OfType<IPropertySymbol>().FirstOrDefault(p => IsBackingField(hidden, p)) ?? (ISymbol)hidden;
+				if (holder is not null && at.Name.EndsWith(">k__BackingField", StringComparison.Ordinal))
+					continue; // of a property that is not public, which a compiled project hides: its own build has checked it
+				if (at is not IPropertySymbol { DeclaredAccessibility: Accessibility.Public } && Find(at, Ignore) is null)
+					Bad(at, "is not public, so a topic would lose it. Make it a public property with a number, or add [PragueIgnore].");
+			}
 		slots.Sort(static (a, b) => a.Number.CompareTo(b.Number));
 		return slots;
 	}
 
-	private void AddArms(SourceRow row, WireType type) {
-		var classes = new List<SourceRow>();
-		void Collect(SourceRow r) {
-			if (!r.Type.IsAbstract)
-				classes.Add(r);
-			foreach (var subclass in r.Subclasses)
+	/// <summary>A row is filled as what its cache holds: by that class's own members, whichever derived class it is of.</summary>
+	private static bool IsEnriched(INamedTypeSymbol type, ISymbol member) {
+		for (var cache = type; cache is not null; cache = cache.BaseType)
+			if (CacheGenerator.FindAttribute(cache, CacheSourceNames.Source) is not null && IsOrDerivesFrom(cache, member.ContainingType))
+				return true;
+		return false;
+	}
+
+	private static IEnumerable<IPropertySymbol> Overridden(IPropertySymbol property) {
+		for (var at = property.OverriddenProperty; at is not null; at = at.OverriddenProperty)
+			yield return at;
+	}
+
+	private static bool IsOrDerivesFrom(INamedTypeSymbol? type, INamedTypeSymbol other) {
+		for (; type is not null; type = type.BaseType)
+			if (SymbolEqualityComparer.Default.Equals(type, other))
+				return true;
+		return false;
+	}
+
+	private void AddArms(WireType type) {
+		var row = type.Type;
+		var classes = new List<INamedTypeSymbol>();
+		void Collect(INamedTypeSymbol c) {
+			if (!c.IsAbstract)
+				classes.Add(c);
+			foreach (var subclass in _subclassesOf(c))
 				Collect(subclass);
 		}
 		Collect(row);
-		var tags = row.Type.GetAttributes().Where(static a => a.AttributeClass is { Name: "PragueUnionAttribute", TypeArguments.Length: 1 } c && c.ContainingNamespace.ToDisplayString() == "Prague.Core")
-			.Select(static a => (Type: a.AttributeClass!.TypeArguments[0], Number: a.ConstructorArguments.FirstOrDefault().Value as int? ?? -1)).ToList();
+		var tags = Unions(row).ToList();
+		if (tags.Count == 0 && classes.All(c => SymbolEqualityComparer.Default.Equals(c, row)))
+			return;
+		foreach (var c in classes)
+			AddModel(c, c);
 		foreach (var (tagged, number) in tags) {
-			if (!classes.Any(c => SymbolEqualityComparer.Default.Equals(c.Type, tagged)))
-				Wrong(row.Type, row.Type, $"has [PragueUnion<{tagged.Name}>], but {tagged.Name} is not a class derived from it that a member can hold.", row.Name);
+			if (!classes.Any(c => SymbolEqualityComparer.Default.Equals(c, tagged)))
+				Wrong(row, row, $"has [PragueUnion<{tagged.Name}>], but {tagged.Name} is not a class derived from it that a member can hold.");
 			else if (number < 0 || tags.Count(t => t.Number == number) > 1)
-				Wrong(row.Type, row.Type, number < 0 ? $"has [PragueUnion<{tagged.Name}>] with the number {number}. Numbers go from 0." : $"has the number {number} on more than one [PragueUnion].", row.Name);
+				Wrong(row, row, number < 0 ? $"has [PragueUnion<{tagged.Name}>] with the number {number}. Numbers go from 0." : $"has the number {number} on more than one [PragueUnion].");
 			else if (tags.Count(t => SymbolEqualityComparer.Default.Equals(t.Type, tagged)) > 1)
-				Wrong(row.Type, row.Type, $"has more than one [PragueUnion<{tagged.Name}>].", row.Name);
+				Wrong(row, row, $"has more than one [PragueUnion<{tagged.Name}>].");
 			else if (_types.TryGetValue(tagged, out var arm))
 				type.Arms.Add((number, arm));
+			else
+				Wrong(row, row, $"has [PragueUnion<{tagged.Name}>], but {tagged.Name} has a formatter of its own, which a union cannot use. Remove [MessagePackFormatter] and number its members.");
 		}
-		foreach (var missing in classes.Where(c => !tags.Any(t => SymbolEqualityComparer.Default.Equals(t.Type, c.Type))))
-			Wrong(row.Type, row.Type, $"can hold a {missing.Name}, so it needs [PragueUnion<{missing.Name}>(n)], the number that names the class in a message.", row.Name);
+		foreach (var missing in classes.Where(c => !tags.Any(t => SymbolEqualityComparer.Default.Equals(t.Type, c))))
+			Wrong(row, row, $"can hold a {missing.Name}, so it needs [PragueUnion<{missing.Name}>(n)], the number that names the class in a message.");
 	}
+
+	private static IEnumerable<(ITypeSymbol Type, int Number)> Unions(INamedTypeSymbol type)
+		=> type.GetAttributes().Where(static a => a.AttributeClass is { Name: "PragueUnionAttribute", TypeArguments.Length: 1 } c && c.ContainingNamespace.ToDisplayString() == "Prague.Core")
+			.Select(static a => (a.AttributeClass!.TypeArguments[0], a.ConstructorArguments.FirstOrDefault().Value as int? ?? -1));
 
 	private void Wrong(INamedTypeSymbol type, ISymbol at, string why, string? name = null) {
 		_wrong.Add(type);
@@ -193,7 +272,11 @@ internal sealed class WireModel {
 
 	private static bool IsStored(ISymbol member)
 		=> member is IFieldSymbol || member is IPropertySymbol property && (property.SetMethod is not null || property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-			.Any(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property)));
+			.Any(f => IsBackingField(f, property)));
+
+	/// <summary>By name too: a compiled project keeps a struct's fields but not whose they are.</summary>
+	private static bool IsBackingField(IFieldSymbol field, IPropertySymbol property)
+		=> SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property) || field.Name == $"<{property.Name}>k__BackingField";
 
 	private static AttributeData? Find(ISymbol member, string attribute) {
 		for (var at = member; at is not null; at = (at as IPropertySymbol)?.OverriddenProperty)

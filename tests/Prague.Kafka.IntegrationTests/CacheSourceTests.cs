@@ -55,6 +55,22 @@ public class CacheSourceTests {
 		Assert.That(read.__PragueMetadata__.Partition, Is.Zero);
 	}
 
+	/// <summary>A nil, which is also what a derived class of a newer producer reads as, neither stops the consumer nor the load.</summary>
+	[Test]
+	public async Task A_message_without_a_row_is_skipped_while_loading_and_live() {
+		using var producer = DualKafkaClusterFixture.NewProducer(DualKafkaClusterFixture.BootstrapServersA);
+		Task ProduceAsync(byte id, byte[] value) => producer.ProduceAsync(_topic, new Message<byte[], byte[]> { Key = [0xD2, 0, 0, 0, id], Value = value });
+		await ProduceAsync(1, [0xC0]);
+		await ProduceAsync(2, [0x91, 0x02]);
+		var cache = await StartAsync();
+		Assert.That((cache.TryGet(1, out _), cache.TryGet(2, out _)), Is.EqualTo((false, true)));
+
+		await ProduceAsync(3, [0xC0]);
+		await ProduceAsync(4, [0x91, 0x04]);
+		Assert.That(() => cache.TryGet(4, out _), Is.True.After(15_000, 100));
+		Assert.That(cache.TryGet(3, out _), Is.False);
+	}
+
 	/// <summary>The records in another topic, as another process wrote them: a consumer skips what its own process produced.</summary>
 	private static async Task<string> CopiedAsync(string from, int records) {
 		var to = from + "-copy";

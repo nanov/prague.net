@@ -3,8 +3,9 @@ namespace Prague.Codegen;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-// One use of a cache's member: the cache, the attribute that records it and the statement that registers it.
-using PragueIndexUse = (string Cache, string Attribute, string Registration);
+// One use of a cache's member: the cache, the attribute that records it, the statement that registers it and whether an
+// executable that references this project can name the cache.
+using PragueIndexUse = (string Cache, string Attribute, string Registration, bool IsPublic);
 
 /// <summary>
 ///   The indexes of <c>[PragueCache]</c> caches: every project records what its filters and joins use, an executable
@@ -35,9 +36,9 @@ public partial class CacheGenerator {
 		var referenced = context.CompilationProvider.Select(static (compilation, ct) => ReferencedPragueIndexUses(compilation, ct))
 			.WithComparer(ReferencedUsesComparer.Instance);
 		context.RegisterSourceOutput(uses.Combine(referenced), static (spc, source) => {
-			if (source.Right.IsDefault) // not an executable
-				return;
-			var registrations = new SortedSet<(string Cache, string Line)>(source.Left.Concat(source.Right).Select(static u => (u.Cache, u.Registration)),
+			// A library leaves its uses to the executable, except those of a cache that one cannot name.
+			var all = source.Right.IsDefault ? source.Left.Where(static u => !u.IsPublic) : source.Left.Concat(source.Right);
+			var registrations = new SortedSet<(string Cache, string Line)>(all.Select(static u => (u.Cache, u.Registration)),
 				Comparer<(string Cache, string Line)>.Create(static (a, b)
 					=> StringComparer.Ordinal.Compare(a.Cache, b.Cache) is var order and not 0 ? order : StringComparer.Ordinal.Compare(a.Line, b.Line)));
 			if (registrations.Count > 0)
@@ -144,7 +145,7 @@ public partial class CacheGenerator {
 				return null;
 		}
 		var name = cache.ToDisplayString();
-		return (name, IndexUseLine(name, member, use), RegistrationLine(name, member, use, info));
+		return (name, IndexUseLine(name, member, use), RegistrationLine(name, member, use, info), cache.DeclaredAccessibility == Accessibility.Public);
 	}
 
 	/// <summary>A <c>PragueList</c> or <c>PragueArray</c> member: its index reads the array behind it, so no row is boxed.</summary>
@@ -179,7 +180,7 @@ public partial class CacheGenerator {
 				var arguments = attribute.ConstructorArguments;
 				if (attribute.AttributeClass?.ToDisplayString() != PragueIndexUseName || arguments.Length is not (3 or 4 or 7)
 				    || arguments[0].Value is not INamedTypeSymbol cache || arguments[1].Value is not string member || arguments[2].Value is not int use
-				    || !IsPragueCache(cache) || use == UseForeignKey && !HasDerivedForeignKeyFactory(cache, member))
+				    || !IsPragueCache(cache) || !compilation.IsSymbolAccessibleWithin(cache, compilation.Assembly) || use == UseForeignKey && !HasDerivedForeignKeyFactory(cache, member))
 					continue;
 				if (use == UseWindow) {
 					if (arguments.Length != 7 || RecordedBound(arguments[4]) is not { } lower || RecordedBound(arguments[6]) is not { } upper)

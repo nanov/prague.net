@@ -66,7 +66,7 @@ public class WireBytesTests {
 		Assert.That(Read<Price>([0x91, 0x05]).Currency, Is.EqualTo("EUR"));
 
 		var reading = Read<Reading>([0x91, 0x05]);
-		Assert.That((reading.Id, reading.Value, reading.Note), Is.EqualTo((5, 0d, "none")));
+		Assert.That((reading.Id, reading.Unit, reading.Value, reading.Note, reading.Rate, reading.Size), Is.EqualTo((5, "kWh", 0d, "none", 1.5m, Size.Large)));
 	}
 
 	[Test]
@@ -89,6 +89,23 @@ public class WireBytesTests {
 		Assert.That(read.Branches[1], Is.TypeOf<Fruit>());
 		Assert.That((((Fruit)read.Branches[1]).Weight, read.Branches[1].Parent!.Name), Is.EqualTo((3, "up")));
 		Assert.That(Read<Receipt>(Write<Receipt>(new Cash { Id = 1, Till = "a" })), Is.TypeOf<Cash>());
+	}
+
+	/// <summary>The base class's own members and one of its type parameter, through a message, an edit and a header.</summary>
+	[Test]
+	public void ARowOfAGenericBaseClass_IsReadAndEdited() {
+		var row = Read<Shelf>(Write(new Shelf { Id = 7, Label = "a", Room = "b" }));
+		Assert.That((row.Id, row.Label, row.Room), Is.EqualTo((7L, "a", "b")));
+		var update = row.ToUpdate();
+		update.Id = 8;
+		update.Label = "c";
+		Assert.That((update.Id, update.Label, row.Id), Is.EqualTo((8L, "c", 7L)));
+	}
+
+	/// <summary>What only a computed member or a key holds would otherwise be written by name, by reflection.</summary>
+	[Test]
+	public void ATypeNoStoredMemberHas_IsWrittenByNumber() {
+		Assert.That(Write(new Shelf { Id = 1 }.Place), Is.EqualTo(new byte[] { 0x91, 0x91, 0x01 }));
 	}
 
 	[Test]

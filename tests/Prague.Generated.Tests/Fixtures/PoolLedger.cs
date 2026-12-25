@@ -11,6 +11,7 @@ internal sealed class PoolLedger : EventListener {
 	private readonly int _thread = Environment.CurrentManagedThreadId;
 	private readonly HashSet<int> _out = [];
 	private bool _recording = true;
+	private int _rented;
 
 	protected override void OnEventSourceCreated(EventSource source) {
 		if (source.Name == "System.Buffers.ArrayPoolEventSource")
@@ -20,14 +21,16 @@ internal sealed class PoolLedger : EventListener {
 	protected override void OnEventWritten(EventWrittenEventArgs e) {
 		if (!_recording || Environment.CurrentManagedThreadId != _thread || e.Payload is not { Count: > 0 })
 			return;
-		if (e.EventName == "BufferRented")
+		if (e.EventName == "BufferRented") {
+			_rented++;
 			_out.Add((int)e.Payload[0]!);
-		else if (e.EventName == "BufferReturned")
+		} else if (e.EventName == "BufferReturned")
 			_out.Remove((int)e.Payload[0]!);
 	}
 
 	internal void AssertBalanced() {
 		_recording = false;
+		Assert.That(_rented, Is.GreaterThan(0), "no rent was seen, so nothing was checked");
 		Assert.That(_out, Is.Empty, "arrays rented and never returned");
 	}
 }

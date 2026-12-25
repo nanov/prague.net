@@ -615,7 +615,7 @@ public partial class CacheGenerator {
 	///   A constant as a C# expression of its own type, valid as an attribute argument: <c>(global::System.Int32)(0)</c>,
 	///   <c>"x"</c>. Null for what an attribute cannot hold (decimal) or a literal cannot spell (NaN, infinity).
 	/// </summary>
-	private static string? ConstantLiteral(object value, ITypeSymbol? type) {
+	internal static string? ConstantLiteral(object value, ITypeSymbol? type) {
 		if (type is null)
 			return null;
 		if (type.TypeKind == TypeKind.Enum)

@@ -60,6 +60,7 @@ Rows cannot be changed at any depth. Example:
 On the topic (compile error CACHE066, only with Prague.Kafka): every member that holds a value, in held classes/structs too, has one of
   [PragueField(n)] in the message, n from 1, never changed or reused; [PragueCacheHeader("name")] header only, add [PragueField(n)] for both;
   [PragueCacheFromTimestamp]; [PragueIgnore] not on the topic. Computed members need nothing.
+  Header and timestamp work only on the cache's own row class; members of held and derived classes need a number.
   Base class with derived classes: [PragueUnion<Card>(0), PragueUnion<Transfer>(1)] on the base, one per non-abstract class.
   No MessagePack attributes; Prague generates that code. Converting: [Key(0)] -> [PragueField(1)] (add one), same bytes.
   A topic written by a [DataCache] class without [Key(n)] holds names: it needs a new topic, not just numbers.
@@ -71,8 +72,9 @@ Member attributes: [PragueCacheKey], [PragueCacheUnique], [PragueCacheIndex], [P
 Edit:   var u = row.ToUpdate(); u.Lines[0].Quantity = 2; cache.AddOrUpdate(u);   // OrderUpdate : Order, one allocation
         Do not touch u after the write: it IS the stored row. No Clone(), no ExecuteClone().
         cache.AddOrUpdate(update, static (next, current) => next.Version = (current?.Version ?? 0) + 1);
-Filter: WithX/WithoutX on any scalar or list member, no index attribute needed. An explicit index is only for queries the
-        generator cannot see.
+Filter: WithX/WithoutX, no index attribute needed, on string, enum, bool, char, Guid, DateTime, DateTimeOffset, decimal, integers
+        except sbyte/ushort, and lists of these. Other types (double, float, TimeSpan, DateOnly, ...) need [PragueCacheIndex], as
+        do queries the generator cannot see. WithoutX(value) needs a constant and does not exist for decimal, Guid and dates.
 Join:   a foreign key gives both directions; no relation type is declared. Unique field -> one row, else QueryResults.
         One link to a table: orders.Query().JoinWithUser() -> row.Order, row.User; users.Query().JoinWithOrder() -> row.Orders.
         Two links: JoinWithUserByBuyerId() -> row.Buyer; users.Query().JoinWithOrderByBuyerId() -> row.OrdersByBuyer.

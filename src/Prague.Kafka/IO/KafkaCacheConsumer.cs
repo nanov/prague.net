@@ -281,7 +281,7 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		if (isLoading) {
 			TVlaue value;
 			try {
-				value = CacheSerde<TVlaue>.DeserializeFromSpan(valueSpan);
+				value = CacheSerde<TVlaue>.DeserializeFromSpan(valueSpan) ?? throw NoRow();
 			} catch (Exception e) {
 				_logger.ErrorProcessingMessageDuringLoad(e, Name, offset);
 				return;
@@ -311,7 +311,7 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		// live phase
 		TVlaue liveValue;
 		try {
-			liveValue = CacheSerde<TVlaue>.DeserializeFromSpan(valueSpan);
+			liveValue = CacheSerde<TVlaue>.DeserializeFromSpan(valueSpan) ?? throw NoRow();
 		} catch (Exception e) {
 			_logger.ErrorProcessingMessage(e, Name, offset);
 			return;
@@ -336,6 +336,9 @@ internal class KafkaCacheHandler<TCacheEntity, TKey, TVlaue> : KafkaCacheHandler
 		_enricher.Enrich(liveValue, raw.Headers, timestamp);
 		PublishRaw(RAW_KIND_UPDATE, key, liveValue, timestamp.UnixTimestampMs);
 	}
+
+	/// <summary>A nil, or a derived class a newer producer added: skipped like any message that cannot be read.</summary>
+	private static InvalidDataException NoRow() => new("The message holds no row, or one of a class this service does not know.");
 
 	internal override void PublishRawFiltered()
 		=> PublishRaw(RAW_KIND_FILTERED, default!, null, 0);

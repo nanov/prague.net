@@ -611,8 +611,9 @@ Fires for a range index on a list or on a type without an order, a header or tim
 Fires in a project that references `Prague.Kafka`, for a row class, a class or struct it holds, or the type of its key, when:
 
 - a member that holds a value has none of `[PragueField(n)]`, `[PragueIgnore]`, `[PragueCacheHeader]` and `[PragueCacheFromTimestamp]`
+- a member of a class that is not a cache's own row has only a header or the timestamp, which are not read there
 - two members have the same number, a number is not between 1 and 65535, or a numbered member cannot be set
-- it has MessagePack attributes: `[Key(0)]` becomes `[PragueField(1)]`, `[UnionTag(typeof(Card), 0)]` becomes `[PragueUnion<Card>(0)]`, the others are removed
+- it has MessagePack attributes: `[Key(0)]` becomes `[PragueField(1)]`, `[UnionTag(typeof(Card), 0)]` becomes `[PragueUnion<Card>(0)]`, `[IgnoreMember]` becomes `[PragueIgnore]`, `[MessagePackObject]` is removed
 - a class with derived classes lacks `[PragueUnion<T>(n)]` for one that can be stored, itself included if it is not abstract
 - a struct has a non-public field, or a type is private or generic
 - the type is a class of another project that has no numbers, or that project does not reference `Prague.Kafka`

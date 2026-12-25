@@ -801,6 +801,29 @@ public class FrozenPipelineJoinTests {
 		}
 	}
 
+	/// <summary>An outer <c>JoinOne</c> narrowed by an index keeps its paired read behind each kind of sort.</summary>
+	[Test]
+	public void Filtered_IndexNarrowing_BehindEachSort_MatchesEager() {
+		var bounded = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var classic = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var joined = _orders.Prepare<int, PqOrder, int>().UseIndex(_byProduct, static p => p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU"));
+		var (boundedP, boundedF) = (bounded.Build(), bounded.BuildFrozen());
+		var (classicP, classicF) = (classic.Build(), classic.BuildFrozen());
+		var (joinedP, joinedF) = (joined.Build(), joined.BuildFrozen());
+		Assert.That(new[] { boundedF.Explain(), classicF.Explain(), joinedF.Explain() }, Has.All.Contain("executor: Pipeline").And.Contain("fused: 1, unfused: 1"));
+		foreach (var p in new[] { 0, 3, 5 }) {
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).SortBounded(new ByQtyClass()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				boundedP, boundedF, p, InvoiceCustomer, "bounded " + p);
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).Sort(new ByQtyThenId()).JoinOne(_invoices).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				classicP, classicF, p, InvoiceCustomer, "classic " + p);
+			AssertParity((v, s, t) => EagerSorted(_orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")), v, s, t),
+				() => _orders.Query().UseIndex(_byProduct, p).JoinOne(_invoices).Sort(new ByRegionThenIdDescOverInvoice()).JoinOne(_byCustomer, _customers, q => q.UseIndex(_customerByRegion, "EU")).Count(),
+				joinedP, joinedF, p, InvoiceCustomer, "behind a joined-row sort " + p);
+		}
+	}
+
 	/// <summary>
 	///   A filter that mixes a value predicate with an index narrowing keeps BOTH halves: the join keeps its paired
 	///   read (the narrowing), which runs the predicate too, so neither is dropped.

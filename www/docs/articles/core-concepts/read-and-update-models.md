@@ -39,7 +39,9 @@ Every member that holds a value says how it travels. Forget one and the build fa
 | not on the topic | `[PragueIgnore]` |
 | computed | nothing |
 
-Numbers start at 1, as in a `.prague` schema. Never change or reuse one, because the topic holds the old records; a new member takes the next. A member in both places is read from the header, and from the message if the header is missing.
+Numbers start at 1, as in a `.prague` schema. Never change or reuse one, because the topic holds the old records; a new member takes the next. A member in both places is read from the header, and from the message if the header is missing. Headers and the timestamp fill only the cache's own row class: a member of a class or struct it holds, or of a derived class, needs a number.
+
+Before you remove a member whose value cannot be null, such as an `int`, update the consumers. A consumer that still has the member can skip the messages written without it.
 
 Prague generates the code that reads and writes the messages, so the classes need no MessagePack attributes. A member that an older message lacks keeps the value its declaration gives it, such as `= ""`.
 
@@ -79,7 +81,7 @@ It runs under the store's lock, so it must not use the cache. Changing the key i
 
 [!code-csharp[](../../../../samples/Prague.Samples/Concepts/ReadAndUpdateModels.cs#models-query)]
 
-Filters need no index attribute. The generator reads your `WithX` calls and registers the indexes they need when the application starts. `[PragueCacheIndex]` makes one that always exists, for a cache queried from code the generator does not see.
+Filters need no index attribute for strings, enums, `bool`, `char`, `Guid`, `DateTime`, `DateTimeOffset`, `decimal`, and the integer types except `sbyte` and `ushort`, or for lists of these. Members of other types, such as `double`, are filtered after you add `[PragueCacheIndex]`. The generator reads your `WithX` calls and registers the indexes they need when the application starts. `[PragueCacheIndex]` makes one that always exists, for a cache queried from code the generator does not see.
 
 A foreign key gives joins in both directions. If the field is a key or has `[PragueCacheUnique]`, the other side gets one row, otherwise a list. Joined rows are read by table name: `row.Purchase`, `row.Account`. When two foreign keys lead to the same table, the name comes from the key: `BuyerId` gives `row.Buyer`, and `row.PurchasesByBuyer` from the other side. The same goes for a key to its own table, and for two tables that link to each other.
 

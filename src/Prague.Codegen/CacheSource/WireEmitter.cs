@@ -113,11 +113,14 @@ internal sealed class WireEmitter {
 				_b.AppendLine($"                {{\n                    {slot.TypeName} read = default!;\n                    _slot{slot.Name}.Deserialize(ref buffer, ref state, ref read);\n                    {Set("read")}\n                    break;\n                }}");
 		}
 		_b.AppendLine("                default:\n                    buffer.Skip();\n                    break;\n            }\n        }\n        state.Exit();\n        value = row;\n    }");
-		foreach (var slot in type.Slots.Where(static s => s.IsRead))
-			if (slot.Member is IPropertySymbol property) // init members too, and a private setter
-				_b.AppendLine($"\n{Accessor}Method, Name = \"{property.SetMethod!.MetadataName}\")]\n    private static extern void Set{slot.Name}({by}{CacheSourceNames.Full(property.ContainingType)} row, {slot.TypeName} value);");
+		var holders = "";
+		foreach (var slot in type.Slots)
+			if (slot.Setter is { } setter) {
+				_b.Append("\n" + CacheSourceNames.SetterAccessor(setter, "Set" + slot.Name, $"{type.FormatterName}_{slot.Name}", out var holder));
+				holders += holder == "" ? "" : "\nfile " + holder;
+			}
 		_b.Append(constructor);
-		_b.AppendLine("}");
+		_b.AppendLine("}" + holders);
 	}
 
 	/// <summary>The array header and the members. Neighbours of a known size, and gaps, share one reserved piece of the buffer.</summary>
@@ -229,7 +232,22 @@ internal sealed class WireEmitter {
 		if (constructor is null || !required && constructor.DeclaredAccessibility is not (Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal))
 			return $"new {type.FullName}({string.Join(", ", constructor?.Parameters.Where(static p => !p.IsOptional && !p.IsParams).Select(static p => $"default({CacheSourceNames.Full(p.Type)})!") ?? Array.Empty<string>())})";
 		accessor = $"\n{Accessor}Constructor)]\n    private static extern {type.FullName} Create({string.Join(", ", constructor.Parameters.Select(static (p, i) => $"{CacheSourceNames.Nullable(p.Type)} p{i}"))});\n";
-		return $"Create({string.Join(", ", constructor.Parameters.Select(static p => $"default({CacheSourceNames.Full(p.Type)})!"))})";
+		return $"Create({string.Join(", ", constructor.Parameters.Select(Omitted))})";
+	}
+
+	/// <summary>What a call that leaves the parameter out passes, which an accessor has to spell.</summary>
+	private static string Omitted(IParameterSymbol parameter) {
+		if (parameter.IsParams && parameter.Type is IArrayTypeSymbol)
+			return "[]";
+		var type = CacheSourceNames.Unwrap(parameter.Type);
+		var literal = !parameter.HasExplicitDefaultValue ? null : parameter.ExplicitDefaultValue switch {
+			null => null,
+			decimal d => d.ToString(System.Globalization.CultureInfo.InvariantCulture) + "m",
+			double d when double.IsNaN(d) || double.IsInfinity(d) => $"global::System.BitConverter.Int64BitsToDouble({BitConverter.DoubleToInt64Bits(d)}L)",
+			float f when float.IsNaN(f) || float.IsInfinity(f) => $"global::System.BitConverter.Int64BitsToDouble({BitConverter.DoubleToInt64Bits(f)}L)",
+			var value => CacheGenerator.ConstantLiteral(value, type)
+		};
+		return literal is null ? $"default({CacheSourceNames.Full(parameter.Type)})!" : $"({CacheSourceNames.Full(type)})({literal})";
 	}
 
 	private static bool IsString(WireSlot slot) => slot.Type.SpecialType == SpecialType.System_String;

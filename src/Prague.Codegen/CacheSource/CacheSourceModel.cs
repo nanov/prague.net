@@ -234,6 +234,44 @@ internal static class CacheSourceNames {
 	public static string Escape(string name)
 		=> Microsoft.CodeAnalysis.CSharp.SyntaxFacts.GetKeywordKind(name) != Microsoft.CodeAnalysis.CSharp.SyntaxKind.None ? "@" + name : name;
 
+	public static bool IsSystem(INamedTypeSymbol type)
+		=> type.ContainingNamespace?.ToDisplayString() is { } ns && (ns == "System" || ns.StartsWith("System.", StringComparison.Ordinal));
+
+	/// <summary>
+	///   A method <paramref name="name" />(row, value) that calls the setter of <paramref name="property" />, <c>init</c> or
+	///   private too. An accessor of a generic class's member has to stand in a class with the same type parameters: that one
+	///   is in <paramref name="holder" />, for a place inside no other generic class, or empty.
+	/// </summary>
+	public static string SetterAccessor(IPropertySymbol property, string name, string holderName, out string holder) {
+		var declaring = property.ContainingType;
+		var by = declaring.IsValueType ? "ref " : "";
+		string Extern(string access, string method, IPropertySymbol p)
+			=> $"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"{p.SetMethod!.MetadataName}\")]\n"
+			   + $"{access} static extern void {method}({by}{Nullable(p.ContainingType)} row, {Nullable(p.Type)} value);\n";
+		holder = "";
+		if (!declaring.IsGenericType)
+			return Extern("private", name, property);
+		var parameters = string.Join(", ", declaring.TypeParameters.Select(static p => Escape(p.Name)));
+		holder = $"static class {holderName}<{parameters}>{string.Concat(declaring.TypeParameters.Select(Constraints))}\n{{\n{Extern("internal", "Set", property.OriginalDefinition)}}}\n";
+		return $"private static void {name}({by}{Nullable(declaring)} row, {Nullable(property.Type)} value) => {holderName}<{string.Join(", ", declaring.TypeArguments.Select(Nullable))}>.Set({by}row, value);\n";
+	}
+
+	private static string Constraints(ITypeParameterSymbol parameter) {
+		var constraints = new List<string>();
+		if (parameter.HasUnmanagedTypeConstraint)
+			constraints.Add("unmanaged");
+		else if (parameter.HasValueTypeConstraint)
+			constraints.Add("struct");
+		else if (parameter.HasReferenceTypeConstraint)
+			constraints.Add(parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
+		else if (parameter.HasNotNullConstraint)
+			constraints.Add("notnull");
+		constraints.AddRange(parameter.ConstraintTypes.Select(Nullable));
+		if (parameter.HasConstructorConstraint && !parameter.HasValueTypeConstraint)
+			constraints.Add("new()");
+		return constraints.Count == 0 ? "" : $" where {Escape(parameter.Name)} : {string.Join(", ", constraints)}";
+	}
+
 	public static object? Named(AttributeData attribute, string name)
 		=> attribute.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value;
 

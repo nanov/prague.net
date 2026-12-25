@@ -72,10 +72,26 @@ public partial class Fruit : Tree {
 
 /// <summary>A record with a primary constructor, and one more <c>required</c> member, which only a service that reads it can have.</summary>
 [PragueCacheSource(Producible = false)]
-public sealed partial record Reading([property: PragueCacheKey, PragueField(1)] int Id, [property: PragueField(2)] string? Unit = "kWh") {
+public sealed partial record Reading([property: PragueCacheKey, PragueField(1)] int Id, [property: PragueField(2)] string? Unit = "kWh", [property: PragueField(5)] decimal Rate = 1.5m, [property: PragueField(6)] Size Size = Size.Large) {
 	[PragueField(3)] public required double Value { get; init; }
 	[PragueField(4)] public string Note { get; private init; } = "none";
 }
+
+public abstract class Entity<TKey> where TKey : struct, IEquatable<TKey> {
+	[PragueCacheKey, PragueField(1)] public TKey Id { get; init; }
+	[PragueField(2)] public string Label { get; init; } = "";
+}
+
+/// <summary>A row whose key and label come from a generic class.</summary>
+[PragueCacheSource]
+public partial class Shelf : Entity<long> {
+	[PragueField(3)] public string? Room { get; init; }
+	[PragueField(4)] public Place Place => new(new Spot(Id));
+}
+
+public readonly record struct Place([property: PragueField(1)] Spot Spot);
+
+public readonly record struct Spot([property: PragueField(1)] long Number);
 
 /// <summary>A record whose primary constructor gives a member its default.</summary>
 [PragueCacheSource(Producible = false)]

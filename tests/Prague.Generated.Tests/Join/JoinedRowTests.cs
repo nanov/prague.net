@@ -106,6 +106,23 @@ public class JoinedRowTests {
 		}
 	}
 
+	/// <summary>An author found by key: the frozen queries above scan every author, which the pipeline does not do.</summary>
+	[Test]
+	public void ThreeJoins_ThroughThePipeline_MatchTheEagerRows() {
+		var o1 = _authors.Prepare<int>().WithId(static id => id).JoinWithBook();
+		var o2 = o1.BeforeJoin().JoinWithAuthorProfile().AfterJoin(o1);
+		var outer = o2.BeforeJoin().CountJoinWithBook().AfterJoin(o2).BuildFrozen();
+		var i1 = _authors.Prepare<int>().WithId(static id => id).InnerJoinWithBook();
+		var i2 = i1.BeforeJoin().InnerJoinWithAuthorProfile().AfterJoin(i1);
+		var inner = i2.BeforeJoin().InnerCountJoinWithBook().AfterJoin(i2).BuildFrozen();
+
+		Assert.That(new[] { outer.Explain(), inner.Explain() }, Has.All.Contain("executor: Pipeline"));
+		for (var author = 0; author < 13; author++) {
+			Assert.That(Rows(outer.ExecutePooled(author), 3), Is.EqualTo(Rows(_authors.Query().WithId(author).JoinWithBook().JoinWithAuthorProfile().CountJoinWithBook().ExecutePooled(), 3)));
+			Assert.That(Rows(inner.ExecutePooled(author), 3), Is.EqualTo(Rows(_authors.Query().WithId(author).InnerJoinWithBook().InnerJoinWithAuthorProfile().InnerCountJoinWithBook().ExecutePooled(), 3)));
+		}
+	}
+
 	[Test]
 	public void EighteenJoins_RunPastTheFlatRowsLimit_EagerAndFrozen() {
 		var j1 = _authors.Query().Where(static a => a.Id > 1).JoinWithBook();

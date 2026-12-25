@@ -98,6 +98,15 @@ public class CacheSourceGeneratorTests {
 		yield return Case("ADerivedClassWithoutANumber", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0)] public abstract partial class Part; public partial class Nut : Part; public partial class Bolt : Part;"), "'Part' can hold a Bolt");
 		yield return Case("ABaseClassThatIsNoneOfItsOwn", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0)] public partial class Part; public partial class Nut : Part;"), "'Part' can hold a Part");
 		yield return Case("TwoDerivedClassesOfOneNumber", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0), PragueUnion<Bolt>(0)] public abstract partial class Part; public partial class Nut : Part; public partial class Bolt : Part;"), "'Part' has the number 0 on more than one");
+		yield return Case("AHeaderInAHeldClass", Row("[PragueField(2)] public Part? A { get; init; }", "public partial class Part { [PragueCacheHeader] public string? B { get; init; } }"), "'Part.B' is not a member of a cache's own row");
+		yield return Case("ATimestampInADerivedClass", "[PragueCacheSource, PragueUnion<Nut>(0)] public abstract partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueCacheHeader] public string? H { get; init; } } public partial class Nut : Row { [PragueCacheFromTimestamp] public long At { get; init; } }", "'Nut.At' is not a member of a cache's own row");
+		yield return Case("AnOverrideThatDoesNotRepeatTheHeader", "public abstract class Base { [PragueCacheHeader] public virtual string? H { get; init; } } [PragueCacheSource] public partial class Row : Base { [PragueCacheKey, PragueField(1)] public int Id { get; init; } public override string? H { get; init; } }", "'Row.H' needs a number");
+		yield return Case("ATypeOnlyAComputedMemberHas", Row("[PragueField(2)] public Part A => new(Id);", "public readonly record struct Part(int B);"), "'Part.B' needs a number");
+		yield return Case("ATypeInAComputedInterface", Row("[PragueField(2)] public System.Collections.Generic.IReadOnlyList<Part> A => [];", "public readonly record struct Part(int B);"), "'Part.B' needs a number");
+		yield return Case("AnOverrideWithOnlyAGetter", "public abstract class Base { [PragueField(2)] public virtual int A { get; init; } } [PragueCacheSource] public partial class Row : Base { [PragueCacheKey, PragueField(1)] public int Id { get; init; } public override int A { get => base.A; } }", "'Row.A' overrides a property that is set");
+		yield return Case("AStructInsideAKeysStruct", "[PragueCacheSource] public partial class Row { [PragueCacheKey] public Code Id => new(new(A)); [PragueField(1)] public int A { get; init; } } public readonly record struct Code([property: PragueField(1)] Region R); public readonly record struct Region(int B);", "'Region.B' needs a number");
+		yield return Case("AHandWrittenClassWithADerivedOne", Row("[PragueField(2)] public Part? A { get; init; }", "public class Part : ICacheEquatable<Part> { public bool CacheEquals(Part? o) => ReferenceEquals(this, o); public int CacheGetHashCode() => 0; } public class Nut : Part;"), "'Part' can hold a Part");
+		yield return Case("AnArmThatWritesItself", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0)] public abstract partial class Part; [MessagePackFormatter(typeof(int))] public partial class Nut : Part;"), "'Part' has [PragueUnion<Nut>], but Nut has a formatter");
 		yield return Case("AClassThatIsNotDerived", Row("[PragueField(2)] public Part? A { get; init; }", "[PragueUnion<Nut>(0), PragueUnion<string>(1)] public abstract partial class Part; public partial class Nut : Part;"), "'Part' has [PragueUnion<String>]");
 	}
 
@@ -115,6 +124,10 @@ public class CacheSourceGeneratorTests {
 	[TestCase("[PragueCacheSource] public partial class Row { [PragueCacheKey] public (int, Code) Id => (A, B); [PragueField(1)] public int A { get; init; } [PragueField(2)] public Code B { get; init; } [PragueCacheHeader] public string? C { get; init; } [PragueCacheHeader, PragueField(3)] public string? D { get; init; } [PragueCacheFromTimestamp] public long E { get; init; } [PragueIgnore] public int F { get; init; } } public readonly record struct Code([property: PragueField(1)] int A);")]
 	[TestCase("public abstract class Base { [PragueField(2)] public virtual int A { get; init; } } [PragueCacheSource] public partial class Row : Base { [PragueCacheKey, PragueField(1)] public int Id { get; init; } public override int A { get; init; } }")]
 	[TestCase("[PragueCacheSource] public partial class @class { [PragueCacheKey, PragueField(1)] public int @int { get; init; } [PragueField(900)] public DayOfWeek row { get; init; } [PragueField(901)] public (int, Guid) value { get; init; } [PragueField(902)] public Uri? buffer { get; init; } [PragueField(903)] public string read { get; init; } = \"\"; }")]
+	[TestCase("public abstract class Entity<TKey> where TKey : struct, IEquatable<TKey> { [PragueCacheKey, PragueField(1)] public TKey Id { get; init; } [PragueField(2)] public string? Note { get; init; } } [PragueCacheSource] public partial class Row : Entity<long> { [PragueCacheHeader] public string? H { get; init; } }")]
+	[TestCase("[PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueField(2)] public A.B_C X { get; init; } [PragueField(3)] public A_B.C Y { get; init; } } public static class A { public readonly record struct B_C([property: PragueField(1)] int V); } public static class A_B { public readonly record struct C([property: PragueField(1)] int V); }")]
+	[TestCase("public abstract class Entity<TKey, TNote> where TKey : notnull, IEquatable<TKey> where TNote : class? { [PragueCacheKey, PragueField(1)] public TKey Id { get; init; } = default!; [PragueField(2)] public TNote Note { get; init; } = default!; [PragueCacheHeader] public string? H { get; init; } } [PragueCacheSource] public partial class Row : Entity<long, string?>;")]
+	[TestCase("[PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueIgnore] public Money A { get; init; } [PragueIgnore] public Part? B { get; init; } } public readonly record struct Money(decimal V); public partial class Part { public int C { get; init; } }")]
 	[TestCase("[PragueCacheSource] public partial record Row { private Row() { } public Row(int id) => Id = id; [PragueCacheKey, PragueField(1)] public int Id { get; init; } }")]
 	public void ANumberedModel_IsFine(string model) {
 		var output = Run("using System; using Prague.Core; namespace Sample { " + model + " }", out var reported, wire: true);
@@ -127,14 +140,53 @@ public class CacheSourceGeneratorTests {
 	[TestCase("[PragueField(1)] ", false, "Row.Part' holds Part of Library")]
 	[TestCase("[PragueField(1)] ", true, null)]
 	public void ATypeOfAReferencedProject(string number, bool kafka, string? says) {
-		var library = Run($"using Prague.Core; namespace Lib; public struct Point {{ [PragueField(1)] public int X {{ get; init; }} }} public partial class Part {{ {number}public int B {{ get; init; }} }} [PragueCacheSource] public partial class Owner {{ [PragueCacheKey, PragueField(1)] public int Id {{ get; init; }} [PragueField(2)] public Part? Part {{ get; init; }} }}",
+		var library = Run($"using Prague.Core; namespace Lib; public struct Point {{ [PragueField(1)] public int X {{ get; init; }} [PragueIgnore] public int Y {{ get; init; }} [PragueIgnore] private int Z {{ get; set; }} }} [PragueUnion<Nut>(0)] public abstract partial class Shape; public partial class Nut : Shape {{ [PragueField(1)] public int W {{ get; init; }} }} public partial class Part {{ {number}public int B {{ get; init; }} }} [PragueCacheSource] public partial class Owner {{ [PragueCacheKey, PragueField(1)] public int Id {{ get; init; }} [PragueField(2)] public Part? Part {{ get; init; }} [PragueField(3)] public Shape? Shape {{ get; init; }} }}",
 			out _, kafka: kafka);
-		var output = Run("using Prague.Core; using Lib; namespace App; [PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueField(2)] public Part? Part { get; init; } [PragueField(3)] public Point Point { get; init; } }",
-			out var reported, wire: true, more: ((CSharpCompilation)library).WithAssemblyName("Library").ToMetadataReference());
+		var output = Run("using Prague.Core; using Lib; namespace App; [PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueField(2)] public Part? Part { get; init; } [PragueField(3)] public Point Point { get; init; } " + (kafka ? "[PragueField(4)] public Shape? Shape { get; init; } " : "") + "}",
+			out var reported, wire: true, more: Compiled(library, "Library"));
 
-		Assert.That(reported.Select(static d => d.GetMessage()), says is null ? Is.Empty : Has.One.Contains(says));
+		Assert.That(reported.Select(static d => d.GetMessage()), says is null ? Is.Empty : Has.Exactly(1).Items.And.One.Contains(says));
 		Assert.That(output.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
 		Assert.That(output.SyntaxTrees.Single(static t => Path.GetFileName(t.FilePath) == "PragueWire.g.cs").ToString(), Does.Contain("typeof(global::Lib.Point)").And.Not.Contain("typeof(global::Lib.Part)"));
+	}
+
+	/// <summary>The project as a build passes it on: a file, without the source's private members.</summary>
+	private static MetadataReference Compiled(Compilation library, string name) {
+		using var stream = new MemoryStream();
+		var result = ((CSharpCompilation)library).WithAssemblyName(name).WithOptions(((CSharpCompilation)library).Options.WithOutputKind(OutputKind.DynamicallyLinkedLibrary)).Emit(stream);
+		Assert.That(result.Success, Is.True, string.Join('\n', result.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error)));
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	}
+
+	/// <summary>Such a library references Prague only for its comparison.</summary>
+	[Test]
+	public void AnEquatableClassOfAReferencedProject_WithoutNumbers_IsReported() {
+		var library = Run("using Prague.Core; namespace Lib; public sealed class Money : ICacheEquatable<Money> { public decimal Amount { get; init; } public bool CacheEquals(Money? o) => o?.Amount == Amount; public int CacheGetHashCode() => 0; }", out _);
+		Run("using Prague.Core; namespace App; [PragueCacheSource] public partial class Row { [PragueCacheKey, PragueField(1)] public int Id { get; init; } [PragueField(2)] public Lib.Money? M { get; init; } }",
+			out var reported, wire: true, more: Compiled(library, "Library"));
+
+		Assert.That(reported.Select(static d => d.GetMessage()), Has.One.Contains("holds Money of Library"));
+	}
+
+	[Test]
+	public void ABaseClassInsideAGenericOne_IsRefused() {
+		Run(Usings + "public static class Outer<T> { public abstract class Base { [PragueCacheKey] public int Id { get; init; } } } [PragueCacheSource] public partial class Row : Outer<int>.Base;", out var reported);
+		Assert.That(reported.Select(static d => d.GetMessage()), Has.One.Contains("inside the generic class Outer"));
+	}
+
+	/// <summary>An executable cannot name an internal cache of a library, so the library registers its indexes itself.</summary>
+	[Test]
+	public void AnInternalCacheOfALibrary_IsRegisteredThere() {
+		const string file = "PragueCacheIndexRegistrations.g.cs";
+		var library = Run("using Prague.Core; namespace Lib; [PragueCacheSource] internal partial class Hidden { [PragueCacheKey] public int Id { get; init; } public int Status { get; init; } } [PragueCacheSource] public partial class Open { [PragueCacheKey] public int Id { get; init; } public int Status { get; init; } } static class Use { static object A(HiddenCache c) => c.Query().WithStatus(1); static object B(OpenCache c) => c.Query().WithStatus(1); }",
+			out _);
+		var app = Run("using Prague.Core; namespace App; class Program { static void Main() { } } [PragueCacheSource] public partial class Row { [PragueCacheKey] public int Id { get; init; } }",
+			out _, output: OutputKind.ConsoleApplication, more: Compiled(library, "Library"));
+
+		string Registered(Compilation c) => c.SyntaxTrees.Single(static t => Path.GetFileName(t.FilePath) == file).ToString();
+		Assert.That(Registered(library), Does.Contain("Lib.HiddenCache").And.Not.Contain("Lib.OpenCache"));
+		Assert.That(Registered(app), Does.Contain("Lib.OpenCache").And.Not.Contain("Lib.HiddenCache"));
+		Assert.That(app.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
 	}
 
 	[Test]
@@ -239,13 +291,13 @@ public class CacheSourceGeneratorTests {
 			references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 	}
 
-	private static Compilation Run(string source, out Diagnostic[] reported, LanguageVersion version = LanguageVersion.Preview, bool wire = false, bool kafka = true, params MetadataReference[] more) {
+	private static Compilation Run(string source, out Diagnostic[] reported, LanguageVersion version = LanguageVersion.Preview, bool wire = false, bool kafka = true, OutputKind output = OutputKind.DynamicallyLinkedLibrary, params MetadataReference[] more) {
 		var parse = new CSharpParseOptions(version);
 		CSharpGeneratorDriver.Create([new CacheGenerator().AsSourceGenerator()], parseOptions: parse)
-			.RunGeneratorsAndUpdateCompilation(Compile(source, parse, kafka).WithAssemblyName("Sample" + source.Length).AddReferences(more), out var output, out var diagnostics);
+			.RunGeneratorsAndUpdateCompilation(Compile(source, parse, kafka).WithAssemblyName("Sample" + source.Length).WithOptions(Compile(source, parse, kafka).Options.WithOutputKind(output)).AddReferences(more), out var generated, out var diagnostics);
 		// The models here leave out the numbers, except in the tests of that rule.
 		reported = diagnostics.Where(d => wire || d.Id != "CACHE066").ToArray();
-		return output;
+		return generated;
 	}
 
 	[Test]
@@ -264,6 +316,7 @@ public class CacheSourceGeneratorTests {
 	private static IEnumerable<TestCaseData> Unusual() {
 		static TestCaseData Case(string name, string model, string use = "") => new TestCaseData(model, use).SetName(name);
 		yield return Case("NamesOfGeneratedLocals", Row(Key + "public int hash { get; init; } public int other { get; init; } public PragueList<Part> held { get; init; }", "public partial class Part { public int value { get; init; } }"));
+		yield return Case("AHandWrittenComparison", Row(Key + "public Part? A { get; init; } public Hidden? B { get; init; }", "public sealed class Part : ICacheEquatable<Part> { public bool CacheEquals(Part? o) => ReferenceEquals(this, o); public int CacheGetHashCode() => 0; } public sealed class Hidden : ICacheEquatable<Hidden> { bool ICacheEquatable<Hidden>.CacheEquals(Hidden? o) => true; int ICacheEquatable<Hidden>.CacheGetHashCode() => 0; }"));
 		yield return Case("KeywordNames", Row(Key + "public string @event { get; init; } = \"\"; public int? @class { get; init; } public PragueList<int> @int { get; init; } public DateTime @new { get; init; }"),
 			"void Run(RowCache c) => c.Query().Withevent(\"x\").Withclass().Withoutclass().Withint(1).Withnew(static b => b.Gte(new DateTime(2020, 1, 1))).Execute();");
 		yield return Case("TablesOfOneName", """

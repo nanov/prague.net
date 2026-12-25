@@ -16,7 +16,7 @@ public partial class Line { [PragueField(1)] public int Quantity { get; init; } 
 ## Rules
 
 - `partial`, C# 14, `init` or get-only properties, at every depth.
-- On the topic (CACHE066, only with `Prague.Kafka`): every member that holds a value, in held classes and structs too, has `[PragueField(n)]` (in the message, from 1), `[PragueCacheHeader("name")]` (header only; add `[PragueField(n)]` for both), `[PragueCacheFromTimestamp]`, or `[PragueIgnore]` (not on the topic). Computed members need nothing. Never change or reuse a number; a new member takes the next.
+- On the topic (CACHE066, only with `Prague.Kafka`): every member that holds a value, in held classes and structs too, has `[PragueField(n)]` (in the message, from 1), `[PragueCacheHeader("name")]` (header only; add `[PragueField(n)]` for both), `[PragueCacheFromTimestamp]`, or `[PragueIgnore]` (not on the topic). Headers and the timestamp work only on the cache's own row class; members of held and derived classes need a number. Computed members need nothing. Never change or reuse a number; a new member takes the next.
 - No MessagePack attributes: Prague generates that code. When converting, add one: `[Key(0)]` becomes `[PragueField(1)]`, same bytes.
 - A held class with derived classes: `[PragueUnion<Card>(0), PragueUnion<Transfer>(1)]` on the base, one for each class that is not abstract, the base included. `[UnionTag(typeof(Card), 0)]` keeps its number.
 - Moving a `[DataCache]` class whose topic holds property names (no `[Key(n)]` on it): the new class cannot read those records. Do not add numbers and keep the topic; rows have to be written to a new topic. Ask before doing this.
@@ -24,7 +24,7 @@ public partial class Line { [PragueField(1)] public int Quantity { get; init; } 
 - One non-nullable key. Composite: `[PragueCacheKey] public (int A, int B) Key => (A, B);`
 - Not sealed, no `required`, unless `Producible = false` (a topic this service only reads: no public writes, no `ToUpdate()`).
 - Do not declare a relation type: `[PragueCacheUnique]` on the foreign key makes the join one-to-one, otherwise the other side gets a list.
-- Do not add `[PragueCacheIndex]` by default. `WithX` calls register the indexes they need. Add it for queries built where the generator cannot see them.
+- Do not add `[PragueCacheIndex]` by default. `WithX` calls register the indexes they need. Add it for queries built where the generator cannot see them, and to filter by a `double`, `float`, `sbyte`, `ushort`, `TimeSpan` or `DateOnly` member, which has no `WithX` without it.
 
 ## Edit
 

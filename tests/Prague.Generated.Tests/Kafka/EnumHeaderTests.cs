@@ -29,6 +29,7 @@ public class EnumHeaderTests {
 		Assert.Multiple(() => {
 			Assert.That(without.Select(h => h.Key), Is.EqualTo(new[] { "Level" }));
 			Assert.That(with.Select(h => h.Key), Is.EqualTo(new[] { "Level", "OptionalLevel" }));
+			Assert.That(with.Select(h => h.GetValueBytes()), Is.EqualTo(new[] { new byte[] { (byte)HeaderLevel.High }, new byte[] { (byte)HeaderLevel.Low } }));
 		});
 	}
 }

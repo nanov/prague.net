@@ -71,7 +71,8 @@ public partial class CacheGenerator {
 			return null;
 		return new DerivedMember {
 			Property = property,
-			IsUnique = FindAttribute(property, DataCacheUniqueName) is not null || FindAttribute(property, CacheSourceNames.Unique) is not null,
+			// An enum has no IEquatable<T>, which a unique index asks for; a list index finds the same row.
+			IsUnique = keyType.TypeKind != TypeKind.Enum && (FindAttribute(property, DataCacheUniqueName) ?? FindAttribute(property, CacheSourceNames.Unique)) is not null,
 			IsOrderable = keyType.TypeKind != TypeKind.Enum && IsBuiltInComparable(keyType),
 			IsOptional = IsNullableMember(property.Type),
 			HasConstants = keyType.TypeKind == TypeKind.Enum

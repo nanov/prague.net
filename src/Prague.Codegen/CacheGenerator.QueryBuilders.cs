@@ -375,7 +375,7 @@ public partial class CacheGenerator {
 						keyTypeName, documentTypeName, newResultTypeColl, nonExecBuilderColl, resolverColl,
 						"InnerJoinManyCollection", fkJoinArgsColl);
 
-					// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of owners per element as an int,
+					// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of owners per element,
 					// without materialising them (JoinCountResolver over the same index half).
 					var countResultTypeColl = CountJoinResultType(level, documentTypeName, otherTypeFullName);
 					Func<string, string> countResolverColl = f => $"JoinCountResolver<{keyTypeName}, {documentTypeName}, {collCacheFqn}, {otherKeyTypeName}, {otherTypeFullName}, JoinManyCollectionBuckets<{keyTypeName}, {otherKeyTypeName}, {otherTypeFullName}>, {f}>";
@@ -438,7 +438,7 @@ public partial class CacheGenerator {
 					keyTypeName, documentTypeName, newResultTypeRev, nonExecBuilderRev, resolverRev,
 					"InnerJoinMany", fkJoinArgsRev);
 
-				// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of rights per left as an int, without
+				// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of rights per left, without
 				// materialising them (JoinCountResolver over the same right list index). No nested form.
 				var countResultTypeRev = CountJoinResultType(level, documentTypeName, otherTypeFullName);
 				Func<string, string> countResolverRev = f => $"JoinCountResolver<{keyTypeName}, {documentTypeName}, {otherCacheClassFqn}, {otherKeyTypeName}, {otherTypeFullName}, JoinManyRightListBuckets<{keyTypeName}, {otherKeyTypeName}, {otherTypeFullName}, {keyTypeName}, IdentitySelector<{keyTypeName}>>, {f}>";
@@ -599,8 +599,8 @@ public partial class CacheGenerator {
 						keyTypeName, documentTypeName, newResultTypeFwdColl, nonExecBuilderFwdColl, resolverFwdColl,
 						"InnerJoinManyCollectionForward", fkJoinArgsFwdColl);
 
-					// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of referenced elements per owner as an
-					// int, without materialising them (JoinCountResolver over this cache's own index half).
+					// CountJoinWith{TOther} / InnerCountJoinWith{TOther}: the number of referenced elements per owner,
+					// without materialising them (JoinCountResolver over this cache's own index half).
 					var countResultTypeFwdColl = CountJoinResultType(level, documentTypeName, fwdReferencedTypeFullName);
 					Func<string, string> countResolverFwdColl = f => $"JoinCountResolver<{keyTypeName}, {documentTypeName}, {fwdReferencedCacheClassFqn}, {fwdReferencedKeyTypeName}, {fwdReferencedTypeFullName}, JoinManyCollectionForwardBuckets<{keyTypeName}, {fwdReferencedKeyTypeName}, {documentTypeName}>, {f}>";
 					EmitFkJoinWithOverloads(sb,

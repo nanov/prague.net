@@ -9,9 +9,9 @@ using Microsoft.CodeAnalysis.Text;
 
 /// <summary>What the calls over this run's own caches need: the join rows to name, the indexes to register, what to report.</summary>
 internal sealed class CacheSourceCalls {
-	public static readonly CacheSourceCalls None = new(ImmutableArray<(string, string)>.Empty, ImmutableArray<(string, string, string)>.Empty, ImmutableArray<(string, Location)>.Empty);
+	public static readonly CacheSourceCalls None = new(ImmutableArray<(string, string)>.Empty, ImmutableArray<(string, string, string, bool)>.Empty, ImmutableArray<(string, Location)>.Empty);
 
-	public CacheSourceCalls(ImmutableArray<(string Row, string Block)> rows, ImmutableArray<(string Cache, string Attribute, string Registration)> uses,
+	public CacheSourceCalls(ImmutableArray<(string Row, string Block)> rows, ImmutableArray<(string Cache, string Attribute, string Registration, bool IsPublic)> uses,
 		ImmutableArray<(string Member, Location At)> nonConstant) {
 		Rows = rows;
 		Uses = uses;
@@ -19,7 +19,7 @@ internal sealed class CacheSourceCalls {
 	}
 
 	public ImmutableArray<(string Row, string Block)> Rows { get; }
-	public ImmutableArray<(string Cache, string Attribute, string Registration)> Uses { get; }
+	public ImmutableArray<(string Cache, string Attribute, string Registration, bool IsPublic)> Uses { get; }
 	public ImmutableArray<(string Member, Location At)> NonConstant { get; }
 }
 
@@ -100,7 +100,7 @@ public partial class CacheGenerator {
 	private static CacheSourceCalls ReadCalls(Compilation compilation, ImmutableArray<SyntaxTree> generated, ImmutableArray<InvocationExpressionSyntax> calls, CancellationToken ct) {
 		compilation = compilation.AddSyntaxTrees(generated);
 		var rows = ImmutableArray.CreateBuilder<(string, string)>();
-		var uses = ImmutableArray.CreateBuilder<(string, string, string)>();
+		var uses = ImmutableArray.CreateBuilder<(string, string, string, bool)>();
 		var nonConstant = ImmutableArray.CreateBuilder<(string, Location)>();
 		foreach (var file in calls.GroupBy(static c => c.SyntaxTree)) {
 			var model = compilation.GetSemanticModel(file.Key);
