@@ -122,6 +122,28 @@ internal static class StableSort {
 		}
 	}
 
+	/// <summary>
+	///   Orders <paramref name="values" /> and <paramref name="items" /> by <paramref name="sortKeys" />, one per value, for rows
+	///   whose comparer cannot read them in place. The sort keys do not move.
+	/// </summary>
+	internal static void SortInPlaceBy<T, TItem, TSortKey, TComparer>(Span<T> values, Span<TItem> items, Span<TSortKey> sortKeys, TComparer comparer)
+		where TComparer : IInComparer<TSortKey> {
+		var n = values.Length;
+		if (n != items.Length || n != sortKeys.Length)
+			throw new ArgumentException("values, items and sortKeys must have the same length", nameof(sortKeys));
+		if (n < 2)
+			return;
+
+		var indices = PragueArrayPool<int>.Pool.Rent(n);
+		try {
+			var order = indices.AsSpan(0, n);
+			SortIndices(order, sortKeys, ref comparer, DepthLimit(n));
+			PermuteInPlace(values, items, order);
+		} finally {
+			PragueArrayPool<int>.Pool.Return(indices);
+		}
+	}
+
 	internal static void Sort<T>(Span<T> values, Comparison<T> comparison)
 		=> Sort(values, comparison, DepthLimit(values.Length));
 

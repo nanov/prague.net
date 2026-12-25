@@ -150,7 +150,7 @@ public readonly struct JoinResult<TLeft, T1> : IJoinResult<TLeft, T1> {
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -212,7 +212,7 @@ public readonly struct JoinResult<TLeft, T1, T2> : IJoinResult<TLeft, T1, T2> {
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -282,7 +282,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3> : IJoinResult<TLeft, T1, T2
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -360,7 +360,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4> : IJoinResult<TLeft, T1
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -446,7 +446,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5> : IJoinResult<TLeft
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -540,7 +540,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6> : IJoinResult<T
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -642,7 +642,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7> : IJoinResu
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -752,7 +752,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8> : IJoin
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -870,7 +870,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9> : I
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -996,7 +996,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -1130,7 +1130,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -1272,7 +1272,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -1422,7 +1422,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -1580,7 +1580,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;
@@ -1746,7 +1746,7 @@ public readonly struct JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<TLeft, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;

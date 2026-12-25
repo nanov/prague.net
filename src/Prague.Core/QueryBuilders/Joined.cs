@@ -35,14 +35,9 @@ public readonly struct Joined<TPrevious, TSlot> : IJoinResult
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TSorted, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, Joined<TPrevious, TSlot>, TSorted, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, Joined<TPrevious, TSlot>>.Sort<TKey, TSorted, TComparer>(ref results, comparer, skip, take);
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
-		if (typeof(TPrefix) == typeof(TPrevious)) {
-			prefix = Unsafe.As<TPrevious, TPrefix>(ref Unsafe.AsRef(in Previous));
-			return;
-		}
 		Unsafe.AsRef(in Previous).CopyPrefixTo(ref prefix);
 		if (TPrefix.Joins > TPrevious.Joins)
 			prefix.TUnsafeGetValAt<TSlot?>(TPrevious.Joins + 1) = Slot;
@@ -79,14 +74,9 @@ public readonly struct Joined<TPrevious, TSlot, TLink> : IJoinResult
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TSorted, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, Joined<TPrevious, TSlot, TLink>, TSorted, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, Joined<TPrevious, TSlot, TLink>>.Sort<TKey, TSorted, TComparer>(ref results, comparer, skip, take);
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
-		if (typeof(TPrefix) == typeof(TPrevious)) {
-			prefix = Unsafe.As<TPrevious, TPrefix>(ref Unsafe.AsRef(in Previous));
-			return;
-		}
 		Unsafe.AsRef(in Previous).CopyPrefixTo(ref prefix);
 		if (TPrefix.Joins > TPrevious.Joins)
 			prefix.TUnsafeGetValAt<TSlot?>(TPrevious.Joins + 1) = Slot;
@@ -109,31 +99,9 @@ public readonly struct JoinRoot<TRow> : IJoinResult {
 	ref T IJoinResult.TUnsafeGetValAt<T>(int index) => ref Unsafe.As<TRow, T>(ref Unsafe.AsRef(in Row));
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TSorted, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinRoot<TRow>, TSorted, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinRoot<TRow>>.Sort<TKey, TSorted, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) => prefix.UnsafeGetLeft<TRow>() = Row;
-}
-
-/// <summary>An instance of a join row, to call its members where the type is not known to be one.</summary>
-internal static class JoinRowSort<TRow> {
-	/// <summary>Boxed once. Null for a type that is no join row, which a sort of joined rows never has.</summary>
-	public static readonly IJoinResult Row = (default(TRow) as IJoinResult)!;
-}
-
-/// <summary>Compares rows by <typeparamref name="TPrefix" />, the shorter row they had when the query sorted them, which is <typeparamref name="TRow" /> to the comparer.</summary>
-internal struct PrefixComparer<TFullResult, TPrefix, TRow, TComparer>(TComparer comparer) : IInComparer<TFullResult>
-	where TFullResult : struct, IJoinResult
-	where TPrefix : struct, IJoinResult
-	where TComparer : IComparer<TRow> {
-	private TComparer _comparer = comparer;
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public int Compare(in TFullResult x, in TFullResult y) {
-		TPrefix left = default, right = default;
-		Unsafe.AsRef(in x).CopyPrefixTo(ref left);
-		Unsafe.AsRef(in y).CopyPrefixTo(ref right);
-		return _comparer.Compare(Unsafe.As<TPrefix, TRow>(ref left), Unsafe.As<TPrefix, TRow>(ref right));
-	}
 }
 
 /// <summary>What generated join methods are written with; not meant to be called by hand.</summary>

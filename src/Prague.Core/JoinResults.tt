@@ -160,7 +160,7 @@ public readonly struct JoinResult<<#= typeParamsStr #>> : <#= interfaceStr #> {
 	}
 
 	void IJoinResult.SortByPrefix<TKey, TFullResult, TRow, TComparer>(ref ValueDictionary<TKey, TFullResult, DefaultKeyComparer<TKey>> results, TComparer comparer, int skip, int take)
-		=> results.SortAndCrop(new PrefixComparer<TFullResult, JoinResult<<#= typeParamsStr #>>, TRow, TComparer>(comparer), skip, take);
+		=> RowPrefix<TFullResult, JoinResult<<#= typeParamsStr #>>>.Sort<TKey, TRow, TComparer>(ref results, comparer, skip, take);
 
 	void IJoinResult.CopyPrefixTo<TPrefix>(ref TPrefix prefix) {
 		prefix.UnsafeGetLeft<TLeft>() = Left;

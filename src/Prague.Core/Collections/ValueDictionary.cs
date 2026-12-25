@@ -286,7 +286,15 @@ internal struct ValueDictionary<TKey, TValue, TKeyComparer> : IDisposable
 		// Stable: rows that compare equal keep their encounter order, the same tie rule the bounded
 		// paging plans apply, so the classic and bounded plans return the same rows for the same query.
 		StableSort.SortInPlace(valuesSpan, keysSpan, comparer);
+		CropSorted(skip, take);
+	}
 
+	/// <summary>For a sort of its own: move these with <see cref="ValuesMutable" />, then call <see cref="CropSorted" />.</summary>
+	internal readonly Span<TKey> KeysMutable => _keys.Span.Slice(0, Count);
+
+	/// <summary>Keeps a page of the rows, which a sort has just moved, and finds them by key again.</summary>
+	internal void CropSorted(int skip, int take) {
+		var count = Count;
 		if (skip >= count) {
 			Count = 0;
 			Array.Fill(_metadata, -1, 0, _capacityMask + 1);
